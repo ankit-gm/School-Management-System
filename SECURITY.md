@@ -45,6 +45,26 @@ Schools processing student and staff personal data in India act as **Data Fiduci
 
 ---
 
-## 3. Responsible Vulnerability Reporting
+## 3. Production / Going Live Checklist
+
+Before switching any environment to production or enabling live Razorpay payments (`rzp_live_*`), complete and record sign-off for **every item** below:
+
+1. **Secrets Manager (No Plaintext `.env` on Hosts):**
+   - Store `JWT_ACCESS_SECRET`, `CSRF_SECRET`, `ENCRYPTION_KEYS_JSON`, `BLIND_INDEX_HMAC_SECRET`, `DATABASE_URL`, `REDIS_URL`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in a managed secrets store (AWS Secrets Manager, GCP Secret Manager, or HashiCorp Vault) with IAM least-privilege access and key-rotation policies.
+   - Ensure `RAZORPAY_WEBHOOK_SECRET` is cryptographically distinct from `RAZORPAY_KEY_SECRET`.
+2. **Database & Runtime Hardening:**
+   - Verify `NODE_ENV=production` (blocks demo `seed.ts` execution and disables Swagger UI).
+   - Verify `COOKIE_SECURE=true` behind HTTPS/TLS 1.2+ termination and strict `WEB_ORIGIN`.
+   - Verify runtime API connects as `sms_app` (`NOSUPERUSER NOBYPASSRLS`) and `FORCE ROW LEVEL SECURITY` + `audit_logs` / `receipts` / `credit_notes` privilege revocations are active.
+   - Run a verified encrypted backup + restore drill (`docs/BACKUP_RESTORE.md`).
+3. **Separate Security & Finance Review:**
+   - Independent security review confirming OWASP ASVS Level 2 controls, MFA enforcement (`SUPER_ADMIN`, `PRINCIPAL`, `ACCOUNTANT`), rate limiting in Redis, and zero card/PII logging.
+   - Finance team verification of Maker-Checker threshold (`MAKER_CHECKER_THRESHOLD_INR` in `school_settings`), reconciliation exception queue alerts, and gapless FY receipt/credit-note numbering in test mode.
+4. **Explicit Production Approval Gate:**
+   - Obtain written/explicit approval from the Project Owner / Security Lead before updating `RAZORPAY_MODE` or deploying live `rzp_live_*` credentials.
+
+---
+
+## 4. Responsible Vulnerability Reporting
 
 Do not open public issues for security vulnerabilities. Report issues privately to the system administrator / security contact configured for your deployment with reproduction steps and impact scope.

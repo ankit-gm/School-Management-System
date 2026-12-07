@@ -11,7 +11,7 @@ import { FeesService } from './fees.service';
 import { RazorpayService } from './razorpay.service';
 
 @Module({
-  imports: [BullModule.registerQueue({ name: 'fees-reconciliation' })],
+  imports: [BullModule.registerQueue({ name: 'fees-reconciliation' }, { name: 'notifications' })],
   controllers: [FeesController],
   providers: [
     FeesRepository,

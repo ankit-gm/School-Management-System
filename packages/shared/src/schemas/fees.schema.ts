@@ -77,3 +77,15 @@ export const decideFeeAdjustmentSchema = z.object({
 });
 
 export type DecideFeeAdjustmentInput = z.infer<typeof decideFeeAdjustmentSchema>;
+
+export const resolveReconciliationExceptionSchema = z.object({
+  resolutionNotes: z.string().trim().min(5, 'Resolution notes must be at least 5 characters').max(500),
+});
+
+export type ResolveReconciliationExceptionInput = z.infer<typeof resolveReconciliationExceptionSchema>;
+
+export const updateMakerCheckerThresholdSchema = z.object({
+  amountInr: z.coerce.number().min(0).max(1_000_000),
+});
+
+export type UpdateMakerCheckerThresholdInput = z.infer<typeof updateMakerCheckerThresholdSchema>;

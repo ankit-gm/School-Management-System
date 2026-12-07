@@ -368,6 +368,20 @@ async function main(): Promise<void> {
       },
     });
 
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${userMap.get('superadmin@school.local')!}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SUPER_ADMIN', true)`;
+    await tx.schoolSetting.upsert({
+      where: { key: 'MAKER_CHECKER_THRESHOLD_INR' },
+      update: {},
+      create: {
+        key: 'MAKER_CHECKER_THRESHOLD_INR',
+        value: { amountInr: 1000 },
+        updatedById: userMap.get('superadmin@school.local')!,
+      },
+    });
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${principalId}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'PRINCIPAL', true)`;
+
     let publishedExam = await tx.exam.findFirst({
       where: { termId: term1.id, name: 'Mid-Term 2026' },
     });

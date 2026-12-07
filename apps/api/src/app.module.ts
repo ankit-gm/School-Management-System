@@ -10,6 +10,8 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { CsrfGuard } from './common/guards/csrf.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PoliciesGuard } from './common/guards/policies.guard';
+import { RedisModule } from './common/redis/redis.module';
+import { RedisThrottlerStorage } from './common/redis/redis-throttler.storage';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -17,6 +19,7 @@ import { ExamsModule } from './modules/exams/exams.module';
 import { FeesModule } from './modules/fees/fees.module';
 import { HealthModule } from './modules/health/health.module';
 import { RolesModule } from './modules/roles/roles.module';
+import { SettingsModule } from './modules/settings/settings.module';
 import { StudentsModule } from './modules/students/students.module';
 
 @Module({
@@ -30,24 +33,42 @@ import { StudentsModule } from './modules/students/students.module';
       useFactory: (config: ConfigService<AppEnv, true>) => ({
         pinoHttp: {
           level: config.get('LOG_LEVEL', { infer: true }),
+          serializers: {
+            req(req: { id?: unknown; method?: string; url?: string; remoteAddress?: string }) {
+              return {
+                id: req.id,
+                method: req.method,
+                url: req.url,
+                remoteAddress: req.remoteAddress,
+              };
+            },
+          },
           redact: {
             paths: [
               'req.headers.authorization',
               'req.headers.cookie',
+              'req.headers["x-razorpay-signature"]',
               'res.headers["set-cookie"]',
               'req.body.password',
               'req.body.token',
               'req.body.govId',
               'req.body.medicalNotes',
               'req.body.card',
-              'req.body.payload.payment.entity.card',
+              'req.body.payload',
             ],
             censor: '[REDACTED]',
           },
         },
       }),
     }),
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: process.env['NODE_ENV'] === 'test' ? 1000 : 120 }]),
+    RedisModule,
+    ThrottlerModule.forRootAsync({
+      inject: [RedisThrottlerStorage],
+      useFactory: (storage: RedisThrottlerStorage) => ({
+        throttlers: [{ ttl: 60_000, limit: process.env['NODE_ENV'] === 'test' ? 1000 : 120 }],
+        storage,
+      }),
+    }),
     BullModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<AppEnv, true>) => ({
@@ -56,6 +77,7 @@ import { StudentsModule } from './modules/students/students.module';
     }),
     CommonModule,
     AuditModule,
+    SettingsModule,
     RolesModule,
     AuthModule,
     StudentsModule,

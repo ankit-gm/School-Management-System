@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
 import { FeesReconciliationService } from '../src/modules/fees/fees-reconciliation.service';
+import { FeesRepository } from '../src/modules/fees/fees.repository';
 
 const DEMO_DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
@@ -16,6 +17,7 @@ describe('Fees, Razorpay Hardening, Maker-Checker, Credit Notes & RLS (e2e)', ()
   let app: INestApplication;
   let prisma: PrismaService;
   let reconciliationService: FeesReconciliationService;
+  let feesRepo: FeesRepository;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -29,6 +31,7 @@ describe('Fees, Razorpay Hardening, Maker-Checker, Credit Notes & RLS (e2e)', ()
 
     prisma = app.get(PrismaService);
     reconciliationService = app.get(FeesReconciliationService);
+    feesRepo = app.get(FeesRepository);
   });
 
   afterAll(async () => {
@@ -109,6 +112,74 @@ describe('Fees, Razorpay Hardening, Maker-Checker, Credit Notes & RLS (e2e)', ()
 
     await expect(prisma.$executeRawUnsafe('DELETE FROM receipts')).rejects.toThrow();
     await expect(prisma.$executeRawUnsafe('DELETE FROM credit_notes')).rejects.toThrow();
+  });
+
+  it('restricts SYSTEM_WEBHOOK RLS context from reading students/academics/settings or inserting/deleting invoices & payments', async () => {
+    const webhookCtx = {
+      userId: '00000000-0000-0000-0000-000000000000',
+      roleCodes: ['SYSTEM_WEBHOOK'],
+    };
+
+    await prisma.withRlsContext(webhookCtx, async (tx) => {
+      expect(await tx.student.findMany()).toHaveLength(0);
+      expect(await tx.attendanceRecord.findMany()).toHaveLength(0);
+      expect(await tx.examResult.findMany()).toHaveLength(0);
+      expect(await tx.feeAdjustmentRequest.findMany()).toHaveLength(0);
+      expect(await tx.schoolSetting.findMany()).toHaveLength(0);
+
+      await expect(
+        tx.$executeRawUnsafe(
+          `INSERT INTO invoices (id, "invoiceNumber", "studentId", "academicYearId", "feeStructureId", "dueDate", subtotal, "totalAmount", "updatedAt")
+           VALUES (gen_random_uuid(), 'WH-DENY-1', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', NOW(), 100, 100, NOW())`,
+        ),
+      ).rejects.toThrow();
+      await expect(tx.$executeRawUnsafe('DELETE FROM invoices')).rejects.toThrow();
+      await expect(tx.$executeRawUnsafe('DELETE FROM payments')).rejects.toThrow();
+    });
+  });
+
+  it('guarantees gapless per-FY receipt numbering even when a sequence transaction rolls back', async () => {
+    const { invoiceId, accountantAgent, accCsrf } = await createTestInvoice(0);
+
+    try {
+      // 1. Issue first real receipt
+      const p1 = await accountantAgent
+        .post(`/api/v1/fees/invoices/${invoiceId}/payments/manual`)
+        .set('X-CSRF-Token', accCsrf)
+        .send({
+          amount: 5000,
+          method: 'CASH',
+          idempotencyKey: `idem_gap_1_${Date.now()}`,
+        })
+        .expect(201);
+      const num1 = Number((p1.body.receipt.receiptNumber as string).split('-').pop());
+
+      // 2. Increment sequence inside a transaction that rolls back
+      await expect(
+        prisma.withRlsContext(
+          { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.ACCOUNTANT] },
+          async (tx) => {
+            await feesRepo.nextGaplessSequence(tx, 'RCPT');
+            throw new Error('Simulated transaction failure after sequence increment');
+          },
+        ),
+      ).rejects.toThrow(/Simulated transaction failure/);
+
+      // 3. Next real receipt must receive num1 + 1 (no gap!)
+      const p2 = await accountantAgent
+        .post(`/api/v1/fees/invoices/${invoiceId}/payments/manual`)
+        .set('X-CSRF-Token', accCsrf)
+        .send({
+          amount: 5000,
+          method: 'UPI',
+          idempotencyKey: `idem_gap_2_${Date.now()}`,
+        })
+        .expect(201);
+      const num2 = Number((p2.body.receipt.receiptNumber as string).split('-').pop());
+      expect(num2).toBe(num1 + 1);
+    } finally {
+      await cleanupInvoice(invoiceId);
+    }
   });
 
   it('handles concurrent duplicate webhooks and payment.captured + order.paid in single atomic transaction', async () => {
@@ -257,13 +328,55 @@ describe('Fees, Razorpay Hardening, Maker-Checker, Credit Notes & RLS (e2e)', ()
       expect(whRes.body.status).toBe('RECONCILIATION_EXCEPTION');
 
       const exList = await accountantAgent
-        .get('/api/v1/fees/reconciliation-exceptions')
+        .get('/api/v1/fees/reconciliation-exceptions?status=OPEN')
         .expect(200);
-      const ex = (exList.body as Array<{ invoiceId: string; type: string; receivedAmount: string }>).find(
+      const ex = (exList.body as Array<{ id: string; invoiceId: string; type: string; receivedAmount: string }>).find(
         (e) => e.invoiceId === invoiceId,
       )!;
       expect(ex.type).toBe('OVERPAYMENT');
       expect(Number(ex.receivedAmount)).toBe(14500);
+
+      // Accountant resolves reconciliation exception with mandatory notes -> audit-logged
+      const resolveRes = await accountantAgent
+        .post(`/api/v1/fees/reconciliation-exceptions/${ex.id}/resolve`)
+        .set('X-CSRF-Token', accCsrf)
+        .send({ resolutionNotes: 'Adjusted excess credit towards Term 2 tuition invoice' })
+        .expect(200);
+      expect(resolveRes.body.status).toBe('RESOLVED');
+
+      // Test DB-configured MAKER_CHECKER_THRESHOLD_INR: Accountant cannot modify threshold (403), Principal can (200)
+      await accountantAgent
+        .put('/api/v1/settings/maker-checker-threshold')
+        .set('X-CSRF-Token', accCsrf)
+        .send({ amountInr: 999999 })
+        .expect(403);
+
+      await principalAgent
+        .put('/api/v1/settings/maker-checker-threshold')
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ amountInr: 500 })
+        .expect(200);
+
+      try {
+        // With threshold lowered to 500, a 750 waiver now requires Maker-Checker approval!
+        const adj750 = await accountantAgent
+          .post('/api/v1/fees/adjustments')
+          .set('X-CSRF-Token', accCsrf)
+          .send({
+            invoiceId,
+            type: 'WAIVER',
+            amount: 750,
+            reason: 'Verify DB threshold requires checker above 500',
+          })
+          .expect(201);
+        expect(adj750.body.applied).toBe(false);
+      } finally {
+        await principalAgent
+          .put('/api/v1/settings/maker-checker-threshold')
+          .set('X-CSRF-Token', prinCsrf)
+          .send({ amountInr: 1000 })
+          .expect(200);
+      }
     } finally {
       await cleanupInvoice(invoiceId);
     }
@@ -358,12 +471,14 @@ describe('Fees, Razorpay Hardening, Maker-Checker, Credit Notes & RLS (e2e)', ()
       expect(refRes.body.status).toBe('REFUND_PROCESSED');
       expect(refRes.body.creditNote.creditNoteNumber).toMatch(/^CN-FY\d{2}-\d{2}-\d{6}$/);
 
-      // 4. Stale PENDING order swept by BullMQ reconciliation job
+      // 4. Stale PENDING order reconciliation respects 5-minute grace period before expiring
       const ord4 = await parentAgent
         .post(`/api/v1/fees/invoices/${invoiceId}/razorpay-order`)
         .set('X-CSRF-Token', parentCsrf)
         .send({ idempotencyKey: `idem_sweep_${Date.now()}` })
         .expect(201);
+
+      // 1 minute past expiresAt (within 5-min grace period) -> NOT expired
       await prisma.withRlsContext(
         { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_WEBHOOK'] },
         (tx) =>
@@ -372,7 +487,19 @@ describe('Fees, Razorpay Hardening, Maker-Checker, Credit Notes & RLS (e2e)', ()
             data: { expiresAt: new Date(Date.now() - 60_000) },
           }),
       );
-      const sweepRes = await reconciliationService.reconcilePendingPayments();
+      const withinGrace = await reconciliationService.reconcilePendingPayments(5);
+      expect(withinGrace.expired).toBe(0);
+
+      // 6 minutes past expiresAt (past 5-min grace period) -> expired
+      await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_WEBHOOK'] },
+        (tx) =>
+          tx.payment.update({
+            where: { id: ord4.body.paymentId },
+            data: { expiresAt: new Date(Date.now() - 6 * 60_000) },
+          }),
+      );
+      const sweepRes = await reconciliationService.reconcilePendingPayments(5);
       expect(sweepRes.expired).toBeGreaterThanOrEqual(1);
 
       // 5. Void unpaid invoice requires reason

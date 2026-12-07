@@ -872,9 +872,22 @@ model ReconciliationException {
   receivedAmount    Decimal                     @db.Decimal(12, 2)
   notes             String?
   status            ReconciliationStatus        @default(OPEN)
+  resolvedById      String?
+  resolutionNotes   String?
   createdAt         DateTime                    @default(now())
   resolvedAt        DateTime?
 
   @@index([status])
   @@map("reconciliation_exceptions")
+}
+
+model SchoolSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       Json
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("school_settings")
 }

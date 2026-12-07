@@ -9,6 +9,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   Res,
   type RawBodyRequest,
@@ -24,6 +25,7 @@ import {
   decideFeeAdjustmentSchema,
   ERROR_CODES,
   recordManualPaymentSchema,
+  resolveReconciliationExceptionSchema,
   RESOURCES,
   verifyRazorpayCheckoutSchema,
   voidInvoiceSchema,
@@ -33,6 +35,7 @@ import {
   type CreateRazorpayOrderInput,
   type DecideFeeAdjustmentInput,
   type RecordManualPaymentInput,
+  type ResolveReconciliationExceptionInput,
   type VerifyRazorpayCheckoutInput,
   type VoidInvoiceInput,
 } from '@sms/shared';
@@ -226,9 +229,33 @@ export class FeesController {
 
   @Get('reconciliation-exceptions')
   @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.READ })
-  @ApiOperation({ summary: 'List fee reconciliation exceptions' })
-  listReconciliationExceptions(@CurrentUser() actor: AuthenticatedUser) {
-    return this.feesService.listReconciliationExceptions(actor);
+  @ApiOperation({ summary: 'List fee reconciliation exceptions (filterable by status)' })
+  listReconciliationExceptions(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('status') status?: 'OPEN' | 'RESOLVED',
+  ) {
+    return this.feesService.listReconciliationExceptions(
+      actor,
+      status === 'OPEN' || status === 'RESOLVED' ? status : undefined,
+    );
+  }
+
+  @Post('reconciliation-exceptions/:id/resolve')
+  @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.MANAGE })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Resolve a reconciliation exception with mandatory audit-logged notes' })
+  resolveReconciliationException(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(resolveReconciliationExceptionSchema))
+    body: ResolveReconciliationExceptionInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.feesService.resolveReconciliationException(actor, id, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
   }
 
   @Post('reconciliation/run')

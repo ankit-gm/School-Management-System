@@ -633,19 +633,41 @@ export class FeesRepository {
     return cn;
   }
 
-  async listReconciliationExceptions(actor: RlsActorContext) {
+  async listReconciliationExceptions(actor: RlsActorContext, status?: 'OPEN' | 'RESOLVED') {
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.reconciliationException.findMany({
+        where: status ? { status } : undefined,
         orderBy: { createdAt: 'desc' },
       });
     });
   }
 
-  async listStalePendingRazorpayPayments(now: Date) {
+  async resolveReconciliationException(
+    actor: RlsActorContext,
+    id: string,
+    resolutionNotes: string,
+  ) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const existing = await tx.reconciliationException.findUnique({ where: { id } });
+      if (!existing) return null;
+      return tx.reconciliationException.update({
+        where: { id },
+        data: {
+          status: 'RESOLVED',
+          resolvedById: actor.userId,
+          resolutionNotes,
+          resolvedAt: new Date(),
+        },
+      });
+    });
+  }
+
+  async listStalePendingRazorpayPayments(now: Date, graceMinutes = 5) {
     const webhookActor: RlsActorContext = {
       userId: '00000000-0000-0000-0000-000000000000',
       roleCodes: ['SYSTEM_WEBHOOK'],
     };
+    const expiryCutoff = new Date(now.getTime() - graceMinutes * 60_000);
     return this.prisma.withRlsContext(webhookActor, async (tx) => {
       return tx.payment.findMany({
         where: {
@@ -653,8 +675,11 @@ export class FeesRepository {
           status: 'PENDING',
           razorpayOrderId: { not: null },
           OR: [
-            { expiresAt: { lte: now } },
-            { createdAt: { lte: new Date(now.getTime() - 15 * 60_000) } },
+            { expiresAt: { lte: expiryCutoff } },
+            {
+              expiresAt: null,
+              createdAt: { lte: new Date(now.getTime() - (15 + graceMinutes) * 60_000) },
+            },
           ],
         },
         take: 100,

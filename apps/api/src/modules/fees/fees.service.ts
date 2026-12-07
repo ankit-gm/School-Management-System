@@ -1,3 +1,4 @@
+import { InjectQueue } from '@nestjs/bullmq';
 import {
   BadRequestException,
   ForbiddenException,
@@ -5,7 +6,6 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 import {
   ACTIONS,
@@ -18,18 +18,63 @@ import {
   type CreateRazorpayOrderInput,
   type DecideFeeAdjustmentInput,
   type RecordManualPaymentInput,
+  type ResolveReconciliationExceptionInput,
   type Scope,
   type VerifyRazorpayCheckoutInput,
   type VoidInvoiceInput,
 } from '@sms/shared';
+import type { Queue } from 'bullmq';
 import { randomUUID } from 'crypto';
-import type { AppEnv } from '../../common/config/env.config';
+import { z } from 'zod';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { AuditService } from '../audit/audit.service';
+import { SettingsService } from '../settings/settings.service';
 import { FeeReceiptPdfService } from './fee-receipt-pdf.service';
 import { FeesRepository } from './fees.repository';
 import { RazorpayService } from './razorpay.service';
+
+const razorpayWebhookAllowlistSchema = z
+  .object({
+    event: z.string().min(1),
+    payload: z
+      .object({
+        payment: z
+          .object({
+            entity: z
+              .object({
+                id: z.string().optional(),
+                order_id: z.string().optional(),
+                amount: z.number().optional(),
+                error_description: z.string().max(240).optional(),
+              })
+              .strip(),
+          })
+          .strip()
+          .optional(),
+        order: z
+          .object({
+            entity: z.object({ id: z.string().optional() }).strip(),
+          })
+          .strip()
+          .optional(),
+        refund: z
+          .object({
+            entity: z
+              .object({
+                id: z.string().optional(),
+                payment_id: z.string().optional(),
+                amount: z.number().optional(),
+              })
+              .strip(),
+          })
+          .strip()
+          .optional(),
+      })
+      .strip()
+      .optional(),
+  })
+  .strip();
 
 export interface FeesRequestMeta {
   ipAddress?: string;
@@ -39,18 +84,15 @@ export interface FeesRequestMeta {
 
 @Injectable()
 export class FeesService {
-  private readonly makerCheckerThreshold: number;
-
   constructor(
     private readonly feesRepo: FeesRepository,
     private readonly razorpay: RazorpayService,
     private readonly receiptPdf: FeeReceiptPdfService,
     private readonly crypto: CryptoService,
     private readonly audit: AuditService,
-    config: ConfigService<AppEnv, true>,
-  ) {
-    this.makerCheckerThreshold = config.get('MAKER_CHECKER_THRESHOLD_INR', { infer: true });
-  }
+    private readonly settings: SettingsService,
+    @InjectQueue('notifications') private readonly notificationsQueue: Queue,
+  ) {}
 
   listFeeStructures() {
     return this.feesRepo.listFeeStructures();
@@ -276,33 +318,17 @@ export class FeesService {
       });
     }
 
-    const payload = JSON.parse(rawBody.toString('utf8')) as {
-      event?: string;
-      payload?: {
-        payment?: {
-          entity?: {
-            id?: string;
-            order_id?: string;
-            amount?: number;
-            error_description?: string;
-          };
-        };
-        order?: {
-          entity?: {
-            id?: string;
-          };
-        };
-        refund?: {
-          entity?: {
-            id?: string;
-            payment_id?: string;
-            amount?: number;
-          };
-        };
-      };
-    };
+    const parsedJson = JSON.parse(rawBody.toString('utf8')) as unknown;
+    const parsedAllowlist = razorpayWebhookAllowlistSchema.safeParse(parsedJson);
+    if (!parsedAllowlist.success) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Malformed Razorpay webhook payload',
+      });
+    }
+    const payload = parsedAllowlist.data;
 
-    const eventType = payload.event ?? 'unknown';
+    const eventType = payload.event;
     const paymentEntity = payload.payload?.payment?.entity;
     const orderEntity = payload.payload?.order?.entity;
     const refundEntity = payload.payload?.refund?.entity;
@@ -342,6 +368,16 @@ export class FeesService {
       amountPaise: resolvedAmountPaise,
       failureReason: paymentEntity?.error_description,
     });
+
+    if (result.status === 'RECONCILIATION_EXCEPTION') {
+      await this.notificationsQueue
+        .add('reconciliation-exception-alert', {
+          exceptionId: result.exceptionId,
+          eventType,
+          orderId: resolvedOrderId,
+        })
+        .catch(() => undefined);
+    }
 
     if (result.status === 'CAPTURED' || result.status === 'RECONCILIATION_EXCEPTION') {
       await this.audit.log({
@@ -496,7 +532,11 @@ export class FeesService {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Invoice not found' });
     }
 
-    const autoApprove = input.amount <= this.makerCheckerThreshold;
+    const { amountInr: threshold } = await this.settings.getMakerCheckerThreshold({
+      userId: actor.userId,
+      roleCodes: actor.roleCodes,
+    });
+    const autoApprove = input.amount <= threshold;
     const outcome = await this.feesRepo.createAdjustmentRequest(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       input,
@@ -516,7 +556,7 @@ export class FeesService {
         type: input.type,
         amount: input.amount,
         reason: input.reason,
-        threshold: this.makerCheckerThreshold,
+        threshold,
         ...(outcome.applied && outcome.creditNote
           ? { creditNoteNumber: outcome.creditNote.creditNoteNumber }
           : {}),
@@ -596,11 +636,42 @@ export class FeesService {
     return result;
   }
 
-  listReconciliationExceptions(actor: AuthenticatedUser) {
-    return this.feesRepo.listReconciliationExceptions({
-      userId: actor.userId,
-      roleCodes: actor.roleCodes,
+  listReconciliationExceptions(actor: AuthenticatedUser, status?: 'OPEN' | 'RESOLVED') {
+    return this.feesRepo.listReconciliationExceptions(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      status,
+    );
+  }
+
+  async resolveReconciliationException(
+    actor: AuthenticatedUser,
+    id: string,
+    input: ResolveReconciliationExceptionInput,
+    meta: FeesRequestMeta,
+  ) {
+    const resolved = await this.feesRepo.resolveReconciliationException(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      id,
+      input.resolutionNotes,
+    );
+    if (!resolved) {
+      throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: 'Reconciliation exception not found',
+      });
+    }
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'RECONCILIATION_EXCEPTION_RESOLVED',
+      resource: RESOURCES.INVOICES_PAYMENTS,
+      resourceId: id,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: { resolutionNotes: input.resolutionNotes },
     });
+    return resolved;
   }
 
   async generateReceiptPdf(actor: AuthenticatedUser, receiptId: string) {

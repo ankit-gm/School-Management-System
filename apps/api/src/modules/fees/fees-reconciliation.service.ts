@@ -13,15 +13,16 @@ export class FeesReconciliationService {
     private readonly feesRepo: FeesRepository,
     private readonly razorpay: RazorpayService,
     private readonly audit: AuditService,
+    @InjectQueue('notifications') private readonly notificationsQueue: Queue,
   ) {}
 
-  async reconcilePendingPayments(): Promise<{
+  async reconcilePendingPayments(graceMinutes = 5): Promise<{
     scanned: number;
     captured: number;
     expired: number;
   }> {
     const now = new Date();
-    const pending = await this.feesRepo.listStalePendingRazorpayPayments(now);
+    const pending = await this.feesRepo.listStalePendingRazorpayPayments(now, graceMinutes);
 
     let captured = 0;
     let expired = 0;
@@ -46,13 +47,23 @@ export class FeesReconciliationService {
           razorpayPaymentId: capturedPayment.id,
           amountPaise: capturedPayment.amount,
         });
+        if (res.status === 'RECONCILIATION_EXCEPTION') {
+          await this.notificationsQueue
+            .add('reconciliation-exception-alert', {
+              exceptionId: res.exceptionId,
+              eventType: 'reconciliation_capture',
+              orderId: payment.razorpayOrderId,
+            })
+            .catch(() => undefined);
+        }
         if (res.status === 'CAPTURED' || res.status === 'RECONCILIATION_EXCEPTION') {
           captured++;
         }
         continue;
       }
 
-      if (payment.expiresAt && payment.expiresAt <= now) {
+      const graceCutoff = new Date(now.getTime() - graceMinutes * 60_000);
+      if (payment.expiresAt && payment.expiresAt <= graceCutoff) {
         const expRes = await this.feesRepo.expirePendingPayment(payment.id);
         if (expRes.count > 0) {
           expired++;
