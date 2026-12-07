@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
   ACTIONS,
@@ -7,14 +12,25 @@ import {
   ROLE_CODES,
   SCOPES,
   type CreateExamInput,
+  type GradeBoundary,
   type ListExamsQuery,
+  type ResultStatus,
+  type ReviseExamResultInput,
   type Scope,
+  type UpdateGradeScaleInput,
   type UpsertExamResultsInput,
 } from '@sms/shared';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { AuditService } from '../audit/audit.service';
 import { ExamsRepository } from './exams.repository';
 import { ReportCardPdfService } from './report-card-pdf.service';
+
+export interface ExamRequestMeta {
+  ipAddress?: string;
+  userAgent?: string;
+  requestId?: string;
+  justification?: string;
+}
 
 @Injectable()
 export class ExamsService {
@@ -23,6 +39,33 @@ export class ExamsService {
     private readonly pdfService: ReportCardPdfService,
     private readonly audit: AuditService,
   ) {}
+
+  async getGradeScale() {
+    const boundaries = await this.examsRepo.getActiveGradeBoundaries();
+    return { boundaries };
+  }
+
+  async updateGradeScale(
+    actor: AuthenticatedUser,
+    input: UpdateGradeScaleInput,
+    meta: ExamRequestMeta,
+  ) {
+    const scale = await this.examsRepo.upsertGradeScale(input.name, input.boundaries);
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'GRADE_SCALE_UPDATED',
+      resource: RESOURCES.EXAMS,
+      resourceId: scale.id,
+      status: 'SUCCESS',
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+      metadata: { boundaries: input.boundaries },
+    });
+    return scale;
+  }
 
   async listExams(actor: AuthenticatedUser, query: ListExamsQuery) {
     const scope = this.resolveScope(actor, RESOURCES.EXAMS, ACTIONS.READ);
@@ -33,11 +76,7 @@ export class ExamsService {
     );
   }
 
-  async createExam(
-    actor: AuthenticatedUser,
-    input: CreateExamInput,
-    meta: { ipAddress?: string; userAgent?: string; requestId?: string },
-  ) {
+  async createExam(actor: AuthenticatedUser, input: CreateExamInput, meta: ExamRequestMeta) {
     const exam = await this.examsRepo.createExam(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       input,
@@ -50,7 +89,9 @@ export class ExamsService {
       resource: RESOURCES.EXAMS,
       resourceId: exam.id,
       status: 'SUCCESS',
-      ...meta,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
     });
     return exam;
   }
@@ -58,9 +99,11 @@ export class ExamsService {
   async upsertResults(
     actor: AuthenticatedUser,
     input: UpsertExamResultsInput,
-    meta: { ipAddress?: string; userAgent?: string; requestId?: string },
+    meta: ExamRequestMeta,
   ) {
     const scope = this.resolveScope(actor, RESOURCES.GRADES, ACTIONS.CREATE);
+    const justification = await this.enforceSuperAdminBreakGlass(actor, input.examSubjectId, meta);
+
     const examSubject = await this.examsRepo.findExamSubject(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       input.examSubjectId,
@@ -69,22 +112,28 @@ export class ExamsService {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Exam subject not found' });
     }
 
+    if (examSubject.exam.publishedAt !== null) {
+      throw new ForbiddenException({
+        code: ERROR_CODES.FORBIDDEN,
+        message: 'Exam is published; marks are locked and require an audited revision',
+      });
+    }
+
     if (scope === SCOPES.OWN_CLASSES) {
-      const isAssigned =
-        examSubject.classSection.classTeacherId === actor.staffProfileId ||
-        examSubject.classSection.subjectTeachers.some(
-          (st) => st.staffProfileId === actor.staffProfileId,
-        );
-      if (!isAssigned) {
+      const assignedForSubject = examSubject.classSection.subjectTeachers.some(
+        (st) => st.staffProfileId === actor.staffProfileId && st.subjectId === examSubject.subjectId,
+      );
+      if (!assignedForSubject) {
         throw new ForbiddenException({
           code: ERROR_CODES.FORBIDDEN,
-          message: 'You are not assigned to enter marks for this class section',
+          message: 'You are not assigned to teach this subject in this class section',
         });
       }
     }
 
     for (const entry of input.entries) {
-      if (!entry.isAbsent && entry.marksObtained > examSubject.maxMarks) {
+      const status = entry.status ?? (entry.isAbsent ? 'ABSENT' : 'GRADED');
+      if (status === 'GRADED' && entry.marksObtained > examSubject.maxMarks) {
         throw new BadRequestException({
           code: ERROR_CODES.VALIDATION_ERROR,
           message: `Marks obtained (${entry.marksObtained}) cannot exceed maxMarks (${examSubject.maxMarks})`,
@@ -92,10 +141,11 @@ export class ExamsService {
       }
     }
 
+    const boundaries = await this.examsRepo.getActiveGradeBoundaries();
     const saved = await this.examsRepo.upsertResults(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       input,
-      this.computeGradeLetter,
+      this.makeGradeCalculator(boundaries),
       examSubject.maxMarks,
     );
 
@@ -108,19 +158,75 @@ export class ExamsService {
       resource: RESOURCES.GRADES,
       resourceId: examSubject.id,
       status: 'SUCCESS',
-      ...meta,
-      metadata: { count: saved.length },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+      metadata: { count: saved.length, ...(justification ? { justification } : {}) },
     });
 
     return { examSubjectId: examSubject.id, savedCount: saved.length };
   }
 
-  async listResults(
+  async reviseResult(
     actor: AuthenticatedUser,
-    examId: string,
-    meta: { ipAddress?: string; userAgent?: string; requestId?: string },
+    resultId: string,
+    input: ReviseExamResultInput,
+    meta: ExamRequestMeta,
   ) {
+    const justification = await this.enforceSuperAdminBreakGlass(actor, resultId, meta);
+    const boundaries = await this.examsRepo.getActiveGradeBoundaries();
+    const outcome = await this.examsRepo.reviseResultAndRecalculate(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      resultId,
+      input,
+      this.makeGradeCalculator(boundaries),
+    );
+    if (!outcome) {
+      throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Exam result not found' });
+    }
+
+    if (input.status === 'GRADED' && input.marksObtained > outcome.existing.examSubject.maxMarks) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Marks cannot exceed subject maxMarks',
+      });
+    }
+
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'EXAM_RESULT_REVISED',
+      resource: RESOURCES.GRADES,
+      resourceId: resultId,
+      status: 'SUCCESS',
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+      metadata: {
+        reason: input.reason,
+        ...(justification ? { justification } : {}),
+        oldValue: {
+          marksObtained: Number(outcome.existing.marksObtained),
+          status: outcome.existing.status,
+          gradeLetter: outcome.existing.gradeLetter,
+          teacherRemarks: outcome.existing.teacherRemarks,
+        },
+        newValue: {
+          marksObtained: Number(outcome.updated.marksObtained),
+          status: outcome.updated.status,
+          gradeLetter: outcome.updated.gradeLetter,
+          teacherRemarks: outcome.updated.teacherRemarks,
+        },
+      },
+    });
+
+    return outcome.updated;
+  }
+
+  async listResults(actor: AuthenticatedUser, examId: string, meta: ExamRequestMeta) {
     const scope = this.resolveScope(actor, RESOURCES.GRADES, ACTIONS.READ);
+    const justification = await this.enforceSuperAdminBreakGlass(actor, examId, meta);
     const publishedOnly = scope === SCOPES.OWN || scope === SCOPES.OWN_CHILDREN;
     const scopeWhere = this.buildResultScopeWhere(actor, scope);
 
@@ -133,7 +239,10 @@ export class ExamsService {
         resource: RESOURCES.GRADES,
         resourceId: examId,
         status: 'SUCCESS',
-        ...meta,
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+        metadata: { justification },
       });
     }
 
@@ -145,15 +254,12 @@ export class ExamsService {
     );
   }
 
-  async publishExam(
-    actor: AuthenticatedUser,
-    examId: string,
-    meta: { ipAddress?: string; userAgent?: string; requestId?: string },
-  ) {
+  async publishExam(actor: AuthenticatedUser, examId: string, meta: ExamRequestMeta) {
+    const boundaries = await this.examsRepo.getActiveGradeBoundaries();
     const result = await this.examsRepo.publishExamAndGenerateReportCards(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       examId,
-      this.computeGradeLetter,
+      this.makeGradeCalculator(boundaries),
     );
 
     await this.audit.log({
@@ -164,17 +270,37 @@ export class ExamsService {
       resource: RESOURCES.GRADES,
       resourceId: examId,
       status: 'SUCCESS',
-      ...meta,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
       metadata: { reportCardCount: result.reportCardCount },
     });
 
     return result;
   }
 
-  async listReportCards(actor: AuthenticatedUser, examId: string) {
+  async listReportCards(actor: AuthenticatedUser, examId: string, meta: ExamRequestMeta) {
     const scope = this.resolveScope(actor, RESOURCES.GRADES, ACTIONS.READ);
+    const justification = await this.enforceSuperAdminBreakGlass(actor, examId, meta);
     const publishedOnly = scope === SCOPES.OWN || scope === SCOPES.OWN_CHILDREN;
     const scopeWhere = this.buildReportCardScopeWhere(actor, scope);
+
+    if (actor.roleCodes.includes(ROLE_CODES.SUPER_ADMIN)) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'SUPER_ADMIN_GRADE_DATA_ACCESS',
+        resource: RESOURCES.GRADES,
+        resourceId: examId,
+        status: 'SUCCESS',
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+        metadata: { justification },
+      });
+    }
+
     return this.examsRepo.listReportCards(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       examId,
@@ -187,9 +313,10 @@ export class ExamsService {
     actor: AuthenticatedUser,
     examId: string,
     studentId: string,
-    meta: { ipAddress?: string; userAgent?: string; requestId?: string },
+    meta: ExamRequestMeta,
   ) {
     const scope = this.resolveScope(actor, RESOURCES.GRADES, ACTIONS.EXPORT);
+    const justification = await this.enforceSuperAdminBreakGlass(actor, examId, meta);
     const publishedOnly = scope === SCOPES.OWN || scope === SCOPES.OWN_CHILDREN;
     const scopeWhere = this.buildReportCardScopeWhere(actor, scope);
 
@@ -217,8 +344,10 @@ export class ExamsService {
       resource: RESOURCES.GRADES,
       resourceId: detail.card.id,
       status: 'SUCCESS',
-      ...meta,
-      metadata: { examId, studentId },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+      metadata: { examId, studentId, ...(justification ? { justification } : {}) },
     });
 
     const enrollment = detail.card.student.enrollments[0];
@@ -226,7 +355,7 @@ export class ExamsService {
       ? `${enrollment.classSection.gradeLevel.name} - ${enrollment.classSection.name}`
       : 'Unassigned';
 
-    const buffer = this.pdfService.generatePdf({
+    const buffer = await this.pdfService.generatePdf({
       schoolName: 'School Management System',
       examName: detail.card.exam.name,
       academicYear: detail.card.exam.term.academicYear.name,
@@ -237,6 +366,7 @@ export class ExamsService {
         subjectName: r.examSubject.subject.name,
         marksObtained: Number(r.marksObtained),
         maxMarks: r.examSubject.maxMarks,
+        status: r.status,
         gradeLetter: r.gradeLetter,
         remarks: r.teacherRemarks,
       })),
@@ -255,17 +385,48 @@ export class ExamsService {
     };
   }
 
-  private computeGradeLetter = (marks: number, maxMarks: number, isAbsent: boolean): string => {
-    if (isAbsent) return 'AB';
-    const pct = maxMarks > 0 ? (marks / maxMarks) * 100 : 0;
-    if (pct >= 90) return 'A+';
-    if (pct >= 80) return 'A';
-    if (pct >= 70) return 'B+';
-    if (pct >= 60) return 'B';
-    if (pct >= 50) return 'C';
-    if (pct >= 35) return 'D';
-    return 'F';
-  };
+  private async enforceSuperAdminBreakGlass(
+    actor: AuthenticatedUser,
+    resourceId: string,
+    meta: ExamRequestMeta,
+  ): Promise<string | undefined> {
+    if (!actor.roleCodes.includes(ROLE_CODES.SUPER_ADMIN)) {
+      return undefined;
+    }
+    const justification = meta.justification?.trim() ?? '';
+    if (justification.length < 10) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'SUPER_ADMIN_BREAK_GLASS_REJECTED',
+        resource: RESOURCES.GRADES,
+        resourceId,
+        status: 'DENIED',
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+        metadata: { reason: 'missing_or_short_justification' },
+      });
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Break-glass Super Admin grade access requires a justification (min 10 chars)',
+      });
+    }
+    return justification;
+  }
+
+  private makeGradeCalculator =
+    (boundaries: GradeBoundary[]) =>
+    (marks: number, maxMarks: number, status: ResultStatus): string => {
+      if (status === 'ABSENT') return 'AB';
+      if (status === 'EXEMPT') return 'EX';
+      const pct = maxMarks > 0 ? (marks / maxMarks) * 100 : 0;
+      for (const b of boundaries) {
+        if (pct >= b.minPercentage) return b.grade;
+      }
+      return 'F';
+    };
 
   private resolveScope(actor: AuthenticatedUser, resource: string, action: string): Scope {
     const matching = actor.permissions.filter((p) => p.resource === resource && p.action === action);

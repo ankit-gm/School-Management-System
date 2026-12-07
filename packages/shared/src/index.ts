@@ -5,4 +5,5 @@ export * from './schemas/roles.schema';
 export * from './schemas/students.schema';
 export * from './schemas/attendance.schema';
 export * from './schemas/exams.schema';
+export * from './schemas/fees.schema';
 export * from './errors/error-codes';

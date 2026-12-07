@@ -10,7 +10,7 @@ import { AppModule } from './app.module';
 import type { AppEnv } from './common/config/env.config';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, rawBody: true });
   const config = app.get(ConfigService<AppEnv, true>);
   app.useLogger(app.get(Logger));
 

@@ -1,11 +1,49 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type { CreateExamInput, UpsertExamResultsInput } from '@sms/shared';
+import type {
+  CreateExamInput,
+  GradeBoundary,
+  ResultStatus,
+  ReviseExamResultInput,
+  UpsertExamResultsInput,
+} from '@sms/shared';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
+
+export const DEFAULT_GRADE_BOUNDARIES: GradeBoundary[] = [
+  { minPercentage: 90, grade: 'A+' },
+  { minPercentage: 80, grade: 'A' },
+  { minPercentage: 70, grade: 'B+' },
+  { minPercentage: 60, grade: 'B' },
+  { minPercentage: 50, grade: 'C' },
+  { minPercentage: 35, grade: 'D' },
+  { minPercentage: 0, grade: 'F' },
+];
 
 @Injectable()
 export class ExamsRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  async getActiveGradeBoundaries(): Promise<GradeBoundary[]> {
+    const scale = await this.prisma.gradeScale.findFirst({
+      where: { isDefault: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    if (!scale || !Array.isArray(scale.boundaries)) {
+      return DEFAULT_GRADE_BOUNDARIES;
+    }
+    return [...(scale.boundaries as unknown as GradeBoundary[])].sort(
+      (a, b) => b.minPercentage - a.minPercentage,
+    );
+  }
+
+  async upsertGradeScale(name: string, boundaries: GradeBoundary[]) {
+    const sorted = [...boundaries].sort((a, b) => b.minPercentage - a.minPercentage);
+    return this.prisma.gradeScale.upsert({
+      where: { name },
+      update: { boundaries: sorted as unknown as Prisma.InputJsonValue, isDefault: true },
+      create: { name, boundaries: sorted as unknown as Prisma.InputJsonValue, isDefault: true },
+    });
+  }
 
   async listExams(
     actor: RlsActorContext,
@@ -80,13 +118,16 @@ export class ExamsRepository {
   async upsertResults(
     actor: RlsActorContext,
     input: UpsertExamResultsInput,
-    computeGrade: (marks: number, maxMarks: number, isAbsent: boolean) => string,
+    computeGrade: (marks: number, maxMarks: number, status: ResultStatus) => string,
     maxMarks: number,
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const results = [];
       for (const entry of input.entries) {
-        const gradeLetter = computeGrade(entry.marksObtained, maxMarks, entry.isAbsent);
+        const status: ResultStatus =
+          entry.status ?? (entry.isAbsent ? 'ABSENT' : 'GRADED');
+        const marks = status === 'GRADED' ? entry.marksObtained : 0;
+        const gradeLetter = computeGrade(marks, maxMarks, status);
         const rec = await tx.examResult.upsert({
           where: {
             examSubjectId_studentId: {
@@ -95,8 +136,9 @@ export class ExamsRepository {
             },
           },
           update: {
-            marksObtained: entry.isAbsent ? 0 : entry.marksObtained,
-            isAbsent: entry.isAbsent,
+            marksObtained: marks,
+            status,
+            isAbsent: status === 'ABSENT',
             gradeLetter,
             teacherRemarks: entry.teacherRemarks ?? null,
             enteredById: actor.userId,
@@ -104,8 +146,9 @@ export class ExamsRepository {
           create: {
             examSubjectId: input.examSubjectId,
             studentId: entry.studentId,
-            marksObtained: entry.isAbsent ? 0 : entry.marksObtained,
-            isAbsent: entry.isAbsent,
+            marksObtained: marks,
+            status,
+            isAbsent: status === 'ABSENT',
             gradeLetter,
             teacherRemarks: entry.teacherRemarks ?? null,
             enteredById: actor.userId,
@@ -114,6 +157,47 @@ export class ExamsRepository {
         results.push(rec);
       }
       return results;
+    });
+  }
+
+  async reviseResultAndRecalculate(
+    actor: RlsActorContext,
+    resultId: string,
+    input: ReviseExamResultInput,
+    computeGrade: (marks: number, maxMarks: number, status: ResultStatus) => string,
+  ) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const existing = await tx.examResult.findUnique({
+        where: { id: resultId },
+        include: { examSubject: { include: { exam: true } } },
+      });
+      if (!existing) return null;
+
+      const marks = input.status === 'GRADED' ? input.marksObtained : 0;
+      const gradeLetter = computeGrade(marks, existing.examSubject.maxMarks, input.status);
+
+      const updated = await tx.examResult.update({
+        where: { id: resultId },
+        data: {
+          marksObtained: marks,
+          status: input.status,
+          isAbsent: input.status === 'ABSENT',
+          gradeLetter,
+          ...(input.teacherRemarks !== undefined ? { teacherRemarks: input.teacherRemarks } : {}),
+          enteredById: actor.userId,
+        },
+      });
+
+      if (existing.examSubject.exam.publishedAt) {
+        await this.recomputeExamReportCardsTx(
+          tx,
+          existing.examSubject.examId,
+          existing.examSubject.exam.publishedAt,
+          computeGrade,
+        );
+      }
+
+      return { existing, updated };
     });
   }
 
@@ -150,75 +234,87 @@ export class ExamsRepository {
   async publishExamAndGenerateReportCards(
     actor: RlsActorContext,
     examId: string,
-    computeGrade: (marks: number, maxMarks: number, isAbsent: boolean) => string,
+    computeGrade: (marks: number, maxMarks: number, status: ResultStatus) => string,
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const now = new Date();
       const exam = await tx.exam.update({
         where: { id: examId },
         data: { publishedAt: now },
-        include: {
-          subjects: {
-            include: {
-              results: true,
-            },
-          },
-        },
       });
 
-      const byStudent = new Map<string, { total: number; max: number }>();
-      for (const es of exam.subjects) {
-        for (const res of es.results) {
-          const prev = byStudent.get(res.studentId) ?? { total: 0, max: 0 };
+      const reportCardCount = await this.recomputeExamReportCardsTx(tx, examId, now, computeGrade);
+      return { examId: exam.id, publishedAt: now, reportCardCount };
+    });
+  }
+
+  private async recomputeExamReportCardsTx(
+    tx: Prisma.TransactionClient,
+    examId: string,
+    publishedAt: Date,
+    computeGrade: (marks: number, maxMarks: number, status: ResultStatus) => string,
+  ): Promise<number> {
+    const subjects = await tx.examSubject.findMany({
+      where: { examId },
+      include: { results: true },
+    });
+
+    const byStudent = new Map<string, { total: number; max: number; hasNonExempt: boolean }>();
+    for (const es of subjects) {
+      for (const res of es.results) {
+        const prev = byStudent.get(res.studentId) ?? { total: 0, max: 0, hasNonExempt: false };
+        if (res.status !== 'EXEMPT') {
           prev.total += Number(res.marksObtained);
           prev.max += es.maxMarks;
-          byStudent.set(res.studentId, prev);
+          prev.hasNonExempt = true;
         }
+        byStudent.set(res.studentId, prev);
       }
+    }
 
-      const sorted = [...byStudent.entries()]
-        .map(([studentId, totals]) => {
-          const pct = totals.max > 0 ? (totals.total / totals.max) * 100 : 0;
-          return {
-            studentId,
-            totalMarks: totals.total,
-            maxTotalMarks: totals.max,
-            percentage: Number(pct.toFixed(2)),
-            overallGrade: computeGrade(totals.total, totals.max || 1, false),
-          };
-        })
-        .sort((a, b) => b.percentage - a.percentage);
+    const sorted = [...byStudent.entries()]
+      .map(([studentId, totals]) => {
+        const pct = totals.max > 0 ? (totals.total / totals.max) * 100 : 0;
+        const overallGrade = totals.hasNonExempt
+          ? computeGrade(totals.total, totals.max || 1, 'GRADED')
+          : 'EX';
+        return {
+          studentId,
+          totalMarks: totals.total,
+          maxTotalMarks: totals.max,
+          percentage: Number(pct.toFixed(2)),
+          overallGrade,
+        };
+      })
+      .sort((a, b) => b.percentage - a.percentage);
 
-      const cards = [];
-      for (let i = 0; i < sorted.length; i++) {
-        const s = sorted[i]!;
-        const card = await tx.reportCard.upsert({
-          where: { examId_studentId: { examId, studentId: s.studentId } },
-          update: {
-            totalMarks: s.totalMarks,
-            maxTotalMarks: s.maxTotalMarks,
-            percentage: s.percentage,
-            overallGrade: s.overallGrade,
-            rank: i + 1,
-            publishedAt: now,
-            generatedAt: now,
-          },
-          create: {
-            examId,
-            studentId: s.studentId,
-            totalMarks: s.totalMarks,
-            maxTotalMarks: s.maxTotalMarks,
-            percentage: s.percentage,
-            overallGrade: s.overallGrade,
-            rank: i + 1,
-            publishedAt: now,
-          },
-        });
-        cards.push(card);
-      }
+    for (let i = 0; i < sorted.length; i++) {
+      const s = sorted[i]!;
+      await tx.reportCard.upsert({
+        where: { examId_studentId: { examId, studentId: s.studentId } },
+        update: {
+          totalMarks: s.totalMarks,
+          maxTotalMarks: s.maxTotalMarks,
+          percentage: s.percentage,
+          overallGrade: s.overallGrade,
+          rank: i + 1,
+          publishedAt,
+          generatedAt: new Date(),
+        },
+        create: {
+          examId,
+          studentId: s.studentId,
+          totalMarks: s.totalMarks,
+          maxTotalMarks: s.maxTotalMarks,
+          percentage: s.percentage,
+          overallGrade: s.overallGrade,
+          rank: i + 1,
+          publishedAt,
+        },
+      });
+    }
 
-      return { examId: exam.id, publishedAt: now, reportCardCount: cards.length };
-    });
+    return sorted.length;
   }
 
   async listReportCards(

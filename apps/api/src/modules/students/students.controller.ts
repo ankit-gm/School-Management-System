@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -65,12 +66,15 @@ export class StudentsController {
   getStudentSensitive(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-break-glass-justification') headerJust: string | undefined,
+    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
     return this.studentsService.getStudentSensitive(actor, id, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
+      justification: headerJust ?? queryJust,
     });
   }
 

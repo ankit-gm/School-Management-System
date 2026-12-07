@@ -34,6 +34,11 @@ const envSchema = z.object({
     .optional()
     .transform((v) => v !== 'false'),
 
+  RAZORPAY_MODE: z.enum(['test']).default('test'),
+  RAZORPAY_KEY_ID: z.string().default('rzp_test_placeholder'),
+  RAZORPAY_KEY_SECRET: z.string().default('test_razorpay_secret_change_me'),
+  RAZORPAY_WEBHOOK_SECRET: z.string().default('test_razorpay_webhook_secret_change_me'),
+
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 

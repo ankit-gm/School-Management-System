@@ -1,39 +1,74 @@
 import { describe, expect, it } from 'vitest';
 import { ReportCardPdfService } from './report-card-pdf.service';
 
-describe('ReportCardPdfService', () => {
-  it('generates a valid PDF 1.4 buffer containing student and exam details', () => {
-    const svc = new ReportCardPdfService();
-    const buf = svc.generatePdf({
-      schoolName: 'Sunrise Public School',
+describe('ReportCardPdfService (PDFKit + Noto Sans Devanagari)', () => {
+  const svc = new ReportCardPdfService();
+
+  it('embeds Noto Sans & Noto Sans Devanagari and renders Hindi student name and remarks', async () => {
+    const buf = await svc.generatePdf({
+      schoolName: 'Sunrise Public School / सूर्योदय विद्यालय',
       examName: 'Mid-Term 2026',
       academicYear: '2026-2027',
-      studentName: 'Kabir Rao',
+      studentName: 'कबीर राव',
       admissionNumber: 'ADM-2026-001',
       className: 'Grade 5 - A',
       subjects: [
         {
-          subjectName: 'Science',
-          marksObtained: 88,
+          subjectName: 'Science / विज्ञान',
+          marksObtained: 88.5,
           maxMarks: 100,
+          status: 'GRADED',
           gradeLetter: 'A',
-          remarks: 'Great work',
+          remarks: 'उत्कृष्ट प्रदर्शन और नियमित उपस्थिति!',
         },
       ],
-      totalMarks: 88,
+      totalMarks: 88.5,
       maxTotalMarks: 100,
-      percentage: 88,
+      percentage: 88.5,
       overallGrade: 'A',
       rank: 1,
-      principalRemarks: 'Keep it up!',
+      principalRemarks: 'बहुत बढ़िया प्रयास!',
       publishedAt: new Date('2026-09-28T10:00:00Z'),
     });
 
-    const text = buf.toString('utf8');
-    expect(text.startsWith('%PDF-1.4\n')).toBe(true);
-    expect(text).toContain('Kabir Rao');
-    expect(text).toContain('ADM-2026-001');
-    expect(text).toContain('Mid-Term 2026');
-    expect(text.trimEnd().endsWith('%%EOF')).toBe(true);
+    const raw = buf.toString('latin1');
+    expect(raw.startsWith('%PDF-1.')).toBe(true);
+    expect(raw.trimEnd().endsWith('%%EOF')).toBe(true);
+    expect(raw).toContain('NotoSans');
+    expect(raw).toContain('NotoSansDevanagari');
+    expect(buf.byteLength).toBeGreaterThan(10_000);
+  });
+
+  it('renders special characters safely without corrupting PDF streams', async () => {
+    const buf = await svc.generatePdf({
+      schoolName: "St. Jude's & Co. <Academy>",
+      examName: 'Unit Test (100%) "Term-1"',
+      academicYear: '2026-2027',
+      studentName: "Aarav O'Connor & Mehta",
+      admissionNumber: 'ADM/2026#099',
+      className: 'Grade 5 - A',
+      subjects: [
+        {
+          subjectName: 'Math & Logic (Honors)',
+          marksObtained: 0,
+          maxMarks: 100,
+          status: 'EXEMPT',
+          gradeLetter: 'EX',
+          remarks: 'Exempted due to medical leave <approved>; fee ₹0 (100% waived) "OK"',
+        },
+      ],
+      totalMarks: 0,
+      maxTotalMarks: 0,
+      percentage: 0,
+      overallGrade: 'EX',
+      rank: null,
+      principalRemarks: 'N/A & Approved (100%)',
+      publishedAt: new Date('2026-09-28T10:00:00Z'),
+    });
+
+    const raw = buf.toString('latin1');
+    expect(raw.startsWith('%PDF-1.')).toBe(true);
+    expect(raw.trimEnd().endsWith('%%EOF')).toBe(true);
+    expect(buf.byteLength).toBeGreaterThan(10_000);
   });
 });

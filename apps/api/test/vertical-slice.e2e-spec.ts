@@ -181,8 +181,11 @@ describe('Vertical Slice Security, RBAC, MFA & PostgreSQL RLS (e2e)', () => {
       .expect(200);
 
     try {
+      await superAgent.get(`/api/v1/students/${targetStudentId}/sensitive`).expect(400);
+
       const sensitiveRes = await superAgent
         .get(`/api/v1/students/${targetStudentId}/sensitive`)
+        .set('X-Break-Glass-Justification', 'Ticket SEC-101: verifying guardian ID mismatch')
         .expect(200);
       expect(sensitiveRes.body.govId).toBe('XXXX-XXXX-1234');
 

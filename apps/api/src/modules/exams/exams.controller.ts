@@ -2,9 +2,11 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -15,9 +17,13 @@ import {
   createExamSchema,
   listExamsQuerySchema,
   RESOURCES,
+  reviseExamResultSchema,
+  updateGradeScaleSchema,
   upsertExamResultsSchema,
   type CreateExamInput,
   type ListExamsQuery,
+  type ReviseExamResultInput,
+  type UpdateGradeScaleInput,
   type UpsertExamResultsInput,
 } from '@sms/shared';
 import type { Request, Response } from 'express';
@@ -29,6 +35,28 @@ import { ExamsService } from './exams.service';
 @Controller('exams')
 export class ExamsController {
   constructor(private readonly examsService: ExamsService) {}
+
+  @Get('grade-scale')
+  @CheckPolicies({ resource: RESOURCES.EXAMS, action: ACTIONS.READ })
+  @ApiOperation({ summary: 'Get active configurable grade boundaries' })
+  getGradeScale() {
+    return this.examsService.getGradeScale();
+  }
+
+  @Put('grade-scale')
+  @CheckPolicies({ resource: RESOURCES.EXAMS, action: ACTIONS.MANAGE })
+  @ApiOperation({ summary: 'Configure school grade boundaries' })
+  updateGradeScale(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(updateGradeScaleSchema)) body: UpdateGradeScaleInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.examsService.updateGradeScale(actor, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
 
   @Get()
   @CheckPolicies({ resource: RESOURCES.EXAMS, action: ACTIONS.READ })
@@ -57,22 +85,44 @@ export class ExamsController {
 
   @Post('results/bulk')
   @CheckPolicies({ resource: RESOURCES.GRADES, action: ACTIONS.CREATE })
-  @ApiOperation({ summary: 'Enter or update subject marks for students in an exam subject' })
+  @ApiOperation({ summary: 'Enter/update marks for unpublished exams (locked after publish)' })
   upsertResults(
     @CurrentUser() actor: AuthenticatedUser,
     @Body(new ZodValidationPipe(upsertExamResultsSchema)) body: UpsertExamResultsInput,
+    @Headers('x-break-glass-justification') headerJust: string | undefined,
+    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
     return this.examsService.upsertResults(actor, body, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
+      justification: headerJust ?? queryJust,
+    });
+  }
+
+  @Post('results/:resultId/revise')
+  @CheckPolicies({ resource: RESOURCES.GRADES, action: ACTIONS.MANAGE })
+  @ApiOperation({ summary: 'Revise locked published marks with mandatory reason & old/new audit log' })
+  reviseResult(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('resultId', ParseUUIDPipe) resultId: string,
+    @Body(new ZodValidationPipe(reviseExamResultSchema)) body: ReviseExamResultInput,
+    @Headers('x-break-glass-justification') headerJust: string | undefined,
+    @Query('justification') queryJust: string | undefined,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.examsService.reviseResult(actor, resultId, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+      justification: headerJust ?? queryJust,
     });
   }
 
   @Post(':id/publish')
   @CheckPolicies({ resource: RESOURCES.GRADES, action: ACTIONS.MANAGE })
-  @ApiOperation({ summary: 'Publish exam results and generate ranked report cards' })
+  @ApiOperation({ summary: 'Publish exam results, lock marks, and generate ranked report cards' })
   publishExam(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -91,12 +141,15 @@ export class ExamsController {
   listResults(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-break-glass-justification') headerJust: string | undefined,
+    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
     return this.examsService.listResults(actor, id, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
+      justification: headerJust ?? queryJust,
     });
   }
 
@@ -106,8 +159,16 @@ export class ExamsController {
   listReportCards(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-break-glass-justification') headerJust: string | undefined,
+    @Query('justification') queryJust: string | undefined,
+    @Req() req: Request & { requestId?: string },
   ) {
-    return this.examsService.listReportCards(actor, id);
+    return this.examsService.listReportCards(actor, id, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+      justification: headerJust ?? queryJust,
+    });
   }
 
   @Get(':id/report-cards/:studentId/pdf')
@@ -117,6 +178,8 @@ export class ExamsController {
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) examId: string,
     @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Headers('x-break-glass-justification') headerJust: string | undefined,
+    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
     @Res() res: Response,
   ) {
@@ -128,6 +191,7 @@ export class ExamsController {
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
         requestId: req.requestId,
+        justification: headerJust ?? queryJust,
       },
     );
     res.setHeader('Content-Type', 'application/pdf');

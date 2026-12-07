@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
   ACTIONS,
@@ -111,9 +111,29 @@ export class StudentsService {
   async getStudentSensitive(
     actor: AuthenticatedUser,
     id: string,
-    meta: { ipAddress?: string; userAgent?: string; requestId?: string },
+    meta: { ipAddress?: string; userAgent?: string; requestId?: string; justification?: string },
   ) {
     const scope = this.resolveScope(actor, RESOURCES.STUDENTS_SENSITIVE, ACTIONS.READ);
+    const isSuperAdminBreakGlass = actor.roleCodes.includes(ROLE_CODES.SUPER_ADMIN);
+    if (isSuperAdminBreakGlass && (meta.justification?.trim().length ?? 0) < 10) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'SUPER_ADMIN_BREAK_GLASS_REJECTED',
+        resource: RESOURCES.STUDENTS_SENSITIVE,
+        resourceId: id,
+        status: 'DENIED',
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+      });
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Break-glass Super Admin sensitive student access requires a justification (min 10 chars)',
+      });
+    }
+
     const scopeWhere = this.buildScopeWhere(actor, scope);
     const student = await this.studentsRepo.findById(
       { userId: actor.userId, roleCodes: actor.roleCodes },
@@ -124,7 +144,6 @@ export class StudentsService {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Student not found' });
     }
 
-    const isSuperAdminBreakGlass = actor.roleCodes.includes(ROLE_CODES.SUPER_ADMIN);
     await this.audit.log({
       actorUserId: actor.userId,
       actorEmail: actor.email,
@@ -133,7 +152,10 @@ export class StudentsService {
       resource: RESOURCES.STUDENTS_SENSITIVE,
       resourceId: id,
       status: 'SUCCESS',
-      ...meta,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+      ...(isSuperAdminBreakGlass ? { metadata: { justification: meta.justification?.trim() } } : {}),
     });
 
     return {

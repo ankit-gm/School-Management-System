@@ -340,9 +340,32 @@ async function main(): Promise<void> {
       create: { classSectionId: section5A.id, subjectId: subjSci.id, staffProfileId: teacher1.id },
     });
     await tx.classSubjectTeacher.upsert({
+      where: { classSectionId_subjectId: { classSectionId: section5A.id, subjectId: subjMath.id } },
+      update: { staffProfileId: teacher2.id },
+      create: { classSectionId: section5A.id, subjectId: subjMath.id, staffProfileId: teacher2.id },
+    });
+    await tx.classSubjectTeacher.upsert({
       where: { classSectionId_subjectId: { classSectionId: section6A.id, subjectId: subjMath.id } },
       update: { staffProfileId: teacher2.id },
       create: { classSectionId: section6A.id, subjectId: subjMath.id, staffProfileId: teacher2.id },
+    });
+
+    await tx.gradeScale.upsert({
+      where: { name: 'Default School Scale' },
+      update: {},
+      create: {
+        name: 'Default School Scale',
+        isDefault: true,
+        boundaries: [
+          { minPercentage: 90, grade: 'A+' },
+          { minPercentage: 80, grade: 'A' },
+          { minPercentage: 70, grade: 'B+' },
+          { minPercentage: 60, grade: 'B' },
+          { minPercentage: 50, grade: 'C' },
+          { minPercentage: 35, grade: 'D' },
+          { minPercentage: 0, grade: 'F' },
+        ],
+      },
     });
 
     let publishedExam = await tx.exam.findFirst({
@@ -476,6 +499,26 @@ async function main(): Promise<void> {
       },
     });
 
+    // Second subject in 5-A taught by teacher2 (so teacher1 cannot enter MATH marks in 5-A)
+    await tx.examSubject.upsert({
+      where: {
+        examId_classSectionId_subjectId: {
+          examId: draftExam.id,
+          classSectionId: section5A.id,
+          subjectId: subjMath.id,
+        },
+      },
+      update: {},
+      create: {
+        examId: draftExam.id,
+        classSectionId: section5A.id,
+        subjectId: subjMath.id,
+        maxMarks: 100,
+        passingMarks: 35,
+        examDate: new Date('2026-12-04'),
+      },
+    });
+
     await tx.examResult.upsert({
       where: { examSubjectId_studentId: { examSubjectId: draftEs5A.id, studentId: student1.id } },
       update: {},
@@ -486,6 +529,61 @@ async function main(): Promise<void> {
         gradeLetter: 'B+',
         teacherRemarks: 'Unpublished draft mark.',
         enteredById: userMap.get('teacher@school.local')!,
+      },
+    });
+  });
+
+  // Fee Structure & Sample Invoice seeded under ACCOUNTANT RLS context
+  const accountantId = userMap.get('accountant@school.local')!;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${accountantId}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'ACCOUNTANT', true)`;
+
+    let feeStruct = await tx.feeStructure.findFirst({
+      where: { academicYearId: year.id, gradeLevelId: grade5.id, name: 'Grade 5 Term 1 Fee' },
+    });
+    if (!feeStruct) {
+      feeStruct = await tx.feeStructure.create({
+        data: {
+          academicYearId: year.id,
+          gradeLevelId: grade5.id,
+          name: 'Grade 5 Term 1 Fee',
+          frequency: 'QUARTERLY',
+          items: {
+            create: [
+              { name: 'Tuition Fee', amount: 12000, isOptional: false },
+              { name: 'Science Lab Fee', amount: 2500, isOptional: false },
+            ],
+          },
+        },
+      });
+    }
+
+    const kabir = await tx.student.findUniqueOrThrow({
+      where: { admissionNumber: 'ADM-2026-001' },
+    });
+
+    await tx.invoice.upsert({
+      where: { invoiceNumber: 'INV-2026-0001' },
+      update: {},
+      create: {
+        invoiceNumber: 'INV-2026-0001',
+        studentId: kabir.id,
+        academicYearId: year.id,
+        feeStructureId: feeStruct.id,
+        dueDate: new Date('2026-12-31'),
+        subtotal: 14500,
+        discountAmount: 0,
+        lateFeeAmount: 0,
+        totalAmount: 14500,
+        paidAmount: 0,
+        status: 'ISSUED',
+        lineItems: {
+          create: [
+            { description: 'Tuition Fee', amount: 12000 },
+            { description: 'Science Lab Fee', amount: 2500 },
+          ],
+        },
       },
     });
   });

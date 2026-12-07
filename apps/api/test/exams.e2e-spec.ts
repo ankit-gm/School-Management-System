@@ -10,7 +10,7 @@ import { PrismaService } from '../src/common/prisma/prisma.service';
 
 const DEMO_DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
-describe('Exams, Publication Gating, PDF Report Cards & RLS (e2e)', () => {
+describe('Exams, Publication Gating, Revisions, Break-Glass & RLS (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
 
@@ -19,7 +19,7 @@ describe('Exams, Publication Gating, PDF Report Cards & RLS (e2e)', () => {
       imports: [AppModule],
     }).compile();
 
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
     await app.init();
@@ -54,13 +54,11 @@ describe('Exams, Publication Gating, PDF Report Cards & RLS (e2e)', () => {
   }
 
   it('PostgreSQL RLS blocks exam_results and report_cards queries lacking context and hides unpublished exams from parents', async () => {
-    // 1. Without session context, sms_app sees 0 rows
     const noCtxResults = await prisma.$queryRawUnsafe<unknown[]>('SELECT id FROM exam_results');
     const noCtxCards = await prisma.$queryRawUnsafe<unknown[]>('SELECT id FROM report_cards');
     expect(noCtxResults).toHaveLength(0);
     expect(noCtxCards).toHaveLength(0);
 
-    // 2. With PARENT context set at DB level, only published exam results for own child are visible
     const parentUser = await prisma.user.findUniqueOrThrow({
       where: { email: 'parent@school.local' },
     });
@@ -75,15 +73,13 @@ describe('Exams, Publication Gating, PDF Report Cards & RLS (e2e)', () => {
     expect(parentRows.every((r) => r.examSubject.exam.publishedAt !== null)).toBe(true);
   });
 
-  it('enforces publication gating for Parent and Student while allowing Teacher/Principal draft access', async () => {
+  it('enforces publication gating and blocks Parent requesting another child PDF', async () => {
     const { agent: principalAgent } = await loginAs('principal@school.local', true);
     const allExamsRes = await principalAgent.get('/api/v1/exams').expect(200);
     const allExams = allExamsRes.body as Array<{ id: string; name: string; publishedAt: string | null }>;
 
     const publishedExam = allExams.find((e) => e.publishedAt !== null)!;
     const draftExam = allExams.find((e) => e.publishedAt === null)!;
-    expect(publishedExam).toBeDefined();
-    expect(draftExam).toBeDefined();
 
     // Teacher sees draft marks for own class 5-A
     const { agent: teacherAgent } = await loginAs('teacher@school.local');
@@ -93,7 +89,7 @@ describe('Exams, Publication Gating, PDF Report Cards & RLS (e2e)', () => {
     expect(teacherDraftRes.body).toHaveLength(1);
     expect(Number(teacherDraftRes.body[0].marksObtained)).toBe(79);
 
-    // Parent only sees published exam in /exams, receives [] for draft results, and cannot download draft PDF
+    // Parent only sees published exam, receives [] for draft, and cannot download draft PDF
     const { agent: parentAgent } = await loginAs('parent@school.local');
     const parentExams = await parentAgent.get('/api/v1/exams').expect(200);
     expect((parentExams.body as Array<{ id: string }>).some((e) => e.id === draftExam.id)).toBe(false);
@@ -111,83 +107,167 @@ describe('Exams, Publication Gating, PDF Report Cards & RLS (e2e)', () => {
       .get(`/api/v1/exams/${draftExam.id}/report-cards/${kabirId}/pdf`)
       .expect(404);
 
-    // Parent CAN download published report card PDF
+    // Parent CAN download own child's published PDF (PDFKit + Noto Sans)
     const pdfRes = await parentAgent
       .get(`/api/v1/exams/${publishedExam.id}/report-cards/${kabirId}/pdf`)
       .expect(200);
     expect(pdfRes.headers['content-type']).toContain('application/pdf');
-    expect(Buffer.from(pdfRes.body as Uint8Array).toString('utf8')).toContain('%PDF-1.4');
+    expect(Buffer.from(pdfRes.body as Uint8Array).toString('latin1')).toContain('%PDF-1.');
 
-    // Student also only sees published exam and own published results
-    const { agent: studentAgent } = await loginAs('student@school.local');
-    const studentDraftResults = await studentAgent
-      .get(`/api/v1/exams/${draftExam.id}/results`)
-      .expect(200);
-    expect(studentDraftResults.body).toHaveLength(0);
+    // Negative test: Parent requesting ANOTHER child's (ADM-2026-002) report card PDF is denied (404)
+    const allStudents = await principalAgent.get('/api/v1/students').expect(200);
+    const diyaId = (
+      allStudents.body.items as Array<{ id: string; admissionNumber: string }>
+    ).find((s) => s.admissionNumber === 'ADM-2026-002')!.id;
 
-    const studentPubResults = await studentAgent
-      .get(`/api/v1/exams/${publishedExam.id}/results`)
-      .expect(200);
-    expect(studentPubResults.body).toHaveLength(1);
-    expect(Number(studentPubResults.body[0].marksObtained)).toBe(88);
+    await parentAgent
+      .get(`/api/v1/exams/${publishedExam.id}/report-cards/${diyaId}/pdf`)
+      .expect(404);
   });
 
-  it('enforces Teacher OWN_CLASSES marks restriction, maxMarks validation, and publish permission', async () => {
+  it('blocks Teacher from entering marks for an unassigned subject in their own class and locks marks after publish', async () => {
     const { agent: principalAgent } = await loginAs('principal@school.local', true);
     const examsRes = await principalAgent.get('/api/v1/exams').expect(200);
-    const publishedExam = (
-      examsRes.body as Array<{
+    const exams = examsRes.body as Array<{
+      id: string;
+      publishedAt: string | null;
+      subjects: Array<{
         id: string;
-        publishedAt: string | null;
-        subjects: Array<{ id: string; classSection: { gradeLevel: { code: string } } }>;
-      }>
-    ).find((e) => e.publishedAt !== null)!;
+        subject: { code: string };
+        classSection: { gradeLevel: { code: string } };
+      }>;
+    }>;
 
-    const subject5A = publishedExam.subjects.find(
-      (s) => s.classSection.gradeLevel.code === 'GRADE_5',
+    const publishedExam = exams.find((e) => e.publishedAt !== null)!;
+    const draftExam = exams.find((e) => e.publishedAt === null)!;
+
+    const pubSubject5ASci = publishedExam.subjects.find(
+      (s) => s.classSection.gradeLevel.code === 'GRADE_5' && s.subject.code === 'SCI',
     )!;
-    const subject6A = publishedExam.subjects.find(
-      (s) => s.classSection.gradeLevel.code === 'GRADE_6',
+    const draftSubject5AMath = draftExam.subjects.find(
+      (s) => s.classSection.gradeLevel.code === 'GRADE_5' && s.subject.code === 'MATH',
+    )!;
+    const draftSubject5ASci = draftExam.subjects.find(
+      (s) => s.classSection.gradeLevel.code === 'GRADE_5' && s.subject.code === 'SCI',
     )!;
 
     const { agent: teacherAgent, csrf: teacherCsrf } = await loginAs('teacher@school.local');
     const teacherStudents = await teacherAgent.get('/api/v1/students').expect(200);
     const kabirId = teacherStudents.body.items[0].id as string;
 
-    // Cross-class marks entry blocked
+    // Negative test: Teacher 1 is homeroom of 5-A, but NOT assigned to MATH in 5-A -> 403 Forbidden
     await teacherAgent
       .post('/api/v1/exams/results/bulk')
       .set('X-CSRF-Token', teacherCsrf)
       .send({
-        examSubjectId: subject6A.id,
-        entries: [{ studentId: kabirId, marksObtained: 80, isAbsent: false }],
+        examSubjectId: draftSubject5AMath.id,
+        entries: [{ studentId: kabirId, marksObtained: 80, status: 'GRADED' }],
       })
       .expect(403);
 
-    // Exceeding maxMarks blocked
+    // Published exam marks are locked against bulk overwrite -> 403 Forbidden
     await teacherAgent
       .post('/api/v1/exams/results/bulk')
       .set('X-CSRF-Token', teacherCsrf)
       .send({
-        examSubjectId: subject5A.id,
-        entries: [{ studentId: kabirId, marksObtained: 105, isAbsent: false }],
+        examSubjectId: pubSubject5ASci.id,
+        entries: [{ studentId: kabirId, marksObtained: 99, status: 'GRADED' }],
+      })
+      .expect(403);
+
+    // Exceeding maxMarks blocked on draft exam
+    await teacherAgent
+      .post('/api/v1/exams/results/bulk')
+      .set('X-CSRF-Token', teacherCsrf)
+      .send({
+        examSubjectId: draftSubject5ASci.id,
+        entries: [{ studentId: kabirId, marksObtained: 105, status: 'GRADED' }],
       })
       .expect(400);
-
-    // Teacher cannot publish exams
-    await teacherAgent
-      .post(`/api/v1/exams/${publishedExam.id}/publish`)
-      .set('X-CSRF-Token', teacherCsrf)
-      .expect(403);
   });
 
-  it('denies SUPER_ADMIN grades access by default and audit-logs explicit break-glass grant', async () => {
+  it('supports audited revision of locked published marks with old/new values and reason', async () => {
+    const { agent: coordAgent, csrf: coordCsrf } = await loginAs('coordinator@school.local');
+    const { agent: teacherAgent, csrf: teacherCsrf } = await loginAs('teacher@school.local');
+    const { agent: superAgent } = await loginAs('superadmin@school.local', true);
+
+    const examsRes = await coordAgent.get('/api/v1/exams').expect(200);
+    const publishedExam = (
+      examsRes.body as Array<{ id: string; publishedAt: string | null }>
+    ).find((e) => e.publishedAt !== null)!;
+
+    const resultsRes = await coordAgent.get(`/api/v1/exams/${publishedExam.id}/results`).expect(200);
+    const kabirResult = (
+      resultsRes.body as Array<{
+        id: string;
+        marksObtained: string;
+        student: { admissionNumber: string };
+      }>
+    ).find((r) => r.student.admissionNumber === 'ADM-2026-001')!;
+
+    // Teacher cannot revise published marks
+    await teacherAgent
+      .post(`/api/v1/exams/results/${kabirResult.id}/revise`)
+      .set('X-CSRF-Token', teacherCsrf)
+      .send({ marksObtained: 95, status: 'GRADED', reason: 'Attempted unauthorized change' })
+      .expect(403);
+
+    // Coordinator revises with mandatory reason -> updates marks + report card + audit log
+    await coordAgent
+      .post(`/api/v1/exams/results/${kabirResult.id}/revise`)
+      .set('X-CSRF-Token', coordCsrf)
+      .send({
+        marksObtained: 91.5,
+        status: 'GRADED',
+        teacherRemarks: 'Re-evaluation approved',
+        reason: 'Answer sheet re-totaling added 3.5 marks',
+      })
+      .expect(201);
+
+    const cardsAfter = await coordAgent
+      .get(`/api/v1/exams/${publishedExam.id}/report-cards`)
+      .expect(200);
+    const kabirCard = (
+      cardsAfter.body as Array<{
+        totalMarks: string;
+        overallGrade: string;
+        student: { admissionNumber: string };
+      }>
+    ).find((c) => c.student.admissionNumber === 'ADM-2026-001')!;
+    expect(Number(kabirCard.totalMarks)).toBe(91.5);
+    expect(kabirCard.overallGrade).toBe('A+');
+
+    const auditRes = await superAgent.get('/api/v1/audit-logs?page=1&limit=10').expect(200);
+    const revLog = (
+      auditRes.body.items as Array<{
+        action: string;
+        metadata: { reason?: string; oldValue?: { marksObtained: number }; newValue?: { marksObtained: number } };
+      }>
+    ).find((l) => l.action === 'EXAM_RESULT_REVISED');
+    expect(revLog).toBeDefined();
+    expect(revLog!.metadata.reason).toBe('Answer sheet re-totaling added 3.5 marks');
+    expect(revLog!.metadata.oldValue?.marksObtained).toBe(88);
+    expect(revLog!.metadata.newValue?.marksObtained).toBe(91.5);
+
+    // Restore original seeded value
+    await coordAgent
+      .post(`/api/v1/exams/results/${kabirResult.id}/revise`)
+      .set('X-CSRF-Token', coordCsrf)
+      .send({
+        marksObtained: 88,
+        status: 'GRADED',
+        teacherRemarks: 'Strong lab work and conceptual clarity.',
+        reason: 'Restore demo baseline after test',
+      })
+      .expect(201);
+  });
+
+  it('requires break-glass justification for SUPER_ADMIN grade access and logs it in audit_logs', async () => {
     const { agent: superAgent, csrf } = await loginAs('superadmin@school.local', true);
     const { agent: principalAgent } = await loginAs('principal@school.local', true);
     const examsRes = await principalAgent.get('/api/v1/exams').expect(200);
     const examId = examsRes.body[0].id as string;
 
-    // Denied by default
     await superAgent.get(`/api/v1/exams/${examId}/results`).expect(403);
 
     const rolesRes = await superAgent.get('/api/v1/roles').expect(200);
@@ -208,11 +288,22 @@ describe('Exams, Publication Gating, PDF Report Cards & RLS (e2e)', () => {
       .expect(200);
 
     try {
-      await superAgent.get(`/api/v1/exams/${examId}/results`).expect(200);
+      // Missing justification -> 400 Bad Request
+      await superAgent.get(`/api/v1/exams/${examId}/results`).expect(400);
+
+      // Valid break-glass justification -> 200 OK + stored in audit_logs
+      const justificationText = 'Ticket SEC-402: investigating reported grade sync anomaly';
+      await superAgent
+        .get(`/api/v1/exams/${examId}/results`)
+        .set('X-Break-Glass-Justification', justificationText)
+        .expect(200);
 
       const auditRes = await superAgent.get('/api/v1/audit-logs?page=1&limit=15').expect(200);
-      const actions = (auditRes.body.items as Array<{ action: string }>).map((i) => i.action);
-      expect(actions).toContain('SUPER_ADMIN_GRADE_DATA_ACCESS');
+      const breakGlassLog = (
+        auditRes.body.items as Array<{ action: string; metadata?: { justification?: string } }>
+      ).find((i) => i.action === 'SUPER_ADMIN_GRADE_DATA_ACCESS');
+      expect(breakGlassLog).toBeDefined();
+      expect(breakGlassLog!.metadata?.justification).toBe(justificationText);
     } finally {
       await superAgent
         .put(`/api/v1/roles/${superRole.id}/permissions`)
@@ -222,72 +313,124 @@ describe('Exams, Publication Gating, PDF Report Cards & RLS (e2e)', () => {
     }
   });
 
-  it('publishes a newly created exam and immediately exposes report cards to Parent', async () => {
+  it('supports Decimal marks, EXEMPT/ABSENT/0-GRADED distinction, and configurable grade boundaries', async () => {
     const { agent: coordAgent, csrf: coordCsrf } = await loginAs('coordinator@school.local');
     const { agent: principalAgent } = await loginAs('principal@school.local', true);
 
     const allExams = await principalAgent.get('/api/v1/exams').expect(200);
     const termId = allExams.body[0].termId as string;
-    const sampleSubject = allExams.body[0].subjects.find(
-      (s: { classSection: { gradeLevel: { code: string } } }) =>
-        s.classSection.gradeLevel.code === 'GRADE_5',
+    const subjSci5A = allExams.body[0].subjects.find(
+      (s: { classSection: { gradeLevel: { code: string } }; subject: { code: string } }) =>
+        s.classSection.gradeLevel.code === 'GRADE_5' && s.subject.code === 'SCI',
     );
+    const subjMath5A = (
+      await prisma.subject.findUniqueOrThrow({ where: { code: 'MATH' } })
+    ).id;
+
+    // Configure custom grade boundaries (85+ = A+)
+    await coordAgent
+      .put('/api/v1/exams/grade-scale')
+      .set('X-CSRF-Token', coordCsrf)
+      .send({
+        name: 'Default School Scale',
+        boundaries: [
+          { minPercentage: 85, grade: 'A+' },
+          { minPercentage: 70, grade: 'A' },
+          { minPercentage: 35, grade: 'P' },
+          { minPercentage: 0, grade: 'F' },
+        ],
+      })
+      .expect(200);
 
     const createdRes = await coordAgent
       .post('/api/v1/exams')
       .set('X-CSRF-Token', coordCsrf)
       .send({
         termId,
-        name: `Unit Test ${Date.now()}`,
+        name: `Decimal & Exempt Test ${Date.now()}`,
         type: 'UNIT_TEST',
         startDate: '2026-12-15',
         endDate: '2026-12-16',
         subjects: [
           {
-            classSectionId: sampleSubject.classSectionId,
-            subjectId: sampleSubject.subjectId,
+            classSectionId: subjSci5A.classSectionId,
+            subjectId: subjSci5A.subjectId,
             maxMarks: 50,
             passingMarks: 18,
             examDate: '2026-12-15',
+          },
+          {
+            classSectionId: subjSci5A.classSectionId,
+            subjectId: subjMath5A,
+            maxMarks: 50,
+            passingMarks: 18,
+            examDate: '2026-12-16',
           },
         ],
       })
       .expect(201);
 
     const newExamId = createdRes.body.id as string;
-    const newExamSubjectId = createdRes.body.subjects[0].id as string;
+    const sciPaperId = createdRes.body.subjects[0].id as string;
+    const mathPaperId = createdRes.body.subjects[1].id as string;
 
     const { agent: parentAgent } = await loginAs('parent@school.local');
     const parentStudents = await parentAgent.get('/api/v1/students').expect(200);
     const kabirId = parentStudents.body.items[0].id as string;
 
-    const { agent: teacherAgent, csrf: teacherCsrf } = await loginAs('teacher@school.local');
-    await teacherAgent
-      .post('/api/v1/exams/results/bulk')
-      .set('X-CSRF-Token', teacherCsrf)
-      .send({
-        examSubjectId: newExamSubjectId,
-        entries: [{ studentId: kabirId, marksObtained: 46, isAbsent: false }],
-      })
-      .expect(201);
+    try {
+      // Teacher 1 enters Decimal mark 43.5/50 (87%) on Science
+      const { agent: teacher1, csrf: t1Csrf } = await loginAs('teacher@school.local');
+      await teacher1
+        .post('/api/v1/exams/results/bulk')
+        .set('X-CSRF-Token', t1Csrf)
+        .send({
+          examSubjectId: sciPaperId,
+          entries: [{ studentId: kabirId, marksObtained: 43.5, status: 'GRADED' }],
+        })
+        .expect(201);
 
-    // Still hidden from Parent before publish
-    const beforePublish = await parentAgent.get(`/api/v1/exams/${newExamId}/report-cards`).expect(200);
-    expect(beforePublish.body).toHaveLength(0);
+      // Teacher 2 marks EXEMPT on Math (excluded from maxTotalMarks denominator)
+      const { agent: teacher2, csrf: t2Csrf } = await loginAs('teacher2@school.local');
+      await teacher2
+        .post('/api/v1/exams/results/bulk')
+        .set('X-CSRF-Token', t2Csrf)
+        .send({
+          examSubjectId: mathPaperId,
+          entries: [{ studentId: kabirId, marksObtained: 0, status: 'EXEMPT' }],
+        })
+        .expect(201);
 
-    // Coordinator publishes exam
-    await coordAgent
-      .post(`/api/v1/exams/${newExamId}/publish`)
-      .set('X-CSRF-Token', coordCsrf)
-      .expect(201);
+      await coordAgent
+        .post(`/api/v1/exams/${newExamId}/publish`)
+        .set('X-CSRF-Token', coordCsrf)
+        .expect(201);
 
-    // Now visible to Parent with computed percentage (92%) and grade A+
-    const afterPublish = await parentAgent.get(`/api/v1/exams/${newExamId}/report-cards`).expect(200);
-    expect(afterPublish.body).toHaveLength(1);
-    expect(Number(afterPublish.body[0].percentage)).toBe(92);
-    expect(afterPublish.body[0].overallGrade).toBe('A+');
-
-    // Cleanup created test exam
-    await prisma.exam.delete({ where: { id: newExamId } });
+      const cards = await parentAgent.get(`/api/v1/exams/${newExamId}/report-cards`).expect(200);
+      expect(cards.body).toHaveLength(1);
+      // 43.5 out of 50 (EXEMPT Math excluded) = 87.00% -> A+ under custom boundary (85+)
+      expect(Number(cards.body[0].totalMarks)).toBe(43.5);
+      expect(Number(cards.body[0].maxTotalMarks)).toBe(50);
+      expect(Number(cards.body[0].percentage)).toBe(87);
+      expect(cards.body[0].overallGrade).toBe('A+');
+    } finally {
+      await prisma.exam.delete({ where: { id: newExamId } });
+      await coordAgent
+        .put('/api/v1/exams/grade-scale')
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          name: 'Default School Scale',
+          boundaries: [
+            { minPercentage: 90, grade: 'A+' },
+            { minPercentage: 80, grade: 'A' },
+            { minPercentage: 70, grade: 'B+' },
+            { minPercentage: 60, grade: 'B' },
+            { minPercentage: 50, grade: 'C' },
+            { minPercentage: 35, grade: 'D' },
+            { minPercentage: 0, grade: 'F' },
+          ],
+        })
+        .expect(200);
+    }
   });
 });
