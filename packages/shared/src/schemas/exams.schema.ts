@@ -62,6 +62,7 @@ export const reviseExamResultSchema = z.object({
   status: resultStatusSchema.default('GRADED'),
   teacherRemarks: z.string().trim().max(300).optional(),
   reason: z.string().trim().min(5, 'Revision reason must be at least 5 characters').max(500),
+  justification: z.string().trim().min(10).max(500).optional(),
 });
 
 export type ReviseExamResultInput = z.infer<typeof reviseExamResultSchema>;

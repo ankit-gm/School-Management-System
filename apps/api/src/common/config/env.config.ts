@@ -38,6 +38,7 @@ const envSchema = z.object({
   RAZORPAY_KEY_ID: z.string().default('rzp_test_placeholder'),
   RAZORPAY_KEY_SECRET: z.string().default('test_razorpay_secret_change_me'),
   RAZORPAY_WEBHOOK_SECRET: z.string().default('test_razorpay_webhook_secret_change_me'),
+  MAKER_CHECKER_THRESHOLD_INR: z.coerce.number().min(0).default(1000),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });

@@ -11,6 +11,13 @@ export interface RazorpayOrderResult {
   mode: 'test';
 }
 
+export interface RazorpayFetchedPayment {
+  id: string;
+  order_id: string;
+  amount: number;
+  status: 'created' | 'authorized' | 'captured' | 'refunded' | 'failed';
+}
+
 @Injectable()
 export class RazorpayService {
   private readonly keyId: string;
@@ -24,6 +31,9 @@ export class RazorpayService {
 
     if (this.keyId.startsWith('rzp_live_')) {
       throw new Error('Live Razorpay keys are blocked; only Razorpay test mode is enabled');
+    }
+    if (this.webhookSecret === this.keySecret) {
+      throw new Error('RAZORPAY_WEBHOOK_SECRET must be separate from RAZORPAY_KEY_SECRET');
     }
   }
 
@@ -68,6 +78,22 @@ export class RazorpayService {
       keyId: this.keyId,
       mode: 'test',
     };
+  }
+
+  async fetchOrderPayments(orderId: string): Promise<RazorpayFetchedPayment[]> {
+    if (this.keyId === 'rzp_test_placeholder') {
+      return [];
+    }
+
+    const auth = Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64');
+    const res = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}/payments`, {
+      headers: { Authorization: `Basic ${auth}` },
+    });
+    if (!res.ok) {
+      throw new Error(`Razorpay order payments fetch failed (${res.status})`);
+    }
+    const body = (await res.json()) as { items?: RazorpayFetchedPayment[] };
+    return body.items ?? [];
   }
 
   verifyWebhookSignature(rawBody: Buffer, signatureHeader: string | undefined): boolean {

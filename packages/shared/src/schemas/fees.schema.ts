@@ -54,3 +54,26 @@ export const verifyRazorpayCheckoutSchema = z.object({
 });
 
 export type VerifyRazorpayCheckoutInput = z.infer<typeof verifyRazorpayCheckoutSchema>;
+
+export const voidInvoiceSchema = z.object({
+  reason: z.string().trim().min(5, 'Void reason must be at least 5 characters').max(500),
+});
+
+export type VoidInvoiceInput = z.infer<typeof voidInvoiceSchema>;
+
+export const createFeeAdjustmentSchema = z.object({
+  invoiceId: z.string().uuid(),
+  paymentId: z.string().uuid().optional(),
+  type: z.enum(['WAIVER', 'CONCESSION', 'REFUND']),
+  amount: z.coerce.number().positive().max(1_000_000),
+  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(500),
+});
+
+export type CreateFeeAdjustmentInput = z.infer<typeof createFeeAdjustmentSchema>;
+
+export const decideFeeAdjustmentSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  decisionNotes: z.string().trim().max(500).optional(),
+});
+
+export type DecideFeeAdjustmentInput = z.infer<typeof decideFeeAdjustmentSchema>;

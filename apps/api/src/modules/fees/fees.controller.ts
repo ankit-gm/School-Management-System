@@ -14,20 +14,27 @@ import {
   type RawBodyRequest,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   ACTIONS,
+  createFeeAdjustmentSchema,
   createFeeStructureSchema,
   createInvoiceSchema,
   createRazorpayOrderSchema,
+  decideFeeAdjustmentSchema,
   ERROR_CODES,
   recordManualPaymentSchema,
   RESOURCES,
   verifyRazorpayCheckoutSchema,
+  voidInvoiceSchema,
+  type CreateFeeAdjustmentInput,
   type CreateFeeStructureInput,
   type CreateInvoiceInput,
   type CreateRazorpayOrderInput,
+  type DecideFeeAdjustmentInput,
   type RecordManualPaymentInput,
   type VerifyRazorpayCheckoutInput,
+  type VoidInvoiceInput,
 } from '@sms/shared';
 import type { Request, Response } from 'express';
 import {
@@ -39,12 +46,16 @@ import {
   type AuthenticatedUser,
 } from '../../common/decorators/auth.decorators';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { FeesReconciliationService } from './fees-reconciliation.service';
 import { FeesService } from './fees.service';
 
 @ApiTags('Fees & Razorpay')
 @Controller('fees')
 export class FeesController {
-  constructor(private readonly feesService: FeesService) {}
+  constructor(
+    private readonly feesService: FeesService,
+    private readonly reconciliationService: FeesReconciliationService,
+  ) {}
 
   @Get('structures')
   @CheckPolicies({ resource: RESOURCES.FEE_STRUCTURES, action: ACTIONS.READ })
@@ -93,10 +104,27 @@ export class FeesController {
     });
   }
 
+  @Post('invoices/:id/void')
+  @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.MANAGE })
+  @ApiOperation({ summary: 'Void an unpaid invoice with mandatory audit-logged reason' })
+  voidInvoice(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) invoiceId: string,
+    @Body(new ZodValidationPipe(voidInvoiceSchema)) body: VoidInvoiceInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.feesService.voidInvoice(actor, invoiceId, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
+
   @Post('invoices/:id/razorpay-order')
   @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.CREATE })
+  @Throttle({ default: { limit: process.env['NODE_ENV'] === 'test' ? 200 : 10, ttl: 60_000 } })
   @ApiOperation({
-    summary: 'Create idempotent Razorpay test-mode order using server-computed remaining balance',
+    summary: 'Rate-limited Razorpay test-mode order creation with server-computed balance',
   })
   createRazorpayOrder(
     @CurrentUser() actor: AuthenticatedUser,
@@ -126,7 +154,10 @@ export class FeesController {
   @SkipPolicyCheck()
   @SkipCsrf()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Razorpay webhook receiver with raw-body HMAC-SHA256 verification & idempotency' })
+  @ApiOperation({
+    summary:
+      'Razorpay webhook receiver: HMAC verification, atomic unique-constraint idempotency, partial/overpayment/refund/expiry',
+  })
   handleRazorpayWebhook(
     @Req() req: RawBodyRequest<Request> & { requestId?: string },
     @Headers('x-razorpay-signature') signature: string | undefined,
@@ -159,6 +190,53 @@ export class FeesController {
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
     });
+  }
+
+  @Post('adjustments')
+  @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.MANAGE })
+  @ApiOperation({ summary: 'Request or auto-apply waiver, concession, or refund (Maker)' })
+  createAdjustment(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createFeeAdjustmentSchema)) body: CreateFeeAdjustmentInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.feesService.createAdjustment(actor, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
+
+  @Post('adjustments/:id/decide')
+  @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.APPROVE })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Approve or reject pending fee adjustment (Checker != Maker)' })
+  decideAdjustment(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(decideFeeAdjustmentSchema)) body: DecideFeeAdjustmentInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.feesService.decideAdjustment(actor, id, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
+
+  @Get('reconciliation-exceptions')
+  @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.READ })
+  @ApiOperation({ summary: 'List fee reconciliation exceptions' })
+  listReconciliationExceptions(@CurrentUser() actor: AuthenticatedUser) {
+    return this.feesService.listReconciliationExceptions(actor);
+  }
+
+  @Post('reconciliation/run')
+  @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.MANAGE })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Trigger Razorpay pending order reconciliation & expiry sweep' })
+  runReconciliation() {
+    return this.reconciliationService.reconcilePendingPayments();
   }
 
   @Get('receipts/:receiptId/pdf')

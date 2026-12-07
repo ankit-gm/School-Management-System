@@ -291,7 +291,12 @@ describe('Exams, Publication Gating, Revisions, Break-Glass & RLS (e2e)', () => 
       // Missing justification -> 400 Bad Request
       await superAgent.get(`/api/v1/exams/${examId}/results`).expect(400);
 
-      // Valid break-glass justification -> 200 OK + stored in audit_logs
+      // Query-string justification is NOT accepted (prevents proxy/access log leakage)
+      await superAgent
+        .get(`/api/v1/exams/${examId}/results?justification=Ticket+SEC-402+query+leak+attempt`)
+        .expect(400);
+
+      // Valid break-glass justification via header -> 200 OK + stored in audit_logs
       const justificationText = 'Ticket SEC-402: investigating reported grade sync anomaly';
       await superAgent
         .get(`/api/v1/exams/${examId}/results`)
@@ -413,6 +418,48 @@ describe('Exams, Publication Gating, Revisions, Break-Glass & RLS (e2e)', () => 
       expect(Number(cards.body[0].maxTotalMarks)).toBe(50);
       expect(Number(cards.body[0].percentage)).toBe(87);
       expect(cards.body[0].overallGrade).toBe('A+');
+
+      // Snapshot test: changing GradeScale AFTER publish does NOT alter published report card,
+      // AND revising marks on that exam still uses the exam's snapshotted grade scale!
+      await coordAgent
+        .put('/api/v1/exams/grade-scale')
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          name: 'Default School Scale',
+          boundaries: [
+            { minPercentage: 95, grade: 'S' },
+            { minPercentage: 0, grade: 'P' },
+          ],
+        })
+        .expect(200);
+
+      const cardsAfterScaleEdit = await parentAgent
+        .get(`/api/v1/exams/${newExamId}/report-cards`)
+        .expect(200);
+      expect(cardsAfterScaleEdit.body[0].overallGrade).toBe('A+');
+
+      const resultsForExam = await coordAgent
+        .get(`/api/v1/exams/${newExamId}/results`)
+        .expect(200);
+      const sciResultId = (
+        resultsForExam.body as Array<{ id: string; status: string }>
+      ).find((r) => r.status === 'GRADED')!.id;
+
+      // Revising 43.5 -> 44.0 (88%) uses snapshotted boundary (85+ = A+), NOT new scale (P)
+      await coordAgent
+        .post(`/api/v1/exams/results/${sciResultId}/revise`)
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          marksObtained: 44,
+          status: 'GRADED',
+          reason: 'Verify grade scale snapshot on published revision',
+        })
+        .expect(201);
+
+      const cardsAfterRevision = await parentAgent
+        .get(`/api/v1/exams/${newExamId}/report-cards`)
+        .expect(200);
+      expect(cardsAfterRevision.body[0].overallGrade).toBe('A+');
     } finally {
       await prisma.exam.delete({ where: { id: newExamId } });
       await coordAgent

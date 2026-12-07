@@ -39,6 +39,8 @@ import { StudentsModule } from './modules/students/students.module';
               'req.body.token',
               'req.body.govId',
               'req.body.medicalNotes',
+              'req.body.card',
+              'req.body.payload.payment.entity.card',
             ],
             censor: '[REDACTED]',
           },

@@ -164,7 +164,8 @@ export class ExamsRepository {
     actor: RlsActorContext,
     resultId: string,
     input: ReviseExamResultInput,
-    computeGrade: (marks: number, maxMarks: number, status: ResultStatus) => string,
+    makeCalculator: (boundaries: GradeBoundary[]) => (marks: number, maxMarks: number, status: ResultStatus) => string,
+    fallbackBoundaries: GradeBoundary[],
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const existing = await tx.examResult.findUnique({
@@ -172,6 +173,11 @@ export class ExamsRepository {
         include: { examSubject: { include: { exam: true } } },
       });
       if (!existing) return null;
+
+      const snapshot = Array.isArray(existing.examSubject.exam.gradeScaleSnapshot)
+        ? (existing.examSubject.exam.gradeScaleSnapshot as unknown as GradeBoundary[])
+        : fallbackBoundaries;
+      const computeGrade = makeCalculator(snapshot);
 
       const marks = input.status === 'GRADED' ? input.marksObtained : 0;
       const gradeLetter = computeGrade(marks, existing.examSubject.maxMarks, input.status);
@@ -193,6 +199,7 @@ export class ExamsRepository {
           tx,
           existing.examSubject.examId,
           existing.examSubject.exam.publishedAt,
+          snapshot,
           computeGrade,
         );
       }
@@ -234,16 +241,26 @@ export class ExamsRepository {
   async publishExamAndGenerateReportCards(
     actor: RlsActorContext,
     examId: string,
+    boundariesSnapshot: GradeBoundary[],
     computeGrade: (marks: number, maxMarks: number, status: ResultStatus) => string,
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const now = new Date();
       const exam = await tx.exam.update({
         where: { id: examId },
-        data: { publishedAt: now },
+        data: {
+          publishedAt: now,
+          gradeScaleSnapshot: boundariesSnapshot as unknown as Prisma.InputJsonValue,
+        },
       });
 
-      const reportCardCount = await this.recomputeExamReportCardsTx(tx, examId, now, computeGrade);
+      const reportCardCount = await this.recomputeExamReportCardsTx(
+        tx,
+        examId,
+        now,
+        boundariesSnapshot,
+        computeGrade,
+      );
       return { examId: exam.id, publishedAt: now, reportCardCount };
     });
   }
@@ -252,6 +269,7 @@ export class ExamsRepository {
     tx: Prisma.TransactionClient,
     examId: string,
     publishedAt: Date,
+    boundariesSnapshot: GradeBoundary[],
     computeGrade: (marks: number, maxMarks: number, status: ResultStatus) => string,
   ): Promise<number> {
     const subjects = await tx.examSubject.findMany({
@@ -298,6 +316,7 @@ export class ExamsRepository {
           percentage: s.percentage,
           overallGrade: s.overallGrade,
           rank: i + 1,
+          gradeScaleSnapshot: boundariesSnapshot as unknown as Prisma.InputJsonValue,
           publishedAt,
           generatedAt: new Date(),
         },
@@ -309,6 +328,7 @@ export class ExamsRepository {
           percentage: s.percentage,
           overallGrade: s.overallGrade,
           rank: i + 1,
+          gradeScaleSnapshot: boundariesSnapshot as unknown as Prisma.InputJsonValue,
           publishedAt,
         },
       });

@@ -179,7 +179,8 @@ export class ExamsService {
       { userId: actor.userId, roleCodes: actor.roleCodes },
       resultId,
       input,
-      this.makeGradeCalculator(boundaries),
+      this.makeGradeCalculator,
+      boundaries,
     );
     if (!outcome) {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Exam result not found' });
@@ -259,6 +260,7 @@ export class ExamsService {
     const result = await this.examsRepo.publishExamAndGenerateReportCards(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       examId,
+      boundaries,
       this.makeGradeCalculator(boundaries),
     );
 

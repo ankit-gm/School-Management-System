@@ -133,6 +133,29 @@ enum WebhookEventStatus {
   FAILED
 }
 
+enum ReconciliationExceptionType {
+  AMOUNT_MISMATCH
+  OVERPAYMENT
+  ORDER_NOT_FOUND
+}
+
+enum ReconciliationStatus {
+  OPEN
+  RESOLVED
+}
+
+enum AdjustmentType {
+  WAIVER
+  CONCESSION
+  REFUND
+}
+
+enum AdjustmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model User {
   id                  String     @id @default(uuid())
   email               String     @unique
@@ -565,16 +588,17 @@ model AttendanceRecord {
 }
 
 model Exam {
-  id          String    @id @default(uuid())
-  termId      String
-  name        String
-  type        ExamType
-  startDate   DateTime  @db.Date
-  endDate     DateTime  @db.Date
-  publishedAt DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  deletedAt   DateTime?
+  id                 String    @id @default(uuid())
+  termId             String
+  name               String
+  type               ExamType
+  startDate          DateTime  @db.Date
+  endDate            DateTime  @db.Date
+  publishedAt        DateTime?
+  gradeScaleSnapshot Json?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  deletedAt          DateTime?
 
   term        Term          @relation(fields: [termId], references: [id], onDelete: Cascade)
   subjects    ExamSubject[]
@@ -626,20 +650,21 @@ model ExamResult {
 }
 
 model ReportCard {
-  id               String    @id @default(uuid())
-  examId           String
-  studentId        String
-  totalMarks       Decimal   @db.Decimal(8, 2)
-  maxTotalMarks    Decimal   @db.Decimal(8, 2)
-  percentage       Decimal   @db.Decimal(5, 2)
-  overallGrade     String
-  rank             Int?
-  principalRemarks String?
-  pdfObjectKey     String?
-  generatedAt      DateTime  @default(now())
-  publishedAt      DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  id                 String    @id @default(uuid())
+  examId             String
+  studentId          String
+  totalMarks         Decimal   @db.Decimal(8, 2)
+  maxTotalMarks      Decimal   @db.Decimal(8, 2)
+  percentage         Decimal   @db.Decimal(5, 2)
+  overallGrade       String
+  rank               Int?
+  principalRemarks   String?
+  pdfObjectKey       String?
+  gradeScaleSnapshot Json?
+  generatedAt        DateTime  @default(now())
+  publishedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   exam    Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -701,19 +726,26 @@ model Invoice {
   dueDate        DateTime      @db.Date
   subtotal       Decimal       @db.Decimal(12, 2)
   discountAmount Decimal       @default(0) @db.Decimal(12, 2)
+  creditApplied  Decimal       @default(0) @db.Decimal(12, 2)
+  excessCredit   Decimal       @default(0) @db.Decimal(12, 2)
   lateFeeAmount  Decimal       @default(0) @db.Decimal(12, 2)
   totalAmount    Decimal       @db.Decimal(12, 2)
   paidAmount     Decimal       @default(0) @db.Decimal(12, 2)
   status         InvoiceStatus @default(ISSUED)
+  voidReason     String?
+  voidedById     String?
+  voidedAt       DateTime?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   deletedAt      DateTime?
 
-  student      Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  academicYear AcademicYear      @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
-  feeStructure FeeStructure      @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
+  student      Student                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear           @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  feeStructure FeeStructure           @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
   lineItems    InvoiceLineItem[]
   payments     Payment[]
+  creditNotes  CreditNote[]
+  adjustments  FeeAdjustmentRequest[]
 
   @@index([studentId])
   @@map("invoices")
@@ -734,12 +766,15 @@ model Payment {
   id                String        @id @default(uuid())
   invoiceId         String
   amount            Decimal       @db.Decimal(12, 2)
+  refundedAmount    Decimal       @default(0) @db.Decimal(12, 2)
   currency          String        @default("INR")
   method            PaymentMethod
   razorpayOrderId   String?       @unique
   razorpayPaymentId String?       @unique
   idempotencyKey    String        @unique
   transactionRef    String?
+  failureReason     String?
+  expiresAt         DateTime?
   status            PaymentStatus @default(PENDING)
   paidAt            DateTime?
   recordedById      String?
@@ -751,6 +786,7 @@ model Payment {
   receipt    Receipt?
 
   @@index([invoiceId])
+  @@index([status, expiresAt])
   @@map("payments")
 }
 
@@ -775,4 +811,70 @@ model PaymentWebhookEvent {
   processedAt DateTime           @default(now())
 
   @@map("payment_webhook_events")
+}
+
+model FinancialSequence {
+  id            String @id @default(uuid())
+  prefix        String
+  financialYear String
+  lastNumber    Int    @default(0)
+
+  @@unique([prefix, financialYear])
+  @@map("financial_sequences")
+}
+
+model CreditNote {
+  id               String   @id @default(uuid())
+  creditNoteNumber String   @unique
+  invoiceId        String
+  paymentId        String?
+  amount           Decimal  @db.Decimal(12, 2)
+  reason           String
+  issuedById       String?
+  issuedAt         DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@map("credit_notes")
+}
+
+model FeeAdjustmentRequest {
+  id            String           @id @default(uuid())
+  invoiceId     String
+  paymentId     String?
+  type          AdjustmentType
+  amount        Decimal          @db.Decimal(12, 2)
+  reason        String
+  status        AdjustmentStatus @default(PENDING)
+  requestedById String
+  approvedById  String?
+  decisionNotes String?
+  decidedAt     DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+  @@index([status])
+  @@map("fee_adjustment_requests")
+}
+
+model ReconciliationException {
+  id                String                      @id @default(uuid())
+  type              ReconciliationExceptionType
+  invoiceId         String?
+  paymentId         String?
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  expectedAmount    Decimal                     @db.Decimal(12, 2)
+  receivedAmount    Decimal                     @db.Decimal(12, 2)
+  notes             String?
+  status            ReconciliationStatus        @default(OPEN)
+  createdAt         DateTime                    @default(now())
+  resolvedAt        DateTime?
+
+  @@index([status])
+  @@map("reconciliation_exceptions")
 }

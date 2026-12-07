@@ -90,14 +90,13 @@ export class ExamsController {
     @CurrentUser() actor: AuthenticatedUser,
     @Body(new ZodValidationPipe(upsertExamResultsSchema)) body: UpsertExamResultsInput,
     @Headers('x-break-glass-justification') headerJust: string | undefined,
-    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
     return this.examsService.upsertResults(actor, body, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
-      justification: headerJust ?? queryJust,
+      justification: headerJust,
     });
   }
 
@@ -109,14 +108,13 @@ export class ExamsController {
     @Param('resultId', ParseUUIDPipe) resultId: string,
     @Body(new ZodValidationPipe(reviseExamResultSchema)) body: ReviseExamResultInput,
     @Headers('x-break-glass-justification') headerJust: string | undefined,
-    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
     return this.examsService.reviseResult(actor, resultId, body, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
-      justification: headerJust ?? queryJust,
+      justification: headerJust ?? body.justification,
     });
   }
 
@@ -142,14 +140,13 @@ export class ExamsController {
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Headers('x-break-glass-justification') headerJust: string | undefined,
-    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
     return this.examsService.listResults(actor, id, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
-      justification: headerJust ?? queryJust,
+      justification: headerJust,
     });
   }
 
@@ -160,14 +157,13 @@ export class ExamsController {
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Headers('x-break-glass-justification') headerJust: string | undefined,
-    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
     return this.examsService.listReportCards(actor, id, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
-      justification: headerJust ?? queryJust,
+      justification: headerJust,
     });
   }
 
@@ -179,7 +175,6 @@ export class ExamsController {
     @Param('id', ParseUUIDPipe) examId: string,
     @Param('studentId', ParseUUIDPipe) studentId: string,
     @Headers('x-break-glass-justification') headerJust: string | undefined,
-    @Query('justification') queryJust: string | undefined,
     @Req() req: Request & { requestId?: string },
     @Res() res: Response,
   ) {
@@ -191,7 +186,7 @@ export class ExamsController {
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
         requestId: req.requestId,
-        justification: headerJust ?? queryJust,
+        justification: headerJust,
       },
     );
     res.setHeader('Content-Type', 'application/pdf');

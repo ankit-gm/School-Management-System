@@ -31,6 +31,7 @@ export const ACTIONS = {
   DELETE: 'delete',
   EXPORT: 'export',
   MANAGE: 'manage',
+  APPROVE: 'approve',
 } as const;
 
 export type Action = (typeof ACTIONS)[keyof typeof ACTIONS];
@@ -138,7 +139,7 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleSeedDefinition[] = [
       ...allActions(RESOURCES.EXAMS, ['create', 'read', 'update', 'manage']),
       ...allActions(RESOURCES.GRADES, ['read', 'update', 'export', 'manage']),
       ...allActions(RESOURCES.FEE_STRUCTURES, ['read', 'update']),
-      ...allActions(RESOURCES.INVOICES_PAYMENTS, ['read', 'export']),
+      ...allActions(RESOURCES.INVOICES_PAYMENTS, ['read', 'export', 'approve']),
       ...allActions(RESOURCES.LIBRARY_CATALOG, ['read']),
       ...allActions(RESOURCES.LIBRARY_CIRCULATION, ['read']),
       ...allActions(RESOURCES.ANNOUNCEMENTS, ['create', 'read', 'update', 'delete', 'manage']),
@@ -208,7 +209,7 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleSeedDefinition[] = [
       ...allActions(RESOURCES.STUDENTS, ['read']),
       ...allActions(RESOURCES.STAFF, ['read']),
       ...allActions(RESOURCES.FEE_STRUCTURES, ['create', 'read', 'update', 'delete']),
-      ...allActions(RESOURCES.INVOICES_PAYMENTS, ['create', 'read', 'update', 'delete', 'export', 'manage']),
+      ...allActions(RESOURCES.INVOICES_PAYMENTS, ['create', 'read', 'update', 'delete', 'export', 'manage', 'approve']),
       ...allActions(RESOURCES.LIBRARY_CIRCULATION, ['read']),
       ...allActions(RESOURCES.ANNOUNCEMENTS, ['create', 'read']),
       ...allActions(RESOURCES.REPORTS_ANALYTICS, ['read', 'export']),

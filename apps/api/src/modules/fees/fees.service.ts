@@ -5,20 +5,25 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 import {
   ACTIONS,
   ERROR_CODES,
   RESOURCES,
   SCOPES,
+  type CreateFeeAdjustmentInput,
   type CreateFeeStructureInput,
   type CreateInvoiceInput,
   type CreateRazorpayOrderInput,
+  type DecideFeeAdjustmentInput,
   type RecordManualPaymentInput,
   type Scope,
   type VerifyRazorpayCheckoutInput,
+  type VoidInvoiceInput,
 } from '@sms/shared';
 import { randomUUID } from 'crypto';
+import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { AuditService } from '../audit/audit.service';
@@ -34,13 +39,18 @@ export interface FeesRequestMeta {
 
 @Injectable()
 export class FeesService {
+  private readonly makerCheckerThreshold: number;
+
   constructor(
     private readonly feesRepo: FeesRepository,
     private readonly razorpay: RazorpayService,
     private readonly receiptPdf: FeeReceiptPdfService,
     private readonly crypto: CryptoService,
     private readonly audit: AuditService,
-  ) {}
+    config: ConfigService<AppEnv, true>,
+  ) {
+    this.makerCheckerThreshold = config.get('MAKER_CHECKER_THRESHOLD_INR', { infer: true });
+  }
 
   listFeeStructures() {
     return this.feesRepo.listFeeStructures();
@@ -153,7 +163,6 @@ export class FeesService {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Invoice not found' });
     }
 
-    // Idempotency: return existing payment/order if same idempotencyKey was already processed
     const existingPayment = await this.feesRepo.findPaymentByIdempotencyKey(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       input.idempotencyKey,
@@ -182,7 +191,6 @@ export class FeesService {
       });
     }
 
-    // Server-computed due amount (never trusts client amounts)
     const remainingDue = Number((Number(invoice.totalAmount) - Number(invoice.paidAmount)).toFixed(2));
     if (remainingDue <= 0) {
       throw new BadRequestException({
@@ -197,6 +205,7 @@ export class FeesService {
       studentId: invoice.studentId,
     });
 
+    const expiresAt = new Date(Date.now() + 30 * 60_000);
     const payment = await this.feesRepo.createPendingRazorpayPayment(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       {
@@ -204,6 +213,7 @@ export class FeesService {
         amount: remainingDue,
         razorpayOrderId: order.orderId,
         idempotencyKey: input.idempotencyKey,
+        expiresAt,
         recordedById: actor.userId,
       },
     );
@@ -227,6 +237,7 @@ export class FeesService {
       currency: order.currency,
       keyId: order.keyId,
       mode: order.mode,
+      expiresAt,
       idempotentReplay: false,
     };
   }
@@ -273,6 +284,19 @@ export class FeesService {
             id?: string;
             order_id?: string;
             amount?: number;
+            error_description?: string;
+          };
+        };
+        order?: {
+          entity?: {
+            id?: string;
+          };
+        };
+        refund?: {
+          entity?: {
+            id?: string;
+            payment_id?: string;
+            amount?: number;
           };
         };
       };
@@ -280,53 +304,69 @@ export class FeesService {
 
     const eventType = payload.event ?? 'unknown';
     const paymentEntity = payload.payload?.payment?.entity;
+    const orderEntity = payload.payload?.order?.entity;
+    const refundEntity = payload.payload?.refund?.entity;
+
     const payloadHash = this.crypto.sha256(rawBody.toString('utf8'));
     const eventId =
       eventIdHeader?.trim() ||
-      (paymentEntity?.id ? `${eventType}:${paymentEntity.id}` : `hash:${payloadHash}`);
+      (refundEntity?.id
+        ? `${eventType}:${refundEntity.id}`
+        : paymentEntity?.id
+          ? `${eventType}:${paymentEntity.id}`
+          : orderEntity?.id
+            ? `${eventType}:${orderEntity.id}`
+            : `hash:${payloadHash}`);
 
-    if (eventType !== 'payment.captured' || !paymentEntity?.order_id || !paymentEntity.id) {
+    const resolvedOrderId = paymentEntity?.order_id ?? orderEntity?.id;
+    const resolvedPaymentId = refundEntity?.payment_id ?? paymentEntity?.id;
+    const resolvedAmountPaise = refundEntity?.amount ?? paymentEntity?.amount;
+
+    const supported = new Set([
+      'payment.captured',
+      'order.paid',
+      'payment.failed',
+      'order.expired',
+      'refund.processed',
+    ]);
+    if (!supported.has(eventType)) {
       return { status: 'IGNORED', eventType };
     }
 
-    const receiptNumber = `RCPT-${new Date().getFullYear()}-${randomUUID().slice(0, 6).toUpperCase()}`;
-    const result = await this.feesRepo.processRazorpayCaptureWebhook({
+    const result = await this.feesRepo.processWebhookEventAtomic({
       eventId,
       eventType,
       payloadHash,
-      razorpayOrderId: paymentEntity.order_id,
-      razorpayPaymentId: paymentEntity.id,
-      amountPaise: Number(paymentEntity.amount ?? 0),
-      receiptNumber,
+      razorpayOrderId: resolvedOrderId,
+      razorpayPaymentId: resolvedPaymentId,
+      amountPaise: resolvedAmountPaise,
+      failureReason: paymentEntity?.error_description,
     });
 
-    if (result.status === 'AMOUNT_MISMATCH') {
+    if (result.status === 'CAPTURED' || result.status === 'RECONCILIATION_EXCEPTION') {
       await this.audit.log({
-        action: 'RAZORPAY_WEBHOOK_AMOUNT_MISMATCH',
+        action:
+          result.status === 'RECONCILIATION_EXCEPTION'
+            ? 'FEE_RECONCILIATION_EXCEPTION'
+            : 'FEE_PAYMENT_CAPTURED',
         resource: RESOURCES.INVOICES_PAYMENTS,
-        resourceId: result.paymentId,
-        status: 'DENIED',
-        ...meta,
-        metadata: { expectedPaise: result.expectedPaise, receivedPaise: result.receivedPaise },
-      });
-      throw new BadRequestException({
-        code: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Webhook payment amount does not match server-computed order amount',
-      });
-    }
-
-    if (result.status === 'CAPTURED') {
-      await this.audit.log({
-        action: 'FEE_PAYMENT_CAPTURED',
-        resource: RESOURCES.INVOICES_PAYMENTS,
-        resourceId: result.payment.id,
+        resourceId: 'payment' in result && result.payment ? result.payment.id : result.exceptionId,
         status: 'SUCCESS',
         ...meta,
         metadata: {
-          invoiceId: result.invoiceId,
-          receiptNumber: result.payment.receipt?.receiptNumber,
-          razorpayPaymentId: paymentEntity.id,
+          eventType,
+          eventId,
+          ...('exceptionId' in result ? { exceptionId: result.exceptionId } : {}),
         },
+      });
+    } else if (result.status === 'REFUND_PROCESSED') {
+      await this.audit.log({
+        action: 'FEE_REFUND_PROCESSED',
+        resource: RESOURCES.INVOICES_PAYMENTS,
+        resourceId: result.creditNote.id,
+        status: 'SUCCESS',
+        ...meta,
+        metadata: { creditNoteNumber: result.creditNote.creditNoteNumber, invoiceId: result.invoiceId },
       });
     }
 
@@ -343,9 +383,7 @@ export class FeesService {
       { userId: actor.userId, roleCodes: actor.roleCodes },
       input.idempotencyKey,
     );
-    if (existing) {
-      return existing;
-    }
+    if (existing) return existing;
 
     const invoice = await this.feesRepo.findInvoiceById(
       { userId: actor.userId, roleCodes: actor.roleCodes },
@@ -354,6 +392,12 @@ export class FeesService {
     );
     if (!invoice) {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Invoice not found' });
+    }
+    if (invoice.status === 'VOID') {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Cannot record payment against a void invoice',
+      });
     }
 
     const remaining = Number(invoice.totalAmount) - Number(invoice.paidAmount);
@@ -364,7 +408,6 @@ export class FeesService {
       });
     }
 
-    const receiptNumber = `RCPT-${new Date().getFullYear()}-${randomUUID().slice(0, 6).toUpperCase()}`;
     const payment = await this.feesRepo.recordSucceededManualPayment(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       {
@@ -374,7 +417,6 @@ export class FeesService {
         transactionRef: input.transactionRef,
         idempotencyKey: input.idempotencyKey,
         recordedById: actor.userId,
-        receiptNumber,
       },
     );
 
@@ -387,10 +429,178 @@ export class FeesService {
       resourceId: payment.id,
       status: 'SUCCESS',
       ...meta,
-      metadata: { invoiceId, amount: input.amount, method: input.method, receiptNumber },
+      metadata: {
+        invoiceId,
+        amount: input.amount,
+        method: input.method,
+        receiptNumber: payment.receipt?.receiptNumber,
+      },
     });
 
     return payment;
+  }
+
+  async voidInvoice(
+    actor: AuthenticatedUser,
+    invoiceId: string,
+    input: VoidInvoiceInput,
+    meta: FeesRequestMeta,
+  ) {
+    const invoice = await this.feesRepo.findInvoiceById(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      invoiceId,
+      {},
+    );
+    if (!invoice) {
+      throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Invoice not found' });
+    }
+    if (Number(invoice.paidAmount) > 0) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Cannot void an invoice with captured payments; issue a refund/credit note instead',
+      });
+    }
+
+    const updated = await this.feesRepo.voidInvoice(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      invoiceId,
+      input.reason,
+    );
+
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'INVOICE_VOIDED',
+      resource: RESOURCES.INVOICES_PAYMENTS,
+      resourceId: invoiceId,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: { reason: input.reason },
+    });
+
+    return updated;
+  }
+
+  async createAdjustment(
+    actor: AuthenticatedUser,
+    input: CreateFeeAdjustmentInput,
+    meta: FeesRequestMeta,
+  ) {
+    const invoice = await this.feesRepo.findInvoiceById(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      input.invoiceId,
+      {},
+    );
+    if (!invoice) {
+      throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Invoice not found' });
+    }
+
+    const autoApprove = input.amount <= this.makerCheckerThreshold;
+    const outcome = await this.feesRepo.createAdjustmentRequest(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      input,
+      autoApprove,
+    );
+
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: outcome.applied ? 'FEE_ADJUSTMENT_APPLIED' : 'FEE_ADJUSTMENT_REQUESTED',
+      resource: RESOURCES.INVOICES_PAYMENTS,
+      resourceId: outcome.request.id,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: {
+        type: input.type,
+        amount: input.amount,
+        reason: input.reason,
+        threshold: this.makerCheckerThreshold,
+        ...(outcome.applied && outcome.creditNote
+          ? { creditNoteNumber: outcome.creditNote.creditNoteNumber }
+          : {}),
+      },
+    });
+
+    return outcome;
+  }
+
+  async decideAdjustment(
+    actor: AuthenticatedUser,
+    requestId: string,
+    input: DecideFeeAdjustmentInput,
+    meta: FeesRequestMeta,
+  ) {
+    const existing = await this.feesRepo.findAdjustmentRequest(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      requestId,
+    );
+    if (!existing) {
+      throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: 'Adjustment request not found',
+      });
+    }
+    if (existing.status !== 'PENDING') {
+      throw new BadRequestException({
+        code: ERROR_CODES.CONFLICT,
+        message: `Adjustment request is already ${existing.status}`,
+      });
+    }
+
+    // Maker-Checker separation of duties: maker cannot self-approve
+    if (existing.requestedById === actor.userId) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'MAKER_CHECKER_SELF_APPROVAL_BLOCKED',
+        resource: RESOURCES.INVOICES_PAYMENTS,
+        resourceId: requestId,
+        status: 'DENIED',
+        ...meta,
+      });
+      throw new ForbiddenException({
+        code: ERROR_CODES.FORBIDDEN,
+        message: 'Maker cannot approve or reject their own adjustment request',
+      });
+    }
+
+    const result = await this.feesRepo.decideAdjustmentRequest(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      requestId,
+      input.decision,
+      input.decisionNotes,
+    );
+
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action:
+        input.decision === 'APPROVE' ? 'FEE_ADJUSTMENT_APPROVED' : 'FEE_ADJUSTMENT_REJECTED',
+      resource: RESOURCES.INVOICES_PAYMENTS,
+      resourceId: requestId,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: {
+        decision: input.decision,
+        decisionNotes: input.decisionNotes,
+        ...(result?.creditNote
+          ? { creditNoteNumber: result.creditNote.creditNoteNumber }
+          : {}),
+      },
+    });
+
+    return result;
+  }
+
+  listReconciliationExceptions(actor: AuthenticatedUser) {
+    return this.feesRepo.listReconciliationExceptions({
+      userId: actor.userId,
+      roleCodes: actor.roleCodes,
+    });
   }
 
   async generateReceiptPdf(actor: AuthenticatedUser, receiptId: string) {
