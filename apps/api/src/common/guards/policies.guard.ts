@@ -1,7 +1,8 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ERROR_CODES } from '@sms/shared';
+import { ERROR_CODES, RESOURCES } from '@sms/shared';
 import type { Request } from 'express';
+import { AuditService } from '../../modules/audit/audit.service';
 import { CaslAbilityFactory } from '../../modules/roles/casl-ability.factory';
 import {
   IS_PUBLIC_KEY,
@@ -16,9 +17,10 @@ export class PoliciesGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly caslAbilityFactory: CaslAbilityFactory,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -43,7 +45,9 @@ export class PoliciesGuard implements CanActivate {
       });
     }
 
-    const req = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
+    const req = context.switchToHttp().getRequest<
+      Request & { user?: AuthenticatedUser; requestId?: string }
+    >();
     const user = req.user;
     if (!user) {
       throw new ForbiddenException({
@@ -56,6 +60,23 @@ export class PoliciesGuard implements CanActivate {
     for (const policy of policies) {
       const rulesForResourceAction = ability.rulesFor(policy.action, policy.resource);
       if (rulesForResourceAction.length === 0) {
+        if (
+          this.audit &&
+          (policy.resource === RESOURCES.ROLES_PERMISSIONS || policy.resource === RESOURCES.USERS)
+        ) {
+          await this.audit.log({
+            actorUserId: user.userId,
+            actorEmail: user.email,
+            actorRole: user.roleCodes.join(','),
+            action: 'PRIVILEGE_ESCALATION_BLOCKED',
+            resource: policy.resource,
+            status: 'DENIED',
+            ipAddress: req.ip,
+            userAgent: req.headers['user-agent'],
+            requestId: req.requestId,
+            metadata: { attemptedAction: policy.action, path: req.originalUrl },
+          });
+        }
         throw new ForbiddenException({
           code: ERROR_CODES.FORBIDDEN,
           message: `Insufficient permission for ${policy.resource}:${policy.action}`,

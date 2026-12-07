@@ -33,6 +33,9 @@ function hmacSeed(value: string): string {
 export const DEMO_DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
 async function main(): Promise<void> {
+  if (process.env['NODE_ENV'] === 'production') {
+    throw new Error('Refusing to run demo seed script when NODE_ENV=production');
+  }
   console.log('Seeding roles and permissions...');
 
   const roleMap = new Map<string, string>();
@@ -304,6 +307,185 @@ async function main(): Promise<void> {
         academicYearId: year.id,
         classSectionId: section6A.id,
         rollNumber: 1,
+      },
+    });
+
+    // Terms, Subjects, and Exams (1 Published + 1 Draft for publication gating)
+    let term1 = await tx.term.findFirst({ where: { academicYearId: year.id, name: 'Term 1' } });
+    if (!term1) {
+      term1 = await tx.term.create({
+        data: {
+          academicYearId: year.id,
+          name: 'Term 1',
+          startDate: new Date('2026-04-01'),
+          endDate: new Date('2026-09-30'),
+        },
+      });
+    }
+
+    const subjSci = await tx.subject.upsert({
+      where: { code: 'SCI' },
+      update: {},
+      create: { code: 'SCI', name: 'Science', department: 'Science' },
+    });
+    const subjMath = await tx.subject.upsert({
+      where: { code: 'MATH' },
+      update: {},
+      create: { code: 'MATH', name: 'Mathematics', department: 'Mathematics' },
+    });
+
+    await tx.classSubjectTeacher.upsert({
+      where: { classSectionId_subjectId: { classSectionId: section5A.id, subjectId: subjSci.id } },
+      update: { staffProfileId: teacher1.id },
+      create: { classSectionId: section5A.id, subjectId: subjSci.id, staffProfileId: teacher1.id },
+    });
+    await tx.classSubjectTeacher.upsert({
+      where: { classSectionId_subjectId: { classSectionId: section6A.id, subjectId: subjMath.id } },
+      update: { staffProfileId: teacher2.id },
+      create: { classSectionId: section6A.id, subjectId: subjMath.id, staffProfileId: teacher2.id },
+    });
+
+    let publishedExam = await tx.exam.findFirst({
+      where: { termId: term1.id, name: 'Mid-Term 2026' },
+    });
+    if (!publishedExam) {
+      publishedExam = await tx.exam.create({
+        data: {
+          termId: term1.id,
+          name: 'Mid-Term 2026',
+          type: 'MID_TERM',
+          startDate: new Date('2026-09-10'),
+          endDate: new Date('2026-09-20'),
+          publishedAt: new Date('2026-09-28T10:00:00.000Z'),
+        },
+      });
+    }
+
+    const pubEs5A = await tx.examSubject.upsert({
+      where: {
+        examId_classSectionId_subjectId: {
+          examId: publishedExam.id,
+          classSectionId: section5A.id,
+          subjectId: subjSci.id,
+        },
+      },
+      update: {},
+      create: {
+        examId: publishedExam.id,
+        classSectionId: section5A.id,
+        subjectId: subjSci.id,
+        maxMarks: 100,
+        passingMarks: 35,
+        examDate: new Date('2026-09-12'),
+      },
+    });
+
+    const pubEs6A = await tx.examSubject.upsert({
+      where: {
+        examId_classSectionId_subjectId: {
+          examId: publishedExam.id,
+          classSectionId: section6A.id,
+          subjectId: subjMath.id,
+        },
+      },
+      update: {},
+      create: {
+        examId: publishedExam.id,
+        classSectionId: section6A.id,
+        subjectId: subjMath.id,
+        maxMarks: 100,
+        passingMarks: 35,
+        examDate: new Date('2026-09-14'),
+      },
+    });
+
+    await tx.examResult.upsert({
+      where: { examSubjectId_studentId: { examSubjectId: pubEs5A.id, studentId: student1.id } },
+      update: {},
+      create: {
+        examSubjectId: pubEs5A.id,
+        studentId: student1.id,
+        marksObtained: 88,
+        gradeLetter: 'A',
+        teacherRemarks: 'Strong lab work and conceptual clarity.',
+        enteredById: userMap.get('teacher@school.local')!,
+      },
+    });
+
+    await tx.examResult.upsert({
+      where: { examSubjectId_studentId: { examSubjectId: pubEs6A.id, studentId: student2.id } },
+      update: {},
+      create: {
+        examSubjectId: pubEs6A.id,
+        studentId: student2.id,
+        marksObtained: 92,
+        gradeLetter: 'A+',
+        teacherRemarks: 'Excellent problem solving.',
+        enteredById: userMap.get('teacher2@school.local')!,
+      },
+    });
+
+    await tx.reportCard.upsert({
+      where: { examId_studentId: { examId: publishedExam.id, studentId: student1.id } },
+      update: {},
+      create: {
+        examId: publishedExam.id,
+        studentId: student1.id,
+        totalMarks: 88,
+        maxTotalMarks: 100,
+        percentage: 88,
+        overallGrade: 'A',
+        rank: 1,
+        principalRemarks: 'Keep up the good work!',
+        publishedAt: publishedExam.publishedAt,
+      },
+    });
+
+    let draftExam = await tx.exam.findFirst({
+      where: { termId: term1.id, name: 'Final Exam 2026 (Draft)' },
+    });
+    if (!draftExam) {
+      draftExam = await tx.exam.create({
+        data: {
+          termId: term1.id,
+          name: 'Final Exam 2026 (Draft)',
+          type: 'FINAL',
+          startDate: new Date('2026-12-01'),
+          endDate: new Date('2026-12-10'),
+          publishedAt: null,
+        },
+      });
+    }
+
+    const draftEs5A = await tx.examSubject.upsert({
+      where: {
+        examId_classSectionId_subjectId: {
+          examId: draftExam.id,
+          classSectionId: section5A.id,
+          subjectId: subjSci.id,
+        },
+      },
+      update: {},
+      create: {
+        examId: draftExam.id,
+        classSectionId: section5A.id,
+        subjectId: subjSci.id,
+        maxMarks: 100,
+        passingMarks: 35,
+        examDate: new Date('2026-12-03'),
+      },
+    });
+
+    await tx.examResult.upsert({
+      where: { examSubjectId_studentId: { examSubjectId: draftEs5A.id, studentId: student1.id } },
+      update: {},
+      create: {
+        examSubjectId: draftEs5A.id,
+        studentId: student1.id,
+        marksObtained: 79,
+        gradeLetter: 'B+',
+        teacherRemarks: 'Unpublished draft mark.',
+        enteredById: userMap.get('teacher@school.local')!,
       },
     });
   });

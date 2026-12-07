@@ -9,6 +9,7 @@
     "dashboard": "Dashboard",
     "students": "Students",
     "attendance": "Attendance",
+    "exams": "Exams & Grades",
     "roles": "Roles & Permissions",
     "audit": "Audit Logs"
   },
@@ -49,5 +50,13 @@
     "title": "RBAC Permission Matrix",
     "subtitle": "Manage data-driven permissions per role. Deny by default.",
     "savePermissions": "Save Role Permissions"
+  },
+  "exams": {
+    "title": "Exams, Grading & Report Cards",
+    "publish": "Publish Exam & Generate Report Cards",
+    "enterMarks": "Save Marks",
+    "downloadPdf": "Download Report Card (PDF)",
+    "published": "Published",
+    "draft": "Draft (Hidden from Parents/Students)"
   }
 }

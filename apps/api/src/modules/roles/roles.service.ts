@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   ERROR_CODES,
   HIGH_SENSITIVITY_RESOURCES,
@@ -53,6 +53,51 @@ export class RolesService {
     }
 
     const grants = input.grants as PermissionGrant[];
+    const actorIsSuperAdmin = actor.roleCodes.includes(ROLE_CODES.SUPER_ADMIN);
+
+    if (!actorIsSuperAdmin) {
+      if (role.code === ROLE_CODES.SUPER_ADMIN) {
+        await this.audit.log({
+          actorUserId: actor.userId,
+          actorEmail: actor.email,
+          actorRole: actor.roleCodes.join(','),
+          action: 'PRIVILEGE_ESCALATION_BLOCKED',
+          resource: 'roles_permissions',
+          resourceId: roleId,
+          status: 'DENIED',
+          ...meta,
+          metadata: { reason: 'non_super_admin_cannot_modify_super_admin_role' },
+        });
+        throw new ForbiddenException({
+          code: ERROR_CODES.FORBIDDEN,
+          message: 'Only Super Admin may modify the Super Admin role',
+        });
+      }
+
+      const actorGrantKeys = new Set(
+        actor.permissions.map((p) => `${p.resource}:${p.action}:${p.scope}`),
+      );
+      const exceeding = grants.filter(
+        (g) => !actorGrantKeys.has(`${g.resource}:${g.action}:${g.scope}`),
+      );
+      if (exceeding.length > 0) {
+        await this.audit.log({
+          actorUserId: actor.userId,
+          actorEmail: actor.email,
+          actorRole: actor.roleCodes.join(','),
+          action: 'PRIVILEGE_ESCALATION_BLOCKED',
+          resource: 'roles_permissions',
+          resourceId: roleId,
+          status: 'DENIED',
+          ...meta,
+          metadata: { exceeding },
+        });
+        throw new ForbiddenException({
+          code: ERROR_CODES.FORBIDDEN,
+          message: 'Cannot grant permissions you do not hold',
+        });
+      }
+    }
 
     if (role.code === ROLE_CODES.SUPER_ADMIN) {
       for (const required of SUPER_ADMIN_IMMUTABLE_GRANTS) {
@@ -63,6 +108,17 @@ export class RolesService {
             g.scope === required.scope,
         );
         if (!present) {
+          await this.audit.log({
+            actorUserId: actor.userId,
+            actorEmail: actor.email,
+            actorRole: actor.roleCodes.join(','),
+            action: 'ROLE_LOCKOUT_PREVENTED',
+            resource: 'roles_permissions',
+            resourceId: roleId,
+            status: 'DENIED',
+            ...meta,
+            metadata: { missingRequiredGrant: required },
+          });
           throw new BadRequestException({
             code: ERROR_CODES.VALIDATION_ERROR,
             message: `Cannot remove immutable Super Admin grant ${required.resource}:${required.action} (${required.scope})`,
@@ -119,6 +175,63 @@ export class RolesService {
     actor: AuthenticatedUser,
     meta: { ipAddress?: string; userAgent?: string; requestId?: string },
   ) {
+    if (userId === actor.userId) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'PRIVILEGE_ESCALATION_BLOCKED',
+        resource: 'users',
+        resourceId: userId,
+        status: 'DENIED',
+        ...meta,
+        metadata: { reason: 'self_role_assignment_blocked' },
+      });
+      throw new ForbiddenException({
+        code: ERROR_CODES.FORBIDDEN,
+        message: 'Users cannot modify their own assigned roles',
+      });
+    }
+
+    const allRoles = await this.rolesRepo.findAllRolesWithPermissions();
+    const targetRoles = allRoles.filter((r) => input.roleIds.includes(r.id));
+    if (targetRoles.length !== input.roleIds.length) {
+      throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'One or more roles not found' });
+    }
+
+    const actorIsSuperAdmin = actor.roleCodes.includes(ROLE_CODES.SUPER_ADMIN);
+    if (!actorIsSuperAdmin) {
+      const assigningSuperAdmin = targetRoles.some((r) => r.code === ROLE_CODES.SUPER_ADMIN);
+      const actorGrantKeys = new Set(
+        actor.permissions.map((p) => `${p.resource}:${p.action}:${p.scope}`),
+      );
+      const exceeds = targetRoles.some((r) =>
+        r.rolePermissions.some(
+          (rp) =>
+            !actorGrantKeys.has(
+              `${rp.permission.resource}:${rp.permission.action}:${rp.permission.scope}`,
+            ),
+        ),
+      );
+      if (assigningSuperAdmin || exceeds) {
+        await this.audit.log({
+          actorUserId: actor.userId,
+          actorEmail: actor.email,
+          actorRole: actor.roleCodes.join(','),
+          action: 'PRIVILEGE_ESCALATION_BLOCKED',
+          resource: 'users',
+          resourceId: userId,
+          status: 'DENIED',
+          ...meta,
+          metadata: { attemptedRoleCodes: targetRoles.map((r) => r.code) },
+        });
+        throw new ForbiddenException({
+          code: ERROR_CODES.FORBIDDEN,
+          message: 'Cannot assign a role exceeding your own permissions',
+        });
+      }
+    }
+
     const updated = await this.rolesRepo.assignUserRoles(userId, input.roleIds, actor.userId);
     await this.audit.log({
       actorUserId: actor.userId,

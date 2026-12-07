@@ -84,6 +84,12 @@ enum AuditStatus {
   ERROR
 }
 
+enum ExamType {
+  UNIT_TEST
+  MID_TERM
+  FINAL
+}
+
 model User {
   id                  String     @id @default(uuid())
   email               String     @unique
@@ -112,6 +118,7 @@ model User {
   guardian          Guardian?
   attendanceTaken   AttendanceSession[]
   uploadedDocuments StudentDocument[]
+  enteredResults    ExamResult[]
 
   @@map("users")
 }
@@ -245,6 +252,7 @@ model Term {
   deletedAt      DateTime?
 
   academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  exams        Exam[]
 
   @@map("terms")
 }
@@ -303,6 +311,7 @@ model ClassSection {
   subjectTeachers    ClassSubjectTeacher[]
   enrollments        StudentEnrollment[]
   attendanceSessions AttendanceSession[]
+  examSubjects       ExamSubject[]
 
   @@unique([academicYearId, gradeLevelId, name])
   @@map("class_sections")
@@ -319,6 +328,7 @@ model Subject {
   deletedAt  DateTime?
 
   classSubjectTeachers ClassSubjectTeacher[]
+  examSubjects         ExamSubject[]
 
   @@map("subjects")
 }
@@ -365,6 +375,8 @@ model Student {
   documents         StudentDocument[]
   attendanceRecords AttendanceRecord[]
   parentalConsents  ParentalConsent[]
+  examResults       ExamResult[]
+  reportCards       ReportCard[]
 
   @@index([govIdHmac])
   @@map("students")
@@ -502,4 +514,88 @@ model AttendanceRecord {
   @@unique([sessionId, studentId])
   @@index([studentId])
   @@map("attendance_records")
+}
+
+model Exam {
+  id          String    @id @default(uuid())
+  termId      String
+  name        String
+  type        ExamType
+  startDate   DateTime  @db.Date
+  endDate     DateTime  @db.Date
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  term        Term          @relation(fields: [termId], references: [id], onDelete: Cascade)
+  subjects    ExamSubject[]
+  reportCards ReportCard[]
+
+  @@map("exams")
+}
+
+model ExamSubject {
+  id             String   @id @default(uuid())
+  examId         String
+  classSectionId String
+  subjectId      String
+  maxMarks       Int
+  passingMarks   Int
+  examDate       DateTime @db.Date
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  exam         Exam         @relation(fields: [examId], references: [id], onDelete: Cascade)
+  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  results      ExamResult[]
+
+  @@unique([examId, classSectionId, subjectId])
+  @@map("exam_subjects")
+}
+
+model ExamResult {
+  id             String   @id @default(uuid())
+  examSubjectId  String
+  studentId      String
+  marksObtained  Decimal  @db.Decimal(6, 2)
+  gradeLetter    String
+  teacherRemarks String?
+  isAbsent       Boolean  @default(false)
+  enteredById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  examSubject ExamSubject @relation(fields: [examSubjectId], references: [id], onDelete: Cascade)
+  student     Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  enteredBy   User?       @relation(fields: [enteredById], references: [id], onDelete: SetNull)
+
+  @@unique([examSubjectId, studentId])
+  @@index([studentId])
+  @@map("exam_results")
+}
+
+model ReportCard {
+  id               String    @id @default(uuid())
+  examId           String
+  studentId        String
+  totalMarks       Decimal   @db.Decimal(8, 2)
+  maxTotalMarks    Decimal   @db.Decimal(8, 2)
+  percentage       Decimal   @db.Decimal(5, 2)
+  overallGrade     String
+  rank             Int?
+  principalRemarks String?
+  pdfObjectKey     String?
+  generatedAt      DateTime  @default(now())
+  publishedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  exam    Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, studentId])
+  @@index([studentId])
+  @@map("report_cards")
 }

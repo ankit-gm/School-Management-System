@@ -286,4 +286,80 @@ describe('Vertical Slice Security, RBAC, MFA & PostgreSQL RLS (e2e)', () => {
       })
       .expect(403);
   });
+
+  it('blocks privilege escalation via role/permission edits and audit-logs attempts', async () => {
+    const { agent: principalAgent, csrf: principalCsrf } = await loginAs(
+      'principal@school.local',
+      true,
+    );
+    const { agent: superAgent } = await loginAs('superadmin@school.local', true);
+
+    const rolesRes = await superAgent.get('/api/v1/roles').expect(200);
+    const roles = rolesRes.body as Array<{ id: string; code: string }>;
+    const superRole = roles.find((r) => r.code === ROLE_CODES.SUPER_ADMIN)!;
+    const teacherRole = roles.find((r) => r.code === ROLE_CODES.TEACHER)!;
+
+    // 1. Principal attempting to grant themselves roles_permissions:manage via PUT /roles/:id/permissions is blocked & audit-logged
+    await principalAgent
+      .put(`/api/v1/roles/${teacherRole.id}/permissions`)
+      .set('X-CSRF-Token', principalCsrf)
+      .send({
+        grants: [
+          { resource: RESOURCES.ROLES_PERMISSIONS, action: ACTIONS.MANAGE, scope: SCOPES.ALL },
+        ],
+      })
+      .expect(403);
+
+    // 2. Principal attempting to assign SUPER_ADMIN role to a user is blocked & audit-logged
+    const principalMe = await principalAgent.get('/api/v1/auth/me').expect(200);
+    await principalAgent
+      .put(`/api/v1/roles/users/${principalMe.body.id as string}`)
+      .set('X-CSRF-Token', principalCsrf)
+      .send({ roleIds: [superRole.id] })
+      .expect(403);
+
+    // 3. Even a delegated role with users:manage cannot escalate another user to SUPER_ADMIN
+    const { agent: superCsrfAgent, csrf: superCsrf } = await loginAs(
+      'superadmin@school.local',
+      true,
+    );
+    const coordinatorRole = roles.find((r) => r.code === ROLE_CODES.ACADEMIC_COORDINATOR)!;
+    const coordBefore = (rolesRes.body as Array<{ id: string; grants: unknown[] }>).find(
+      (r) => r.id === coordinatorRole.id,
+    )!;
+    await superCsrfAgent
+      .put(`/api/v1/roles/${coordinatorRole.id}/permissions`)
+      .set('X-CSRF-Token', superCsrf)
+      .send({
+        grants: [
+          ...(coordBefore.grants as Array<{ resource: string; action: string; scope: string }>),
+          { resource: RESOURCES.USERS, action: ACTIONS.MANAGE, scope: SCOPES.ALL },
+        ],
+      })
+      .expect(200);
+
+    try {
+      const { agent: coordAgent, csrf: coordCsrf } = await loginAs('coordinator@school.local');
+      const teacherUser = await prisma.user.findUniqueOrThrow({
+        where: { email: 'teacher@school.local' },
+      });
+      await coordAgent
+        .put(`/api/v1/roles/users/${teacherUser.id}`)
+        .set('X-CSRF-Token', coordCsrf)
+        .send({ roleIds: [superRole.id] })
+        .expect(403);
+
+      const auditRes = await superAgent.get('/api/v1/audit-logs?page=1&limit=20').expect(200);
+      const blockedLogs = (
+        auditRes.body.items as Array<{ action: string; status: string }>
+      ).filter((l) => l.action === 'PRIVILEGE_ESCALATION_BLOCKED' && l.status === 'DENIED');
+      expect(blockedLogs.length).toBeGreaterThanOrEqual(3);
+    } finally {
+      await superCsrfAgent
+        .put(`/api/v1/roles/${coordinatorRole.id}/permissions`)
+        .set('X-CSRF-Token', superCsrf)
+        .send({ grants: coordBefore.grants })
+        .expect(200);
+    }
+  });
 });

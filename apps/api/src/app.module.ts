@@ -13,6 +13,7 @@ import { PoliciesGuard } from './common/guards/policies.guard';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { ExamsModule } from './modules/exams/exams.module';
 import { HealthModule } from './modules/health/health.module';
 import { RolesModule } from './modules/roles/roles.module';
 import { StudentsModule } from './modules/students/students.module';
@@ -56,6 +57,7 @@ import { StudentsModule } from './modules/students/students.module';
     AuthModule,
     StudentsModule,
     AttendanceModule,
+    ExamsModule,
     HealthModule,
   ],
   providers: [
