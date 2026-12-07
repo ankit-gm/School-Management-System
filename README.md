@@ -62,6 +62,7 @@ Accounts with `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT` roles enforce TOTP MF
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [SECURITY.md](SECURITY.md) (incl. OWASP ASVS Level 2 & DPDP Act compliance)
+- [DEFERRED_CHECKS.md](DEFERRED_CHECKS.md) (Docker, GitHub CI, gitleaks & repo protection gates before Phase 4)
 - [docs/ERD.md](docs/ERD.md)
 - [docs/PERMISSION_MATRIX.md](docs/PERMISSION_MATRIX.md)
 - [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)

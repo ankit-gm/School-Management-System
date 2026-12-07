@@ -23,6 +23,21 @@ This system is engineered to meet **OWASP Top 10 (2021)** and **OWASP ASVS Level
 - **Immutable Audit Trail:**
   - `audit_logs` revokes `UPDATE` and `DELETE` from `sms_app` at the PostgreSQL privilege level.
 
+### 1.1 Exact `SYSTEM_WEBHOOK` Per-Table PostgreSQL Permissions
+
+When handling verified Razorpay webhooks or running stale-order reconciliation, transactions execute with session context `app.user_id = 00000000-0000-0000-0000-000000000000` and `app.role_codes = SYSTEM_WEBHOOK` under `sms_app` (`NOBYPASSRLS`). **No other table in the database is readable or writable under `SYSTEM_WEBHOOK`** (`FORCE ROW LEVEL SECURITY` blocks all operations outside this table).
+
+| Table | `SELECT` | `INSERT` | `UPDATE` | `DELETE` | Enforcement Mechanism |
+| --- | --- | --- | --- | --- | --- |
+| `payment_webhook_events` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`ACCOUNTANT`/`PRINCIPAL`/`SYSTEM_WEBHOOK` select; `ACCOUNTANT`/`SYSTEM_WEBHOOK` insert) + `REVOKE UPDATE, DELETE` from `sms_app`. |
+| `financial_sequences` | Allowed | Allowed | Allowed | **Denied** | `FORCE ROW LEVEL SECURITY` (`SELECT`/`INSERT`/`UPDATE` for `ACCOUNTANT`/`PRINCIPAL`/`SYSTEM_WEBHOOK`; `DELETE` revoked/omitted) + `REVOKE DELETE` from `sms_app`. |
+| `receipts` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`receipts_select_policy` + `receipts_insert_policy` `FOR INSERT`) + `REVOKE UPDATE, DELETE` from `sms_app`. |
+| `credit_notes` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`credit_notes_select_policy` + `credit_notes_insert_policy` `FOR INSERT`) + `REVOKE UPDATE, DELETE` from `sms_app`. |
+| `invoices` | Allowed | **Denied** | Allowed | **Denied** | `FORCE ROW LEVEL SECURITY` (`invoices_select_policy` + `invoices_update_policy`; `INSERT`/`DELETE` restricted to `ACCOUNTANT`). |
+| `payments` | Allowed | **Denied** | Allowed | **Denied** | `FORCE ROW LEVEL SECURITY` (`payments_select_policy` + `payments_update_policy`; `INSERT`/`DELETE` restricted to `ACCOUNTANT`/`PARENT`). |
+| `reconciliation_exceptions` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`reconciliation_exceptions_select_policy` + `reconciliation_exceptions_insert_policy`; `UPDATE` restricted to `ACCOUNTANT`/`PRINCIPAL`; `DELETE` denied). |
+| **All other tables** (`students`, `guardians`, `users`, `staff_profiles`, `attendance_*`, `exam_*`, `report_cards`, `fee_structures`, `fee_items`, `invoice_line_items`, `fee_adjustment_requests`, `school_settings`, `audit_logs`, etc.) | **Denied (0 rows)** | **Denied** | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` excluding `SYSTEM_WEBHOOK` on every table in `public` (and `_prisma_migrations` revoked from `sms_app`). |
+
 ---
 
 ## 2. Digital Personal Data Protection Act, 2023 (India) — Compliance Note

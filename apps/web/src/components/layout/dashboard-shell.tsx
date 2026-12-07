@@ -39,6 +39,18 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const navItems = [
     { href: `/${locale}/dashboard`, label: t('nav.dashboard'), visible: true },
     {
+      href: `/${locale}/academics`,
+      label: t('nav.academics'),
+      visible:
+        hasPermission(me?.permissions, RESOURCES.ACADEMIC_SETUP, ACTIONS.READ) ||
+        hasPermission(me?.permissions, RESOURCES.TIMETABLE, ACTIONS.READ),
+    },
+    {
+      href: `/${locale}/staff`,
+      label: t('nav.staff'),
+      visible: hasPermission(me?.permissions, RESOURCES.STAFF, ACTIONS.READ),
+    },
+    {
       href: `/${locale}/students`,
       label: t('nav.students'),
       visible: hasPermission(me?.permissions, RESOURCES.STUDENTS, ACTIONS.READ),

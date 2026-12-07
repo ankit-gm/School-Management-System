@@ -156,6 +156,15 @@ enum AdjustmentStatus {
   REJECTED
 }
 
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
 model User {
   id                  String     @id @default(uuid())
   email               String     @unique
@@ -301,11 +310,12 @@ model AcademicYear {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  terms         Term[]
-  classSections ClassSection[]
-  enrollments   StudentEnrollment[]
-  feeStructures FeeStructure[]
-  invoices      Invoice[]
+  terms          Term[]
+  classSections  ClassSection[]
+  enrollments    StudentEnrollment[]
+  feeStructures  FeeStructure[]
+  invoices       Invoice[]
+  timetableSlots TimetableSlot[]
 
   @@map("academic_years")
 }
@@ -351,16 +361,27 @@ model StaffProfile {
   qualification        String?
   govIdEncrypted       String?
   bankAccountEncrypted String?
+  salaryEncrypted      String?
   status               StaffStatus @default(ACTIVE)
   createdAt            DateTime    @default(now())
   updatedAt            DateTime    @updatedAt
   deletedAt            DateTime?
 
-  user                   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  homeroomSections       ClassSection[]        @relation("ClassTeacher")
+  user                    User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  homeroomSections        ClassSection[]        @relation("ClassTeacher")
   classSubjectAssignments ClassSubjectTeacher[]
+  timetableSlots          TimetableSlot[]
 
   @@map("staff_profiles")
+}
+
+model TeacherDirectory {
+  id           String   @id
+  employeeCode String   @unique
+  displayName  String
+  updatedAt    DateTime @updatedAt
+
+  @@map("teacher_directory")
 }
 
 model ClassSection {
@@ -382,6 +403,7 @@ model ClassSection {
   enrollments        StudentEnrollment[]
   attendanceSessions AttendanceSession[]
   examSubjects       ExamSubject[]
+  timetableSlots     TimetableSlot[]
 
   @@unique([academicYearId, gradeLevelId, name])
   @@map("class_sections")
@@ -399,8 +421,34 @@ model Subject {
 
   classSubjectTeachers ClassSubjectTeacher[]
   examSubjects         ExamSubject[]
+  timetableSlots       TimetableSlot[]
 
   @@map("subjects")
+}
+
+model TimetableSlot {
+  id             String    @id @default(uuid())
+  academicYearId String
+  classSectionId String
+  subjectId      String
+  teacherId      String
+  dayOfWeek      DayOfWeek
+  periodNumber   Int
+  startTime      String
+  endTime        String
+  roomNumber     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher      StaffProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([classSectionId, dayOfWeek])
+  @@index([teacherId, dayOfWeek])
+  @@map("timetable_slots")
 }
 
 model ClassSubjectTeacher {

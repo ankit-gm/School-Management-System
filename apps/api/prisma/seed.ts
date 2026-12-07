@@ -2,6 +2,11 @@ import { PrismaClient } from '@prisma/client';
 import { DEFAULT_ROLE_DEFINITIONS, ROLE_CODES } from '@sms/shared';
 import * as argon2 from 'argon2';
 import { createCipheriv, createHmac, randomBytes } from 'crypto';
+import { existsSync } from 'fs';
+
+if (typeof process.loadEnvFile === 'function' && existsSync('.env')) {
+  process.loadEnvFile('.env');
+}
 
 const prisma = new PrismaClient({
   datasources: {
@@ -85,8 +90,8 @@ async function main(): Promise<void> {
   const encryptedTotp = encryptSeedField(DEMO_DEV_TOTP_SECRET);
 
   const demoUsers = [
-    { email: 'superadmin@school.local', firstName: 'Aarav', lastName: 'Admin', role: ROLE_CODES.SUPER_ADMIN, mfa: true },
-    { email: 'principal@school.local', firstName: 'Meera', lastName: 'Principal', role: ROLE_CODES.PRINCIPAL, mfa: true },
+    { email: 'superadmin@school.local', firstName: 'Aarav', lastName: 'Admin', role: ROLE_CODES.SUPER_ADMIN, mfa: false },
+    { email: 'principal@school.local', firstName: 'Meera', lastName: 'Principal', role: ROLE_CODES.PRINCIPAL, mfa: false },
     { email: 'coordinator@school.local', firstName: 'Rohan', lastName: 'Coordinator', role: ROLE_CODES.ACADEMIC_COORDINATOR, mfa: false },
     { email: 'teacher@school.local', firstName: 'Priya', lastName: 'Sharma', role: ROLE_CODES.TEACHER, mfa: false },
     { email: 'teacher2@school.local', firstName: 'Vikram', lastName: 'Verma', role: ROLE_CODES.TEACHER, mfa: false },
@@ -121,29 +126,85 @@ async function main(): Promise<void> {
     });
   }
 
-  // Staff profiles for teachers
-  const teacher1 = await prisma.staffProfile.upsert({
-    where: { employeeCode: 'EMP-1001' },
-    update: {},
-    create: {
-      employeeCode: 'EMP-1001',
-      userId: userMap.get('teacher@school.local')!,
-      department: 'Science',
-      designation: 'Class Teacher',
-      joiningDate: new Date('2023-06-01'),
-    },
-  });
+  // Staff profiles for teachers & librarian (seeded under SUPER_ADMIN RLS context)
+  const superAdminId = userMap.get('superadmin@school.local')!;
+  const { teacher1, teacher2 } = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${superAdminId}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SUPER_ADMIN', true)`;
 
-  const teacher2 = await prisma.staffProfile.upsert({
-    where: { employeeCode: 'EMP-1002' },
-    update: {},
-    create: {
-      employeeCode: 'EMP-1002',
-      userId: userMap.get('teacher2@school.local')!,
-      department: 'Mathematics',
-      designation: 'Senior Teacher',
-      joiningDate: new Date('2022-04-01'),
-    },
+    const t1 = await tx.staffProfile.upsert({
+      where: { employeeCode: 'EMP-1001' },
+      update: {
+        govIdEncrypted: encryptSeedField('DEMO-PAN-T1001'),
+        bankAccountEncrypted: encryptSeedField('DEMO-HDFC-0001001'),
+        salaryEncrypted: encryptSeedField('62000'),
+      },
+      create: {
+        employeeCode: 'EMP-1001',
+        userId: userMap.get('teacher@school.local')!,
+        department: 'Science',
+        designation: 'Class Teacher',
+        qualification: 'M.Sc., B.Ed.',
+        joiningDate: new Date('2023-06-01'),
+        govIdEncrypted: encryptSeedField('DEMO-PAN-T1001'),
+        bankAccountEncrypted: encryptSeedField('DEMO-HDFC-0001001'),
+        salaryEncrypted: encryptSeedField('62000'),
+      },
+    });
+
+    const t2 = await tx.staffProfile.upsert({
+      where: { employeeCode: 'EMP-1002' },
+      update: {
+        govIdEncrypted: encryptSeedField('DEMO-PAN-T1002'),
+        bankAccountEncrypted: encryptSeedField('DEMO-ICIC-0001002'),
+        salaryEncrypted: encryptSeedField('68000'),
+      },
+      create: {
+        employeeCode: 'EMP-1002',
+        userId: userMap.get('teacher2@school.local')!,
+        department: 'Mathematics',
+        designation: 'Senior Teacher',
+        qualification: 'M.Sc. Mathematics, B.Ed.',
+        joiningDate: new Date('2022-04-01'),
+        govIdEncrypted: encryptSeedField('DEMO-PAN-T1002'),
+        bankAccountEncrypted: encryptSeedField('DEMO-ICIC-0001002'),
+        salaryEncrypted: encryptSeedField('68000'),
+      },
+    });
+
+    const l1 = await tx.staffProfile.upsert({
+      where: { employeeCode: 'EMP-1003' },
+      update: {
+        govIdEncrypted: encryptSeedField('DEMO-PAN-L1003'),
+        bankAccountEncrypted: encryptSeedField('DEMO-SBI-0001003'),
+        salaryEncrypted: encryptSeedField('45000'),
+      },
+      create: {
+        employeeCode: 'EMP-1003',
+        userId: userMap.get('librarian@school.local')!,
+        department: 'Library',
+        designation: 'School Librarian',
+        qualification: 'M.Lib.Sc.',
+        joiningDate: new Date('2024-01-15'),
+        govIdEncrypted: encryptSeedField('DEMO-PAN-L1003'),
+        bankAccountEncrypted: encryptSeedField('DEMO-SBI-0001003'),
+        salaryEncrypted: encryptSeedField('45000'),
+      },
+    });
+
+    for (const [profile, label] of [
+      [t1, 'Priya Sharma'],
+      [t2, 'Vikram Verma'],
+      [l1, 'Suresh Iyer'],
+    ] as const) {
+      await tx.teacherDirectory.upsert({
+        where: { id: profile.id },
+        update: { employeeCode: profile.employeeCode, displayName: label },
+        create: { id: profile.id, employeeCode: profile.employeeCode, displayName: label },
+      });
+    }
+
+    return { teacher1: t1, teacher2: t2 };
   });
 
   // Academic Year, Grades, Sections
@@ -349,6 +410,58 @@ async function main(): Promise<void> {
       update: { staffProfileId: teacher2.id },
       create: { classSectionId: section6A.id, subjectId: subjMath.id, staffProfileId: teacher2.id },
     });
+
+    // Sample timetable slots (idempotent check)
+    const sampleSlots = [
+      {
+        academicYearId: year.id,
+        classSectionId: section5A.id,
+        subjectId: subjSci.id,
+        teacherId: teacher1.id,
+        dayOfWeek: 'MONDAY' as const,
+        periodNumber: 1,
+        startTime: '08:30',
+        endTime: '09:15',
+        roomNumber: '201',
+      },
+      {
+        academicYearId: year.id,
+        classSectionId: section5A.id,
+        subjectId: subjMath.id,
+        teacherId: teacher2.id,
+        dayOfWeek: 'MONDAY' as const,
+        periodNumber: 2,
+        startTime: '09:15',
+        endTime: '10:00',
+        roomNumber: '201',
+      },
+      {
+        academicYearId: year.id,
+        classSectionId: section6A.id,
+        subjectId: subjMath.id,
+        teacherId: teacher2.id,
+        dayOfWeek: 'MONDAY' as const,
+        periodNumber: 1,
+        startTime: '08:30',
+        endTime: '09:15',
+        roomNumber: '301',
+      },
+    ];
+
+    for (const slot of sampleSlots) {
+      const exists = await tx.timetableSlot.findFirst({
+        where: {
+          academicYearId: slot.academicYearId,
+          classSectionId: slot.classSectionId,
+          dayOfWeek: slot.dayOfWeek,
+          periodNumber: slot.periodNumber,
+          deletedAt: null,
+        },
+      });
+      if (!exists) {
+        await tx.timetableSlot.create({ data: slot });
+      }
+    }
 
     await tx.gradeScale.upsert({
       where: { name: 'Default School Scale' },

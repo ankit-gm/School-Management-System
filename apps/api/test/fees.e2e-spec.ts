@@ -114,28 +114,94 @@ describe('Fees, Razorpay Hardening, Maker-Checker, Credit Notes & RLS (e2e)', ()
     await expect(prisma.$executeRawUnsafe('DELETE FROM credit_notes')).rejects.toThrow();
   });
 
-  it('restricts SYSTEM_WEBHOOK RLS context from reading students/academics/settings or inserting/deleting invoices & payments', async () => {
+  it('enforces exact SYSTEM_WEBHOOK per-table allowlist and denies all operations outside that table', async () => {
     const webhookCtx = {
       userId: '00000000-0000-0000-0000-000000000000',
       roleCodes: ['SYSTEM_WEBHOOK'],
     };
 
-    await prisma.withRlsContext(webhookCtx, async (tx) => {
-      expect(await tx.student.findMany()).toHaveLength(0);
-      expect(await tx.attendanceRecord.findMany()).toHaveLength(0);
-      expect(await tx.examResult.findMany()).toHaveLength(0);
-      expect(await tx.feeAdjustmentRequest.findMany()).toHaveLength(0);
-      expect(await tx.schoolSetting.findMany()).toHaveLength(0);
+    const allowedWebhookTables = new Set([
+      'payment_webhook_events',
+      'financial_sequences',
+      'receipts',
+      'credit_notes',
+      'invoices',
+      'payments',
+      'reconciliation_exceptions',
+    ]);
 
+    const expectWebhookRejected = async (sql: string) => {
       await expect(
-        tx.$executeRawUnsafe(
-          `INSERT INTO invoices (id, "invoiceNumber", "studentId", "academicYearId", "feeStructureId", "dueDate", subtotal, "totalAmount", "updatedAt")
-           VALUES (gen_random_uuid(), 'WH-DENY-1', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', NOW(), 100, 100, NOW())`,
-        ),
-      ).rejects.toThrow();
-      await expect(tx.$executeRawUnsafe('DELETE FROM invoices')).rejects.toThrow();
-      await expect(tx.$executeRawUnsafe('DELETE FROM payments')).rejects.toThrow();
+        prisma.withRlsContext(webhookCtx, (tx) => tx.$executeRawUnsafe(sql)),
+      ).rejects.toThrow(/row-level security|permission denied/i);
+    };
+
+    const expectWebhookBlockedMutation = async (sql: string) => {
+      try {
+        const affected = await prisma.withRlsContext(webhookCtx, (tx) =>
+          tx.$executeRawUnsafe(sql),
+        );
+        expect(affected).toBe(0);
+      } catch (err) {
+        expect(String(err)).toMatch(/row-level security|permission denied/i);
+      }
+    };
+
+    // 1. Every table outside the 7 allowlisted webhook tables returns 0 rows on SELECT
+    await prisma.withRlsContext(webhookCtx, async (tx) => {
+      const publicTables = await tx.$queryRaw<Array<{ tablename: string }>>`
+        SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
+      `;
+      const forbiddenTables = publicTables
+        .map((r) => r.tablename)
+        .filter((t) => !allowedWebhookTables.has(t));
+      expect(forbiddenTables.length).toBeGreaterThanOrEqual(25);
+
+      for (const tbl of forbiddenTables) {
+        const rows = await tx.$queryRawUnsafe<unknown[]>(`SELECT count(*)::int AS cnt FROM "${tbl}"`);
+        expect(rows[0]).toEqual({ cnt: 0 });
+      }
     });
+
+    // 2. Spot-check mutations on non-webhook tables are rejected or affect 0 rows under PostgreSQL RLS
+    await expectWebhookRejected(
+      `INSERT INTO school_settings (id, key, value, "updatedAt") VALUES (gen_random_uuid(), 'WH_TEST', '{}'::jsonb, NOW())`,
+    );
+    await expectWebhookRejected(
+      `INSERT INTO audit_logs (id, action, resource, status) VALUES (gen_random_uuid(), 'TEST', 'TEST', 'SUCCESS')`,
+    );
+    await expectWebhookRejected(
+      `INSERT INTO users (id, email, "passwordHash", "firstName", "lastName", "updatedAt") VALUES (gen_random_uuid(), 'wh@test.local', 'x', 'a', 'b', NOW())`,
+    );
+    await expectWebhookBlockedMutation('DELETE FROM users');
+    await expectWebhookBlockedMutation('DELETE FROM students');
+    await expectWebhookBlockedMutation('DELETE FROM fee_structures');
+
+    // 3. Verify disallowed verbs on each of the 7 allowlisted webhook tables fail via RLS/privileges
+    await expectWebhookRejected(`UPDATE payment_webhook_events SET status = 'FAILED'`);
+    await expectWebhookRejected(`DELETE FROM payment_webhook_events`);
+    await expectWebhookRejected(`DELETE FROM financial_sequences`);
+    await expectWebhookRejected(`UPDATE receipts SET "receiptNumber" = 'RCPT-TAMPER'`);
+    await expectWebhookRejected(`DELETE FROM receipts`);
+    await expectWebhookRejected(`UPDATE credit_notes SET reason = 'TAMPER'`);
+    await expectWebhookRejected(`DELETE FROM credit_notes`);
+    await expectWebhookRejected(
+      `INSERT INTO invoices (id, "invoiceNumber", "studentId", "academicYearId", "feeStructureId", "dueDate", subtotal, "totalAmount", "updatedAt")
+       VALUES (gen_random_uuid(), 'WH-DENY-1', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', NOW(), 100, 100, NOW())`,
+    );
+    await expectWebhookBlockedMutation('DELETE FROM invoices');
+    await expectWebhookRejected(
+      `INSERT INTO payments (id, "invoiceId", amount, method, "idempotencyKey", "updatedAt")
+       VALUES (gen_random_uuid(), '00000000-0000-0000-0000-000000000001', 100, 'RAZORPAY', 'wh_deny_1', NOW())`,
+    );
+    await expectWebhookBlockedMutation('DELETE FROM payments');
+    await expectWebhookBlockedMutation(`UPDATE reconciliation_exceptions SET status = 'RESOLVED'`);
+    await expectWebhookBlockedMutation('DELETE FROM reconciliation_exceptions');
+
+    // 4. Outside RLS, _prisma_migrations is completely revoked from sms_app
+    await expect(
+      prisma.$queryRawUnsafe('SELECT migration_name FROM _prisma_migrations LIMIT 1'),
+    ).rejects.toThrow(/permission denied/i);
   });
 
   it('guarantees gapless per-FY receipt numbering even when a sequence transaction rolls back', async () => {

@@ -7,6 +7,8 @@
   },
   "nav": {
     "dashboard": "Dashboard",
+    "academics": "Academics & Timetable",
+    "staff": "Staff",
     "students": "Students",
     "attendance": "Attendance",
     "exams": "Exams & Grades",
@@ -65,5 +67,30 @@
     "payRazorpay": "Pay Online (Razorpay Test)",
     "recordManual": "Record Cash/UPI Payment",
     "downloadReceipt": "Download Receipt (PDF)"
+  },
+  "academics": {
+    "title": "Academics, Classes & Timetable",
+    "yearsTerms": "Academic Years & Terms",
+    "subjectsSections": "Subjects & Class Sections",
+    "timetable": "Weekly Timetable",
+    "addSlot": "Schedule Timetable Slot",
+    "day": "Day",
+    "period": "Period",
+    "time": "Time",
+    "subject": "Subject",
+    "teacher": "Teacher",
+    "room": "Room",
+    "noSlots": "No timetable slots available for your scope."
+  },
+  "staff": {
+    "title": "Staff Directory & HR Records",
+    "employeeCode": "Employee #",
+    "name": "Name",
+    "department": "Department",
+    "designation": "Designation",
+    "status": "Status",
+    "revealHrPii": "Reveal HR/Bank PII (Audit Logged)",
+    "exportCsv": "Export Directory (CSV)",
+    "addStaff": "Onboard Staff Member"
   }
 }

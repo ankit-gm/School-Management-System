@@ -12,6 +12,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PoliciesGuard } from './common/guards/policies.guard';
 import { RedisModule } from './common/redis/redis.module';
 import { RedisThrottlerStorage } from './common/redis/redis-throttler.storage';
+import { AcademicsModule } from './modules/academics/academics.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -20,6 +21,7 @@ import { FeesModule } from './modules/fees/fees.module';
 import { HealthModule } from './modules/health/health.module';
 import { RolesModule } from './modules/roles/roles.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { StaffModule } from './modules/staff/staff.module';
 import { StudentsModule } from './modules/students/students.module';
 
 @Module({
@@ -52,6 +54,8 @@ import { StudentsModule } from './modules/students/students.module';
               'req.body.password',
               'req.body.token',
               'req.body.govId',
+              'req.body.bankAccount',
+              'req.body.monthlySalary',
               'req.body.medicalNotes',
               'req.body.card',
               'req.body.payload',
@@ -81,6 +85,8 @@ import { StudentsModule } from './modules/students/students.module';
     RolesModule,
     AuthModule,
     StudentsModule,
+    AcademicsModule,
+    StaffModule,
     AttendanceModule,
     ExamsModule,
     FeesModule,

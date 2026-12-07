@@ -95,7 +95,7 @@ erDiagram
 - **`class_sections`**: `id`, `academicYearId`, `gradeLevelId`, `name` (`A`, `B`), `capacity`, `classTeacherId` (FK `staff_profiles`), `roomNumber`, `deletedAt`.
 - **`subjects`**: `id`, `code` (unique), `name`, `department`, `isElective`, `deletedAt`.
 - **`class_subject_teachers`**: `id`, `classSectionId`, `subjectId`, `staffProfileId`, `deletedAt`. Unique `(classSectionId, subjectId)`.
-- **`timetable_slots`**: `id`, `classSectionId`, `subjectId`, `staffProfileId`, `dayOfWeek` (`1..7`), `periodNumber`, `startTime`, `endTime`, `roomNumber`, `deletedAt`.
+- **`timetable_slots`**: `id`, `academicYearId`, `classSectionId`, `subjectId`, `teacherId` (FK `staff_profiles`), `dayOfWeek` (`MONDAY`..`SATURDAY`), `periodNumber` (`1..12`), `startTime`, `endTime`, `roomNumber`, `deletedAt` with partial unique conflict indexes. *(RLS enabled)*
 
 ### C. Students, Guardians & Staff
 - **`students`**: `id`, `admissionNumber` (unique), `userId` (optional FK `users`), `firstName`, `lastName`, `dob`, `gender`, `bloodGroup`, `healthAlert` (limited non-diagnostic emergency safety notice readable by Teachers), `govIdEncrypted`, `govIdHmac` (blind index), `medicalNotesEncrypted`, `address`, `photoKey`, `status` (`ACTIVE` | `GRADUATED` | `TRANSFERRED` | `WITHDRAWN`), `deletedAt`. *(RLS enabled)*
@@ -104,7 +104,8 @@ erDiagram
 - **`student_guardians`**: `id`, `studentId`, `guardianId`, `relationship` (`MOTHER` | `FATHER` | `GUARDIAN`), `isPrimary`, `canPickUp`, `deletedAt`. Unique `(studentId, guardianId)`.
 - **`student_enrollments`**: `id`, `studentId`, `academicYearId`, `classSectionId`, `rollNumber`, `enrolledAt`, `status` (`ACTIVE` | `PROMOTED` | `TRANSFERRED`), `deletedAt`.
 - **`student_documents`**: `id`, `studentId`, `type` (`BIRTH_CERT` | `TRANSFER_CERT` | `ID_PROOF` | `MEDICAL` | `OTHER`), `fileName`, `mimeType`, `sizeBytes`, `objectKey`, `uploadedById`, `deletedAt`. *(RLS enabled)*
-- **`staff_profiles`**: `id`, `employeeCode` (unique), `userId` (unique FK `users`), `department`, `designation`, `joiningDate`, `qualification`, `govIdEncrypted`, `bankAccountEncrypted`, `salaryBand`, `status` (`ACTIVE` | `ON_LEAVE` | `RESIGNED`), `deletedAt`.
+- **`staff_profiles`**: `id`, `employeeCode` (unique), `userId` (unique FK `users`), `department`, `designation`, `joiningDate`, `qualification`, `govIdEncrypted`, `bankAccountEncrypted`, `salaryEncrypted`, `status` (`ACTIVE` | `ON_LEAVE` | `RESIGNED`), `deletedAt`. *(RLS enabled)*
+- **`teacher_directory`**: `id` (`StaffProfile.id`), `employeeCode` (unique), `displayName` — non-PII teaching display names for timetable/class views. *(RLS enabled)*
 
 ### D. Admissions
 - **`admission_enquiries`**: `id`, `enquiryNumber` (unique), `applicantName`, `guardianName`, `guardianPhone`, `guardianEmail`, `targetGradeId`, `academicYearId`, `source`, `status` (`NEW` | `CONTACTED` | `CONVERTED` | `CLOSED`), `assignedToId`, `notes`, `deletedAt`.

@@ -6,4 +6,6 @@ export * from './schemas/students.schema';
 export * from './schemas/attendance.schema';
 export * from './schemas/exams.schema';
 export * from './schemas/fees.schema';
+export * from './schemas/academics.schema';
+export * from './schemas/staff.schema';
 export * from './errors/error-codes';

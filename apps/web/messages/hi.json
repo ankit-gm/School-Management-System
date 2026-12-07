@@ -7,6 +7,8 @@
   },
   "nav": {
     "dashboard": "डैशबोर्ड",
+    "academics": "अकादमिक और समय-सारणी",
+    "staff": "कर्मचारी",
     "students": "छात्र",
     "attendance": "उपस्थिति",
     "exams": "परीक्षाएँ और अंक",
@@ -65,5 +67,30 @@
     "payRazorpay": "ऑनलाइन भुगतान (Razorpay Test)",
     "recordManual": "नकद/UPI भुगतान दर्ज करें",
     "downloadReceipt": "रसीद डाउनलोड करें (PDF)"
+  },
+  "academics": {
+    "title": "अकादमिक, कक्षाएँ और समय-सारणी",
+    "yearsTerms": "शैक्षणिक वर्ष और सत्र",
+    "subjectsSections": "विषय और कक्षा अनुभाग",
+    "timetable": "साप्ताहिक समय-सारणी",
+    "addSlot": "समय-सारणी स्लॉट जोड़ें",
+    "day": "दिन",
+    "period": "कालांश",
+    "time": "समय",
+    "subject": "विषय",
+    "teacher": "शिक्षक",
+    "room": "कमरा",
+    "noSlots": "आपके दायरे के लिए कोई समय-सारणी स्लॉट उपलब्ध नहीं है।"
+  },
+  "staff": {
+    "title": "कर्मचारी निर्देशिका और मानव संसाधन रिकॉर्ड",
+    "employeeCode": "कर्मचारी कोड",
+    "name": "नाम",
+    "department": "विभाग",
+    "designation": "पदनाम",
+    "status": "स्थिति",
+    "revealHrPii": "HR/बैंक विवरण देखें (ऑडिट लॉग्ड)",
+    "exportCsv": "निर्देशिका निर्यात करें (CSV)",
+    "addStaff": "नया कर्मचारी जोड़ें"
   }
 }

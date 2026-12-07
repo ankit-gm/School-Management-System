@@ -107,35 +107,56 @@ export class JwtAuthGuard implements CanActivate {
       });
     }
 
-    const userRecord = await this.prisma.user.findFirst({
-      where: { id: payload.sub, deletedAt: null, status: 'ACTIVE' },
-      include: {
-        staffProfile: { select: { id: true } },
-        student: { select: { id: true } },
-        guardian: { select: { id: true } },
-        userRoles: {
-          include: {
-            role: {
-              include: {
-                rolePermissions: {
-                  include: { permission: true },
+    const authState = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.user_id', ${payload.sub}, true)`;
+      const userRecord = await tx.user.findFirst({
+        where: { id: payload.sub, deletedAt: null, status: 'ACTIVE' },
+        include: {
+          userRoles: {
+            include: {
+              role: {
+                include: {
+                  rolePermissions: {
+                    include: { permission: true },
+                  },
                 },
               },
             },
           },
         },
-      },
+      });
+      if (!userRecord) return null;
+
+      const activeRoles = userRecord.userRoles.map((ur) => ur.role).filter((r) => !r.deletedAt);
+      const roleCodes = activeRoles.map((r) => r.code);
+      await tx.$executeRaw`SELECT set_config('app.role_codes', ${roleCodes.join(',')}, true)`;
+
+      const [staffProfile, student, guardian] = await Promise.all([
+        tx.staffProfile.findFirst({
+          where: { userId: userRecord.id, deletedAt: null },
+          select: { id: true },
+        }),
+        tx.student.findFirst({
+          where: { userId: userRecord.id, deletedAt: null },
+          select: { id: true },
+        }),
+        tx.guardian.findFirst({
+          where: { userId: userRecord.id, deletedAt: null },
+          select: { id: true },
+        }),
+      ]);
+
+      return { userRecord, activeRoles, roleCodes, staffProfile, student, guardian };
     });
 
-    if (!userRecord) {
+    if (!authState) {
       throw new UnauthorizedException({
         code: ERROR_CODES.UNAUTHORIZED,
         message: 'Account unavailable or suspended',
       });
     }
 
-    const activeRoles = userRecord.userRoles.map((ur) => ur.role).filter((r) => !r.deletedAt);
-    const roleCodes = activeRoles.map((r) => r.code);
+    const { userRecord, activeRoles, roleCodes, staffProfile, student, guardian } = authState;
     const mfaRequiredForRole = activeRoles.some((r) => r.mfaRequired);
 
     if (payload.purpose === 'access' && mfaRequiredForRole && !payload.mfaVerified) {
@@ -169,9 +190,9 @@ export class JwtAuthGuard implements CanActivate {
       permissions,
       mfaVerified: payload.mfaVerified,
       tokenPurpose: payload.purpose,
-      staffProfileId: userRecord.staffProfile?.id,
-      studentId: userRecord.student?.id,
-      guardianId: userRecord.guardian?.id,
+      staffProfileId: staffProfile?.id,
+      studentId: student?.id,
+      guardianId: guardian?.id,
     };
 
     return true;
