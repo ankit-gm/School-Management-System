@@ -1,0 +1,125 @@
+'use client';
+
+import { ACTIONS, RESOURCES } from '@sms/shared';
+import { useQuery } from '@tanstack/react-query';
+import { useLocale, useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import type { ReactNode } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { apiFetch, hasPermission, type AuthMeResponse } from '@/lib/api-client';
+
+export function DashboardShell({ children }: { children: ReactNode }) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const pathname = usePathname();
+  const router = useRouter();
+
+  const { data: me, isLoading, isError } = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: () => apiFetch<AuthMeResponse>('/auth/me'),
+  });
+
+  if (isError) {
+    if (typeof window !== 'undefined') {
+      router.replace(`/${locale}/login`);
+    }
+    return null;
+  }
+
+  async function handleLogout() {
+    await apiFetch('/auth/logout', { method: 'POST' });
+    router.push(`/${locale}/login`);
+  }
+
+  const nextLocale = locale === 'en' ? 'hi' : 'en';
+  const switchedPath = pathname.replace(`/${locale}`, `/${nextLocale}`);
+
+  const navItems = [
+    { href: `/${locale}/dashboard`, label: t('nav.dashboard'), visible: true },
+    {
+      href: `/${locale}/students`,
+      label: t('nav.students'),
+      visible: hasPermission(me?.permissions, RESOURCES.STUDENTS, ACTIONS.READ),
+    },
+    {
+      href: `/${locale}/attendance`,
+      label: t('nav.attendance'),
+      visible: hasPermission(me?.permissions, RESOURCES.ATTENDANCE, ACTIONS.READ),
+    },
+    {
+      href: `/${locale}/roles`,
+      label: t('nav.roles'),
+      visible: hasPermission(me?.permissions, RESOURCES.ROLES_PERMISSIONS, ACTIONS.READ),
+    },
+    {
+      href: `/${locale}/audit`,
+      label: t('nav.audit'),
+      visible: hasPermission(me?.permissions, RESOURCES.AUDIT_LOGS, ACTIONS.READ),
+    },
+  ].filter((item) => item.visible);
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-blue-700 focus:px-4 focus:py-2 focus:text-white"
+      >
+        {t('app.skipToContent')}
+      </a>
+
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3">
+          <div className="flex items-center gap-4">
+            <span className="text-base font-semibold text-slate-900">{t('app.title')}</span>
+            {me?.roleCodes.map((rc) => (
+              <Badge key={rc}>{rc}</Badge>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-3">
+            {me && (
+              <span className="text-sm text-slate-700">
+                {me.firstName} {me.lastName}
+              </span>
+            )}
+            <Link
+              href={switchedPath}
+              className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              {locale === 'en' ? 'हिन्दी' : 'English'}
+            </Link>
+            <Button variant="outline" size="sm" onClick={handleLogout}>
+              {t('app.logout')}
+            </Button>
+          </div>
+        </div>
+
+        <nav aria-label="Primary navigation" className="mx-auto flex max-w-7xl gap-1 px-4 pb-2">
+          {navItems.map((item) => {
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+                  active
+                    ? 'bg-blue-700 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+      </header>
+
+      <main id="main-content" className="mx-auto max-w-7xl p-4 sm:p-6">
+        {isLoading ? <p className="text-sm text-slate-600">Loading workspace...</p> : children}
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,505 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_MIGRATION_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  LOCKED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum StudentStatus {
+  ACTIVE
+  GRADUATED
+  TRANSFERRED
+  WITHDRAWN
+}
+
+enum RelationshipType {
+  MOTHER
+  FATHER
+  GUARDIAN
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  PROMOTED
+  TRANSFERRED
+}
+
+enum DocumentType {
+  BIRTH_CERT
+  TRANSFER_CERT
+  ID_PROOF
+  MEDICAL
+  OTHER
+}
+
+enum StaffStatus {
+  ACTIVE
+  ON_LEAVE
+  RESIGNED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+enum ConsentPurpose {
+  CORE_EDUCATION
+  HEALTH_EMERGENCY
+  MEDIA_COMMUNICATION
+}
+
+enum ConsentStatus {
+  GRANTED
+  WITHDRAWN
+}
+
+enum ConsentVerificationMethod {
+  SIGNED_FORM
+  OTP_VERIFIED
+  DIGILOCKER
+}
+
+enum AuditStatus {
+  SUCCESS
+  DENIED
+  ERROR
+}
+
+model User {
+  id                  String     @id @default(uuid())
+  email               String     @unique
+  phone               String?
+  passwordHash        String
+  firstName           String
+  lastName            String
+  locale              String     @default("en")
+  status              UserStatus @default(ACTIVE)
+  mfaEnabled          Boolean    @default(false)
+  totpSecretEncrypted String?
+  mfaBackupCodesHash  Json?
+  failedLoginCount    Int        @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+  deletedAt           DateTime?
+
+  userRoles         UserRole[]     @relation("UserRoles")
+  assignedRoles     UserRole[]     @relation("AssignedBy")
+  sessions          UserSession[]
+  auditLogs         AuditLog[]
+  staffProfile      StaffProfile?
+  student           Student?
+  guardian          Guardian?
+  attendanceTaken   AttendanceSession[]
+  uploadedDocuments StudentDocument[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String    @id @default(uuid())
+  code        String    @unique
+  name        String
+  description String?
+  isSystem    Boolean   @default(false)
+  mfaRequired Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  resource    String
+  action      String
+  scope       String
+  description String?
+  createdAt   DateTime @default(now())
+
+  rolePermissions RolePermission[]
+
+  @@unique([resource, action, scope])
+  @@map("permissions")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime   @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  id           String   @id @default(uuid())
+  userId       String
+  roleId       String
+  assignedById String?
+  createdAt    DateTime @default(now())
+
+  user       User  @relation("UserRoles", fields: [userId], references: [id], onDelete: Cascade)
+  role       Role  @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  assignedBy User? @relation("AssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+model UserSession {
+  id               String    @id @default(uuid())
+  userId           String
+  familyId         String
+  refreshTokenHash String    @unique
+  ipAddress        String?
+  userAgent        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  replacedById     String?
+  createdAt        DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("user_sessions")
+}
+
+model AuditLog {
+  id          String      @id @default(uuid())
+  actorUserId String?
+  actorEmail  String?
+  actorRole   String?
+  action      String
+  resource    String
+  resourceId  String?
+  status      AuditStatus
+  ipAddress   String?
+  userAgent   String?
+  requestId   String?
+  metadata    Json?
+  createdAt   DateTime    @default(now())
+
+  actor User? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([resource, resourceId])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+model AcademicYear {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  startDate DateTime
+  endDate   DateTime
+  isCurrent Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  terms         Term[]
+  classSections ClassSection[]
+  enrollments   StudentEnrollment[]
+
+  @@map("academic_years")
+}
+
+model Term {
+  id             String       @id @default(uuid())
+  academicYearId String
+  name           String
+  startDate      DateTime
+  endDate        DateTime
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+
+  @@map("terms")
+}
+
+model GradeLevel {
+  id        String    @id @default(uuid())
+  code      String    @unique
+  name      String
+  sortOrder Int
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  classSections ClassSection[]
+
+  @@map("grade_levels")
+}
+
+model StaffProfile {
+  id                   String      @id @default(uuid())
+  employeeCode         String      @unique
+  userId               String      @unique
+  department           String?
+  designation          String
+  joiningDate          DateTime
+  qualification        String?
+  govIdEncrypted       String?
+  bankAccountEncrypted String?
+  status               StaffStatus @default(ACTIVE)
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+  deletedAt            DateTime?
+
+  user                   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  homeroomSections       ClassSection[]        @relation("ClassTeacher")
+  classSubjectAssignments ClassSubjectTeacher[]
+
+  @@map("staff_profiles")
+}
+
+model ClassSection {
+  id             String    @id @default(uuid())
+  academicYearId String
+  gradeLevelId   String
+  name           String
+  capacity       Int       @default(40)
+  classTeacherId String?
+  roomNumber     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  academicYear       AcademicYear          @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  gradeLevel         GradeLevel            @relation(fields: [gradeLevelId], references: [id], onDelete: Cascade)
+  classTeacher       StaffProfile?         @relation("ClassTeacher", fields: [classTeacherId], references: [id], onDelete: SetNull)
+  subjectTeachers    ClassSubjectTeacher[]
+  enrollments        StudentEnrollment[]
+  attendanceSessions AttendanceSession[]
+
+  @@unique([academicYearId, gradeLevelId, name])
+  @@map("class_sections")
+}
+
+model Subject {
+  id         String    @id @default(uuid())
+  code       String    @unique
+  name       String
+  department String?
+  isElective Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  deletedAt  DateTime?
+
+  classSubjectTeachers ClassSubjectTeacher[]
+
+  @@map("subjects")
+}
+
+model ClassSubjectTeacher {
+  id             String    @id @default(uuid())
+  classSectionId String
+  subjectId      String
+  staffProfileId String
+  createdAt      DateTime  @default(now())
+  deletedAt      DateTime?
+
+  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  staffProfile StaffProfile @relation(fields: [staffProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([classSectionId, subjectId])
+  @@map("class_subject_teachers")
+}
+
+model Student {
+  id                    String        @id @default(uuid())
+  admissionNumber       String        @unique
+  userId                String?       @unique
+  firstName             String
+  lastName              String
+  dob                   DateTime
+  gender                Gender
+  bloodGroup            String?
+  healthAlert           String?
+  govIdEncrypted        String?
+  govIdHmac             String?
+  medicalNotesEncrypted String?
+  address               String?
+  photoKey              String?
+  status                StudentStatus @default(ACTIVE)
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  deletedAt             DateTime?
+
+  user              User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  guardians         StudentGuardian[]
+  enrollments       StudentEnrollment[]
+  documents         StudentDocument[]
+  attendanceRecords AttendanceRecord[]
+  parentalConsents  ParentalConsent[]
+
+  @@index([govIdHmac])
+  @@map("students")
+}
+
+model Guardian {
+  id             String    @id @default(uuid())
+  userId         String?   @unique
+  firstName      String
+  lastName       String
+  phone          String
+  email          String?
+  occupation     String?
+  govIdEncrypted String?
+  address        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  students         StudentGuardian[]
+  parentalConsents ParentalConsent[]
+
+  @@map("guardians")
+}
+
+model StudentGuardian {
+  id           String           @id @default(uuid())
+  studentId    String
+  guardianId   String
+  relationship RelationshipType
+  isPrimary    Boolean          @default(false)
+  canPickUp    Boolean          @default(true)
+  createdAt    DateTime         @default(now())
+  deletedAt    DateTime?
+
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, guardianId])
+  @@map("student_guardians")
+}
+
+model ParentalConsent {
+  id             String                    @id @default(uuid())
+  studentId      String
+  guardianId     String
+  purpose        ConsentPurpose
+  consentVersion String
+  status         ConsentStatus             @default(GRANTED)
+  verifiedMethod ConsentVerificationMethod
+  ipAddress      String?
+  grantedAt      DateTime                  @default(now())
+  withdrawnAt    DateTime?
+  createdAt      DateTime                  @default(now())
+
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, purpose])
+  @@map("parental_consents")
+}
+
+model StudentEnrollment {
+  id             String           @id @default(uuid())
+  studentId      String
+  academicYearId String
+  classSectionId String
+  rollNumber     Int?
+  enrolledAt     DateTime         @default(now())
+  status         EnrollmentStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  deletedAt      DateTime?
+
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, academicYearId])
+  @@index([classSectionId])
+  @@map("student_enrollments")
+}
+
+model StudentDocument {
+  id           String       @id @default(uuid())
+  studentId    String
+  type         DocumentType
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  objectKey    String
+  uploadedById String?
+  createdAt    DateTime     @default(now())
+  deletedAt    DateTime?
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  uploadedBy User?   @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId])
+  @@map("student_documents")
+}
+
+model AttendanceSession {
+  id             String    @id @default(uuid())
+  classSectionId String
+  date           DateTime  @db.Date
+  periodNumber   Int       @default(0) // 0 = daily attendance; 1..12 = period-wise
+  takenById      String?
+  finalizedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  classSection ClassSection       @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  takenBy      User?              @relation(fields: [takenById], references: [id], onDelete: SetNull)
+  records      AttendanceRecord[]
+
+  @@unique([classSectionId, date, periodNumber])
+  @@map("attendance_sessions")
+}
+
+model AttendanceRecord {
+  id               String           @id @default(uuid())
+  sessionId        String
+  studentId        String
+  status           AttendanceStatus
+  remarks          String?
+  notifiedParentAt DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  session AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, studentId])
+  @@index([studentId])
+  @@map("attendance_records")
+}

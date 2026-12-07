@@ -96,8 +96,9 @@ school-management-system/
 ├── CONTRIBUTING.md                      # Added in Phase 2/4
 ├── README.md
 ├── docker-compose.yml
+├── .nvmrc                               # Node.js version pin (v26.3.1 / LTS)
 ├── .env.example
-├── package.json
+├── package.json                         # engines pin + workspace scripts
 ├── pnpm-workspace.yaml
 └── turbo.json
 ```

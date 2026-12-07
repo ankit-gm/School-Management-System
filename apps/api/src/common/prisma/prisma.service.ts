@@ -1,0 +1,35 @@
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Prisma, PrismaClient } from '@prisma/client';
+
+export interface RlsActorContext {
+  userId: string;
+  roleCodes: string[];
+}
+
+@Injectable()
+export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  async onModuleInit(): Promise<void> {
+    await this.$connect();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.$disconnect();
+  }
+
+  /**
+   * Executes database operations inside a transaction with PostgreSQL session GUCs
+   * (`app.user_id` and `app.role_codes`) set locally so FORCE ROW LEVEL SECURITY
+   * policies enforce tenant/role scoping at the DB layer.
+   */
+  async withRlsContext<T>(
+    actor: RlsActorContext,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.$transaction(async (tx) => {
+      const rolesCsv = actor.roleCodes.join(',');
+      await tx.$executeRaw`SELECT set_config('app.user_id', ${actor.userId}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.role_codes', ${rolesCsv}, true)`;
+      return fn(tx);
+    });
+  }
+}

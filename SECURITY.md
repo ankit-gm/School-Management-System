@@ -1,0 +1,50 @@
+# Security Architecture & Compliance (`SECURITY.md`)
+
+## 1. Standards Baseline
+
+This system is engineered to meet **OWASP Top 10 (2021)** and **OWASP ASVS Level 2** controls:
+
+- **Deny-by-Default Authorization:** Every NestJS route is protected by global `JwtAuthGuard` and `PoliciesGuard`. Routes lacking `@CheckPolicies(...)` fail closed (`403 Forbidden`) unless explicitly marked `@Public()` or `@SkipPolicyCheck()`.
+- **No Wildcard Admin Bypass:** Even `SUPER_ADMIN` permissions are explicitly enumerated from the database (no CASL `manage all` wildcard). `SUPER_ADMIN` is scoped to system settings, user management, role/permission management, audit logs, and privacy governance—access to `grades` and `students_sensitive` requires explicit grant/break-glass assignment and triggers high-severity audit logs.
+- **Database Role Separation & Row-Level Security (RLS):**
+  - Migrations run under a dedicated privileged role (`sms_migrator` / DB owner).
+  - The runtime API connects as `sms_app`, a **non-owner role without `BYPASSRLS`** (`NOBYPASSRLS`).
+  - Every repository query executes inside a transaction setting `SET LOCAL app.user_id` and `SET LOCAL app.role_codes`. Tables with `FORCE ROW LEVEL SECURITY` deny access when session context is missing or does not match policy rules.
+- **CSRF & Cookie Security:**
+  - Access (`sms_access`) and Refresh (`sms_refresh`) cookies use `httpOnly`, `Secure` (in production/HTTPS), and `SameSite=Lax` / `SameSite=Strict`.
+  - Mutating endpoints (`POST`, `PUT`, `PATCH`, `DELETE`) enforce **both** strict `Origin`/`Referer` validation against the configured web origin **and** a double-submit CSRF token (`sms_csrf` cookie matched against `X-CSRF-Token` header), except signed external webhooks (e.g., Razorpay) which use cryptographic HMAC verification.
+- **Mandatory MFA for Privileged & Financial Roles:**
+  - TOTP MFA (`otplib` + encrypted secret + Argon2id-hashed backup codes) is **mandatory** for `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT`. Users in these roles without MFA configured receive a restricted setup token only allowing `/auth/mfa/setup` and `/auth/mfa/enable`.
+- **Field-Level Encryption at Rest:**
+  - `AES-256-GCM` with versioned key IDs (`v1:<kid>:<iv>:<tag>:<ciphertext>`) encrypts `govIdEncrypted`, `medicalNotesEncrypted`, `bankAccountEncrypted`, and `totpSecretEncrypted`.
+  - `healthAlert` on `Student` is intentionally limited to non-diagnostic emergency alerts (e.g., severe allergy / EpiPen notice) so teachers can protect student safety without exposing full `medicalNotesEncrypted`.
+- **Payment Security (Razorpay):**
+  - Webhook endpoint verifies `X-Razorpay-Signature` using `HMAC-SHA256` on the raw request body with `crypto.timingSafeEqual` and enforces idempotency via unique `razorpayEventId` / `razorpayPaymentId` constraints.
+- **Immutable Audit Trail:**
+  - `audit_logs` revokes `UPDATE` and `DELETE` from `sms_app` at the PostgreSQL privilege level.
+
+---
+
+## 2. Digital Personal Data Protection Act, 2023 (India) — Compliance Note
+
+Schools processing student and staff personal data in India act as **Data Fiduciaries** under the **DPDP Act, 2023**. Children under 18 require heightened safeguards under **Section 9**:
+
+1. **Verifiable Parental Consent (`parental_consents`):**
+   - Before processing personal data of a minor student, the system records verifiable consent from the linked parent/legal guardian (`guardianId`, `studentId`, `purpose`, `consentVersion`, `status` [`GRANTED` | `WITHDRAWN`], `verifiedMethod`, `verifiedAt`, `ipAddress`, `withdrawnAt`).
+   - Admissions onboarding and student profile activation track active consent; withdrawing consent triggers restricted processing / erasure workflows.
+2. **Purpose Limitation & Data Minimization:**
+   - Sensitive identifiers (Aadhaar/government IDs, full medical notes) are stored encrypted in `students_sensitive` and excluded from general directory/teacher/accountant/librarian views.
+   - Teachers receive only the limited `healthAlert` safety flag for their assigned classes.
+3. **No Behavioral Tracking or Targeted Advertising:**
+   - The platform performs zero behavioral profiling, ad tracking, or third-party marketing analytics on student data (DPDP Act Section 9(3)).
+4. **Data Principal Rights (Access, Correction, Erasure, Grievance Redressal):**
+   - `data_privacy_requests` supports verifiable DSAR **Export** (machine-readable JSON/ZIP via BullMQ) and **Erasure/Anonymization** (scrubs PII and revokes active sessions while preserving statutory accounting ledgers under anonymized IDs).
+   - School Grievance Officer / DPO contact details are configurable in `school_settings` and exposed in the privacy notice UI.
+5. **Security Safeguards & Breach Logging:**
+   - Encryption at rest, RLS isolation, Argon2id hashing, token reuse detection, and immutable `audit_logs` provide technical safeguards; any detected token reuse or unauthorized access attempt generates a traceable security incident record.
+
+---
+
+## 3. Responsible Vulnerability Reporting
+
+Do not open public issues for security vulnerabilities. Report issues privately to the system administrator / security contact configured for your deployment with reproduction steps and impact scope.

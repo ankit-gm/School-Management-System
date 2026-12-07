@@ -1,0 +1,53 @@
+{
+  "app": {
+    "title": "School Management System",
+    "skipToContent": "Skip to main content",
+    "logout": "Sign out",
+    "language": "Language"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "students": "Students",
+    "attendance": "Attendance",
+    "roles": "Roles & Permissions",
+    "audit": "Audit Logs"
+  },
+  "auth": {
+    "signInTitle": "Sign in to School Portal",
+    "email": "Email address",
+    "password": "Password",
+    "signInButton": "Sign in",
+    "mfaVerifyTitle": "Two-Factor Verification",
+    "mfaSetupTitle": "Mandatory MFA Enrollment",
+    "mfaSetupHint": "Your role requires Two-Factor Authentication. Scan this QR code in your authenticator app and enter the 6-digit code.",
+    "totpCode": "6-digit Authenticator or Backup Code",
+    "verifyButton": "Verify & Continue",
+    "enableMfaButton": "Enable MFA & Continue"
+  },
+  "students": {
+    "title": "Students Directory",
+    "admissionNumber": "Admission #",
+    "name": "Name",
+    "classSection": "Class",
+    "healthAlert": "Health Alert",
+    "status": "Status",
+    "sensitivePii": "Sensitive PII (Audit Logged)",
+    "viewSensitive": "Reveal Govt ID & Medical Notes",
+    "addStudent": "Enroll Student"
+  },
+  "attendance": {
+    "title": "Attendance",
+    "selectClass": "Select Class Section",
+    "date": "Date",
+    "submit": "Save Attendance",
+    "present": "Present",
+    "absent": "Absent",
+    "late": "Late",
+    "excused": "Excused"
+  },
+  "roles": {
+    "title": "RBAC Permission Matrix",
+    "subtitle": "Manage data-driven permissions per role. Deny by default.",
+    "savePermissions": "Save Role Permissions"
+  }
+}

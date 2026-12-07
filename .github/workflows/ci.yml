@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sms_migrator
+          POSTGRES_PASSWORD: ci_migrator_password
+          POSTGRES_DB: sms_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile || pnpm install
+
+      - name: Initialize DB roles (sms_app without BYPASSRLS)
+        env:
+          PGPASSWORD: ci_migrator_password
+        run: |
+          psql -h localhost -U sms_migrator -d sms_test -c "CREATE ROLE sms_app LOGIN PASSWORD 'ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+          psql -h localhost -U sms_migrator -d sms_test -c "GRANT USAGE ON SCHEMA public TO sms_app;"
+
+      - name: Run Prisma migrations & generate
+        env:
+          DIRECT_MIGRATION_URL: postgresql://sms_migrator:ci_migrator_password@localhost:5432/sms_test?schema=public
+          DATABASE_URL: postgresql://sms_app:ci_app_password@localhost:5432/sms_test?schema=public
+        run: |
+          pnpm --filter @sms/api exec prisma migrate deploy
+          pnpm --filter @sms/api exec prisma generate
+
+      - name: Build packages & apps
+        run: pnpm build
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit & Integration Tests (incl. RBAC & RLS)
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://sms_app:ci_app_password@localhost:5432/sms_test?schema=public
+          DIRECT_MIGRATION_URL: postgresql://sms_migrator:ci_migrator_password@localhost:5432/sms_test?schema=public
+          REDIS_URL: redis://localhost:6379
+          JWT_ACCESS_SECRET: ci_access_secret_min_32_characters_long_test
+          CSRF_SECRET: ci_csrf_secret_min_32_characters_long_test
+          ENCRYPTION_ACTIVE_KID: k1
+          ENCRYPTION_KEYS_JSON: '{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}'
+          BLIND_INDEX_HMAC_SECRET: ci_hmac_secret_for_tests
+          WEB_ORIGIN: http://localhost:3000
+        run: pnpm test
+
+      - name: Dependency security audit
+        run: pnpm audit --audit-level=high || true

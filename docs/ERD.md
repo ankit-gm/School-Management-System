@@ -81,7 +81,7 @@ erDiagram
 
 ### A. Identity, RBAC & Audit
 - **`users`**: `id`, `email` (unique, lowercased), `phone`, `passwordHash` (Argon2id), `firstName`, `lastName`, `locale` (`en` | `hi`), `status` (`ACTIVE` | `SUSPENDED` | `LOCKED`), `mfaEnabled`, `totpSecretEncrypted`, `mfaBackupCodesHash` (JSON array), `failedLoginCount`, `lockedUntil`, `lastLoginAt`, `deletedAt`.
-- **`roles`**: `id`, `code` (unique, e.g. `SUPER_ADMIN`), `name`, `description`, `isSystem` (boolean — prevents deletion of built-in roles), `deletedAt`.
+- **`roles`**: `id`, `code` (unique, e.g. `SUPER_ADMIN`), `name`, `description`, `isSystem` (boolean — prevents deletion of built-in roles), `mfaRequired` (boolean — true for `SUPER_ADMIN`, `PRINCIPAL`, `ACCOUNTANT`), `deletedAt`.
 - **`permissions`**: `id`, `resource` (e.g. `students`), `action` (`create` | `read` | `update` | `delete` | `export` | `manage`), `scope` (`ALL` | `OWN_CLASSES` | `OWN_CHILDREN` | `OWN`), `description`. Unique `(resource, action, scope)`.
 - **`role_permissions`**: `id`, `roleId`, `permissionId`, `createdAt`. Unique `(roleId, permissionId)`.
 - **`user_roles`**: `id`, `userId`, `roleId`, `assignedById`, `createdAt`. Unique `(userId, roleId)`.
@@ -98,7 +98,8 @@ erDiagram
 - **`timetable_slots`**: `id`, `classSectionId`, `subjectId`, `staffProfileId`, `dayOfWeek` (`1..7`), `periodNumber`, `startTime`, `endTime`, `roomNumber`, `deletedAt`.
 
 ### C. Students, Guardians & Staff
-- **`students`**: `id`, `admissionNumber` (unique), `userId` (optional FK `users`), `firstName`, `lastName`, `dob`, `gender`, `bloodGroup`, `govIdEncrypted`, `govIdHmac` (blind index), `medicalNotesEncrypted`, `address`, `photoKey`, `status` (`ACTIVE` | `GRADUATED` | `TRANSFERRED` | `WITHDRAWN`), `deletedAt`. *(RLS enabled)*
+- **`students`**: `id`, `admissionNumber` (unique), `userId` (optional FK `users`), `firstName`, `lastName`, `dob`, `gender`, `bloodGroup`, `healthAlert` (limited non-diagnostic emergency safety notice readable by Teachers), `govIdEncrypted`, `govIdHmac` (blind index), `medicalNotesEncrypted`, `address`, `photoKey`, `status` (`ACTIVE` | `GRADUATED` | `TRANSFERRED` | `WITHDRAWN`), `deletedAt`. *(RLS enabled)*
+- **`parental_consents`** *(DPDP Act Section 9)*: `id`, `studentId`, `guardianId`, `purpose` (`CORE_EDUCATION` | `HEALTH_EMERGENCY` | `MEDIA_COMMUNICATION`), `consentVersion`, `status` (`GRANTED` | `WITHDRAWN`), `verifiedMethod` (`SIGNED_FORM` | `OTP_VERIFIED` | `DIGILOCKER`), `ipAddress`, `grantedAt`, `withdrawnAt`, `createdAt`. *(RLS enabled)*
 - **`guardians`**: `id`, `userId` (optional FK `users`), `firstName`, `lastName`, `phone`, `email`, `occupation`, `govIdEncrypted`, `address`, `deletedAt`.
 - **`student_guardians`**: `id`, `studentId`, `guardianId`, `relationship` (`MOTHER` | `FATHER` | `GUARDIAN`), `isPrimary`, `canPickUp`, `deletedAt`. Unique `(studentId, guardianId)`.
 - **`student_enrollments`**: `id`, `studentId`, `academicYearId`, `classSectionId`, `rollNumber`, `enrolledAt`, `status` (`ACTIVE` | `PROMOTED` | `TRANSFERRED`), `deletedAt`.
@@ -124,7 +125,8 @@ erDiagram
 - **`fee_items`**: `id`, `feeStructureId`, `name` (`Tuition`, `Transport`, `Lab`), `amount` (Decimal 12,2), `isOptional`.
 - **`invoices`**: `id`, `invoiceNumber` (unique), `studentId`, `academicYearId`, `feeStructureId`, `dueDate`, `subtotal`, `discountAmount`, `lateFeeAmount`, `totalAmount`, `paidAmount`, `status` (`DRAFT` | `ISSUED` | `PARTIALLY_PAID` | `PAID` | `OVERDUE` | `VOID`), `deletedAt`. *(RLS enabled)*
 - **`invoice_line_items`**: `id`, `invoiceId`, `description`, `amount`.
-- **`payments`**: `id`, `invoiceId`, `amount`, `method` (`CASH` | `CARD` | `UPI` | `BANK_TRANSFER` | `ONLINE_GATEWAY`), `transactionRef`, `status` (`PENDING` | `SUCCEEDED` | `FAILED` | `REFUNDED`), `paidAt`, `recordedById`. *(RLS enabled)*
+- **`payments`**: `id`, `invoiceId`, `amount`, `method` (`CASH` | `CARD` | `UPI` | `BANK_TRANSFER` | `RAZORPAY`), `razorpayOrderId` (unique nullable), `razorpayPaymentId` (unique nullable), `idempotencyKey` (unique), `transactionRef`, `status` (`PENDING` | `SUCCEEDED` | `FAILED` | `REFUNDED`), `paidAt`, `recordedById`. *(RLS enabled)*
+- **`payment_webhook_events`**: `id`, `provider` (`RAZORPAY`), `eventId` (unique — webhook replay & idempotency guard), `eventType`, `payloadHash`, `processedAt`, `status` (`PROCESSED` | `IGNORED` | `FAILED`), `createdAt`.
 - **`receipts`**: `id`, `receiptNumber` (unique), `paymentId` (unique), `pdfObjectKey`, `issuedAt`.
 
 ### H. Library

@@ -36,7 +36,10 @@ flowchart LR
 | --- | --- | --- |
 | Monorepo layout | `pnpm` workspaces + `turborepo` | Fast deterministic installs, shared workspace packages, cached lint/typecheck/test pipelines. |
 | Prisma location | `apps/api/prisma` | Keeps DB client generation isolated to the backend/worker runtime and avoids Next.js bundler conflicts; shared contracts live in `packages/shared`. |
-| Auth tokens | 15-min JWT access token + 7-day rotating opaque refresh token in `httpOnly`, `Secure`, `SameSite=Lax` cookies | Limits XSS token theft and enables instant revocation and refresh-token reuse detection via Redis/DB token families. |
+| Auth tokens | 15-min JWT access token + 7-day rotating opaque refresh token in `httpOnly`, `Secure`, `SameSite=Lax`/`Strict` cookies + CSRF token & strict `Origin` check | Limits XSS token theft, stops cross-site forged mutations, and enables instant revocation and reuse detection. |
+| DB Privilege Separation | `sms_migrator` (migrations only) vs `sms_app` (non-owner, `NOBYPASSRLS`) | Ensures PostgreSQL RLS cannot be accidentally bypassed by the runtime application connection. |
+| MFA Enforcement | Mandatory TOTP MFA for `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT`; optional for other roles | Protects administrative, school-wide, and financial mutation paths from credential compromise. |
+| Payment Gateway | Razorpay (server-created orders, `HMAC-SHA256` webhook verification, idempotency keys) | Prevents client-side amount tampering and duplicate payment/receipt issuance on webhook retries. |
 | Authorization | Data-driven DB roles/permissions + CASL (`@casl/ability`) + PostgreSQL RLS | Supports dynamic Super Admin permission editing, attribute-based scoping (own classes/children), and DB-level isolation. |
 | Validation | Shared Zod schemas (`packages/shared`) + NestJS `ZodValidationPipe` + RHF `zodResolver` | Guarantees identical validation rules across client forms and API boundaries without duplicate schemas. |
 | Field Encryption | AES-256-GCM envelope/field encryption with key versioning (`kid`) | Protects government IDs, medical notes, and TOTP secrets at rest even if DB backups or snapshots are exposed. |
@@ -81,8 +84,9 @@ Incoming HTTP Request
    - Access token: JWT (HS256 with 64-byte secret, `iss`, `aud`, `sub`, `jti`, `sid`, `roleIds`, `mfaVerified`, 15m expiry) stored in `httpOnly`, `Secure`, `SameSite=Lax`, `Path=/` cookie `sms_access`.
    - Refresh token: 256-bit cryptographically random opaque token stored in `httpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth` cookie `sms_refresh`. Only its SHA-256 hash is stored in `UserSession`.
    - **Reuse Detection:** Each refresh rotates the token within a `familyId`. Presenting an already-rotated token immediately revokes the entire `familyId` session tree and logs `AUTH_TOKEN_REUSE_DETECTED`.
-4. **Optional / Enforced TOTP MFA:**
-   - Supported for all roles; **configurable policy to require MFA for `SUPER_ADMIN` and `PRINCIPAL`**.
+4. **Mandatory & Optional TOTP MFA:**
+   - **Mandatory** for `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT` (`role.mfaRequired = true`). If a user holding any of these roles has `mfaEnabled = false`, login issues a restricted `mfa_setup` token scoped strictly to `/auth/mfa/setup` and `/auth/mfa/enable`.
+   - Optional (self-service) for all other roles.
    - TOTP secrets (`otplib`) are encrypted with AES-256-GCM before DB storage. 10 single-use backup codes are Argon2id-hashed.
    - During MFA challenge, a short-lived (5m) `mfa_pending` token only grants access to `/auth/mfa/verify`.
 
@@ -99,12 +103,13 @@ Incoming HTTP Request
   - `OWN`: Records owned by or representing the actor (`student.userId == actor.id`, `staff.userId == actor.id`, `user.id == actor.id`).
 
 ### Database Layer (PostgreSQL RLS Defense-in-Depth)
+- The runtime API connects exclusively as `sms_app` (non-owner, `NOBYPASSRLS`), while Prisma migrations run as `sms_migrator`.
 - Repositories execute queries inside `prisma.$transaction` that sets transaction-local GUCs:
   - `SET LOCAL app.user_id = '<uuid>'`
   - `SET LOCAL app.role_codes = '<comma-separated-role-codes>'`
-  - `SET LOCAL app.bypass_rls = 'false'` (set to `'true'` only for system/seed/privileged global admin jobs)
-- Sensitive tables (`students`, `student_documents`, `attendance_records`, `exam_results`, `report_cards`, `invoices`, `payments`) have RLS enabled (`ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` for the app DB role) verifying:
-  - Privileged school roles (`SUPER_ADMIN`, `PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `ADMISSIONS`) as scoped by policy, OR
+- Sensitive tables (`students`, `student_documents`, `attendance_records`, `exam_results`, `report_cards`, `invoices`, `payments`) have `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY`. Missing or empty `app.user_id` context **denies all rows by default** (fail-closed).
+- Policies enforce:
+  - Privileged roles scoped appropriately (`SUPER_ADMIN` has no implicit access to `grades`/`students_sensitive` unless explicitly granted and audit-logged), OR
   - Teacher assigned to the student's class section, OR
   - Parent linked in `student_guardians`, OR
   - Student matching `students.user_id = current_setting('app.user_id', true)`.
@@ -116,6 +121,7 @@ Incoming HTTP Request
 - **Field-Level Encryption (`CryptoService`):**
   - Algorithm: `AES-256-GCM` with random 12-byte IV and 16-byte auth tag, serialized as `v1:<kid>:<iv_b64>:<tag_b64>:<cipher_b64>`.
   - Fields encrypted at rest: `Student.govIdEncrypted`, `Student.medicalNotesEncrypted`, `Guardian.govIdEncrypted`, `StaffProfile.govIdEncrypted`, `StaffProfile.bankAccountEncrypted`, `User.totpSecretEncrypted`.
+  - A limited non-diagnostic `Student.healthAlert` field (e.g., emergency allergy alert) is stored separately so assigned Teachers can act on safety alerts without accessing `medicalNotesEncrypted`.
   - Key rotation supported via `ENCRYPTION_KEYS_JSON` mapping `kid -> 32-byte base64 key` + `ENCRYPTION_ACTIVE_KID`.
 - **S3 / MinIO File Storage:**
   - Buckets are strictly private (`sms-documents`, `sms-reports`, `sms-avatars`).
