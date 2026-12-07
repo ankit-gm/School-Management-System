@@ -1,0 +1,139 @@
+# Entity-Relationship Diagram (ERD) & Data Model
+
+## 1. Core Design Conventions
+
+- **Primary Keys:** UUIDv4 (`id String @id @default(uuid())`).
+- **Timestamps & Soft Deletes:** Domain tables include `createdAt`, `updatedAt`, and `deletedAt DateTime?` (plus `deletedById String?`) unless immutable (`AuditLog`, `Payment`, `Receipt`, `AttendanceRecord` audit trail).
+- **Sensitive Field Encryption:** Columns suffixed with `Encrypted` store `v1:<kid>:<iv>:<tag>:<ciphertext>` (AES-256-GCM). Never indexed or returned in list endpoints without explicit permission.
+- **Immutability:** `audit_logs` has database-level permissions/triggers blocking `UPDATE` and `DELETE`.
+
+---
+
+## 2. Mermaid ERD
+
+```mermaid
+erDiagram
+    User ||--o{ UserRole : has
+    Role ||--o{ UserRole : assigned_to
+    Role ||--o{ RolePermission : grants
+    Permission ||--o{ RolePermission : granted_by
+    User ||--o{ UserSession : owns
+    User ||--o{ AuditLog : performs
+
+    User ||--o| StaffProfile : has
+    User ||--o| Student : is_student
+    User ||--o| Guardian : is_guardian
+
+    AcademicYear ||--o{ Term : contains
+    AcademicYear ||--o{ ClassSection : schedules
+    GradeLevel ||--o{ ClassSection : groups
+    ClassSection }o--o| StaffProfile : class_teacher
+    ClassSection ||--o{ ClassSubjectTeacher : teaches
+    Subject ||--o{ ClassSubjectTeacher : taught_in
+    StaffProfile ||--o{ ClassSubjectTeacher : assigned_teacher
+
+    Student ||--o{ StudentGuardian : linked_to
+    Guardian ||--o{ StudentGuardian : cares_for
+    Student ||--o{ StudentDocument : owns
+    Student ||--o{ StudentEnrollment : enrolled_in
+    ClassSection ||--o{ StudentEnrollment : contains
+
+    AdmissionEnquiry ||--o| AdmissionApplication : converts_to
+    AdmissionApplication }o--o| Student : onboards
+
+    ClassSection ||--o{ AttendanceSession : records
+    AttendanceSession ||--o{ AttendanceRecord : contains
+    Student ||--o{ AttendanceRecord : marked_in
+
+    ClassSection ||--o{ TimetableSlot : has_slots
+    Subject ||--o{ TimetableSlot : scheduled_for
+    StaffProfile ||--o{ TimetableSlot : taught_by
+
+    Term ||--o{ Exam : schedules
+    Exam ||--o{ ExamSubject : tests
+    Subject ||--o{ ExamSubject : examined_in
+    ExamSubject ||--o{ ExamResult : scores
+    Student ||--o{ ExamResult : earns
+    Exam ||--o{ ReportCard : generates
+    Student ||--o{ ReportCard : receives
+
+    AcademicYear ||--o{ FeeStructure : defines
+    GradeLevel ||--o{ FeeStructure : applies_to
+    FeeStructure ||--o{ FeeItem : includes
+    Student ||--o{ Invoice : billed_to
+    FeeStructure ||--o{ Invoice : based_on
+    Invoice ||--o{ InvoiceLineItem : itemizes
+    Invoice ||--o{ Payment : settled_by
+    Payment ||--|| Receipt : issues
+
+    Book ||--o{ BookCopy : has_copies
+    BookCopy ||--o{ BookLoan : loaned_as
+    User ||--o{ BookLoan : borrows
+    BookLoan ||--o| LibraryFine : incurs
+
+    User ||--o{ Announcement : publishes
+    User ||--o{ Notification : receives
+```
+
+---
+
+## 3. Domain Tables & Key Columns
+
+### A. Identity, RBAC & Audit
+- **`users`**: `id`, `email` (unique, lowercased), `phone`, `passwordHash` (Argon2id), `firstName`, `lastName`, `locale` (`en` | `hi`), `status` (`ACTIVE` | `SUSPENDED` | `LOCKED`), `mfaEnabled`, `totpSecretEncrypted`, `mfaBackupCodesHash` (JSON array), `failedLoginCount`, `lockedUntil`, `lastLoginAt`, `deletedAt`.
+- **`roles`**: `id`, `code` (unique, e.g. `SUPER_ADMIN`), `name`, `description`, `isSystem` (boolean — prevents deletion of built-in roles), `deletedAt`.
+- **`permissions`**: `id`, `resource` (e.g. `students`), `action` (`create` | `read` | `update` | `delete` | `export` | `manage`), `scope` (`ALL` | `OWN_CLASSES` | `OWN_CHILDREN` | `OWN`), `description`. Unique `(resource, action, scope)`.
+- **`role_permissions`**: `id`, `roleId`, `permissionId`, `createdAt`. Unique `(roleId, permissionId)`.
+- **`user_roles`**: `id`, `userId`, `roleId`, `assignedById`, `createdAt`. Unique `(userId, roleId)`.
+- **`user_sessions`**: `id`, `userId`, `familyId`, `refreshTokenHash`, `ipAddress`, `userAgent`, `expiresAt`, `revokedAt`, `replacedById`, `createdAt`.
+- **`audit_logs`** (append-only): `id`, `actorUserId`, `actorEmail`, `actorRole`, `action` (`AUTH_LOGIN`, `ROLE_PERMISSION_UPDATED`, `STUDENT_READ_SENSITIVE`, etc.), `resource`, `resourceId`, `status` (`SUCCESS` | `DENIED` | `ERROR`), `ipAddress`, `userAgent`, `requestId`, `metadata` (JSONB — sanitized, never stores secrets), `createdAt`.
+
+### B. Academics & Timetable
+- **`academic_years`**: `id`, `name` (e.g. `2026-2027`), `startDate`, `endDate`, `isCurrent`, `deletedAt`.
+- **`terms`**: `id`, `academicYearId`, `name` (`Term 1`, `Term 2`), `startDate`, `endDate`, `deletedAt`.
+- **`grade_levels`**: `id`, `code` (`GRADE_1`..`GRADE_12`), `name`, `sortOrder`, `deletedAt`.
+- **`class_sections`**: `id`, `academicYearId`, `gradeLevelId`, `name` (`A`, `B`), `capacity`, `classTeacherId` (FK `staff_profiles`), `roomNumber`, `deletedAt`.
+- **`subjects`**: `id`, `code` (unique), `name`, `department`, `isElective`, `deletedAt`.
+- **`class_subject_teachers`**: `id`, `classSectionId`, `subjectId`, `staffProfileId`, `deletedAt`. Unique `(classSectionId, subjectId)`.
+- **`timetable_slots`**: `id`, `classSectionId`, `subjectId`, `staffProfileId`, `dayOfWeek` (`1..7`), `periodNumber`, `startTime`, `endTime`, `roomNumber`, `deletedAt`.
+
+### C. Students, Guardians & Staff
+- **`students`**: `id`, `admissionNumber` (unique), `userId` (optional FK `users`), `firstName`, `lastName`, `dob`, `gender`, `bloodGroup`, `govIdEncrypted`, `govIdHmac` (blind index), `medicalNotesEncrypted`, `address`, `photoKey`, `status` (`ACTIVE` | `GRADUATED` | `TRANSFERRED` | `WITHDRAWN`), `deletedAt`. *(RLS enabled)*
+- **`guardians`**: `id`, `userId` (optional FK `users`), `firstName`, `lastName`, `phone`, `email`, `occupation`, `govIdEncrypted`, `address`, `deletedAt`.
+- **`student_guardians`**: `id`, `studentId`, `guardianId`, `relationship` (`MOTHER` | `FATHER` | `GUARDIAN`), `isPrimary`, `canPickUp`, `deletedAt`. Unique `(studentId, guardianId)`.
+- **`student_enrollments`**: `id`, `studentId`, `academicYearId`, `classSectionId`, `rollNumber`, `enrolledAt`, `status` (`ACTIVE` | `PROMOTED` | `TRANSFERRED`), `deletedAt`.
+- **`student_documents`**: `id`, `studentId`, `type` (`BIRTH_CERT` | `TRANSFER_CERT` | `ID_PROOF` | `MEDICAL` | `OTHER`), `fileName`, `mimeType`, `sizeBytes`, `objectKey`, `uploadedById`, `deletedAt`. *(RLS enabled)*
+- **`staff_profiles`**: `id`, `employeeCode` (unique), `userId` (unique FK `users`), `department`, `designation`, `joiningDate`, `qualification`, `govIdEncrypted`, `bankAccountEncrypted`, `salaryBand`, `status` (`ACTIVE` | `ON_LEAVE` | `RESIGNED`), `deletedAt`.
+
+### D. Admissions
+- **`admission_enquiries`**: `id`, `enquiryNumber` (unique), `applicantName`, `guardianName`, `guardianPhone`, `guardianEmail`, `targetGradeId`, `academicYearId`, `source`, `status` (`NEW` | `CONTACTED` | `CONVERTED` | `CLOSED`), `assignedToId`, `notes`, `deletedAt`.
+- **`admission_applications`**: `id`, `applicationNumber` (unique), `enquiryId`, `academicYearId`, `targetGradeId`, `applicantData` (JSONB), `status` (`DRAFT` | `SUBMITTED` | `UNDER_REVIEW` | `APPROVED` | `REJECTED` | `ENROLLED`), `reviewedById`, `reviewedAt`, `decisionNotes`, `onboardedStudentId`, `deletedAt`.
+
+### E. Attendance
+- **`attendance_sessions`**: `id`, `classSectionId`, `date`, `periodNumber` (nullable — `null` = daily attendance), `takenById` (FK `users`), `finalizedAt`, `createdAt`. Unique `(classSectionId, date, periodNumber)`.
+- **`attendance_records`**: `id`, `sessionId`, `studentId`, `status` (`PRESENT` | `ABSENT` | `LATE` | `EXCUSED`), `remarks`, `notifiedParentAt`, `createdAt`, `updatedAt`. Unique `(sessionId, studentId)`. *(RLS enabled)*
+
+### F. Exams, Grading & Report Cards
+- **`exams`**: `id`, `termId`, `name` (`Mid-Term 2026`), `type` (`UNIT_TEST` | `MID_TERM` | `FINAL`), `startDate`, `endDate`, `publishedAt`, `deletedAt`.
+- **`exam_subjects`**: `id`, `examId`, `classSectionId`, `subjectId`, `maxMarks`, `passingMarks`, `examDate`.
+- **`exam_results`**: `id`, `examSubjectId`, `studentId`, `marksObtained` (Decimal), `gradeLetter`, `teacherRemarks`, `isAbsent`, `enteredById`, `updatedAt`. Unique `(examSubjectId, studentId)`. *(RLS enabled)*
+- **`report_cards`**: `id`, `examId`, `studentId`, `totalMarks`, `percentage`, `overallGrade`, `rank`, `principalRemarks`, `pdfObjectKey`, `generatedAt`, `publishedAt`. Unique `(examId, studentId)`. *(RLS enabled)*
+
+### G. Fees & Accounting
+- **`fee_structures`**: `id`, `academicYearId`, `gradeLevelId`, `name`, `frequency` (`MONTHLY` | `QUARTERLY` | `ANNUAL` | `ONE_TIME`), `isActive`, `deletedAt`.
+- **`fee_items`**: `id`, `feeStructureId`, `name` (`Tuition`, `Transport`, `Lab`), `amount` (Decimal 12,2), `isOptional`.
+- **`invoices`**: `id`, `invoiceNumber` (unique), `studentId`, `academicYearId`, `feeStructureId`, `dueDate`, `subtotal`, `discountAmount`, `lateFeeAmount`, `totalAmount`, `paidAmount`, `status` (`DRAFT` | `ISSUED` | `PARTIALLY_PAID` | `PAID` | `OVERDUE` | `VOID`), `deletedAt`. *(RLS enabled)*
+- **`invoice_line_items`**: `id`, `invoiceId`, `description`, `amount`.
+- **`payments`**: `id`, `invoiceId`, `amount`, `method` (`CASH` | `CARD` | `UPI` | `BANK_TRANSFER` | `ONLINE_GATEWAY`), `transactionRef`, `status` (`PENDING` | `SUCCEEDED` | `FAILED` | `REFUNDED`), `paidAt`, `recordedById`. *(RLS enabled)*
+- **`receipts`**: `id`, `receiptNumber` (unique), `paymentId` (unique), `pdfObjectKey`, `issuedAt`.
+
+### H. Library
+- **`books`**: `id`, `isbn`, `title`, `author`, `publisher`, `category`, `shelfLocation`, `deletedAt`.
+- **`book_copies`**: `id`, `bookId`, `barcode` (unique), `condition` (`NEW` | `GOOD` | `FAIR` | `DAMAGED`), `status` (`AVAILABLE` | `LOANED` | `LOST` | `MAINTENANCE`), `deletedAt`.
+- **`book_loans`**: `id`, `bookCopyId`, `borrowerUserId`, `issuedById`, `issuedAt`, `dueAt`, `returnedAt`, `returnedToId`.
+- **`library_fines`**: `id`, `bookLoanId` (unique), `amount`, `status` (`UNPAID` | `PAID` | `WAIVED`), `paidAt`, `collectedById`.
+
+### I. Communications & Privacy
+- **`announcements`**: `id`, `title`, `body`, `audienceRoles` (JSONB array), `targetClassSectionId`, `channels` (`IN_APP` | `EMAIL` | `SMS`), `publishedById`, `publishedAt`, `expiresAt`, `deletedAt`.
+- **`notifications`**: `id`, `userId`, `channel`, `title`, `body`, `link`, `readAt`, `deliveryStatus` (`QUEUED` | `SENT` | `FAILED`), `createdAt`.
+- **`data_privacy_requests`**: `id`, `targetUserId`, `requestedById`, `type` (`EXPORT` | `ERASURE`), `status` (`PENDING` | `PROCESSING` | `COMPLETED` | `REJECTED`), `exportObjectKey`, `completedAt`, `createdAt`.
