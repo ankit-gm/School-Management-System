@@ -48,7 +48,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
-    "@nestjs/cli": "^11.0.6",
+    "@nestjs/cli": "^12.0.15",
     "@nestjs/testing": "^11.0.12",
     "@sms/config": "workspace:*",
     "@swc/core": "^1.11.18",
