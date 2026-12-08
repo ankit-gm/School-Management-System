@@ -31,7 +31,7 @@
     "@nestjs/throttler": "^6.4.0",
     "@prisma/client": "^6.6.0",
     "@sms/shared": "workspace:*",
-    "argon2": "^0.43.0",
+    "argon2": "^0.45.2",
     "bullmq": "^5.49.1",
     "cookie-parser": "^1.4.7",
     "helmet": "^8.1.0",
