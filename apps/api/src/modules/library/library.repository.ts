@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type {
   AddBookCopyInput,
   CreateBookInput,
@@ -237,7 +238,7 @@ export class LibraryRepository {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const fine = await tx.libraryFine.findUnique({ where: { id: fineId } });
       if (!fine) return null;
-      if (fine.status === 'INVOICED' || fine.status === 'PAID') {
+      if (fine.status === 'INVOICED' || fine.status === 'PAID' || fine.status === 'WAIVED') {
         return { locked: true as const };
       }
 
@@ -246,21 +247,20 @@ export class LibraryRepository {
 
       const updated = await tx.libraryFine.update({
         where: { id: fineId },
-        data: input.waive
-          ? {
-              status: 'WAIVED',
-              amount: 0,
-              waivedReason: input.reason,
-              editedById: actor.userId,
-            }
-          : {
-              amount: input.amount !== undefined ? input.amount : fine.amount,
-              reason: input.reason,
-              editedById: actor.userId,
-            },
+        data: {
+          amount: input.amount,
+          reason: input.reason,
+          editedById: actor.userId,
+        },
       });
       return { updated, previousAmount, previousStatus };
     });
+  }
+
+  async findFineById(actor: RlsActorContext, fineId: string) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.libraryFine.findUnique({ where: { id: fineId } }),
+    );
   }
 
   async createFeesInvoiceForFine(
@@ -269,24 +269,26 @@ export class LibraryRepository {
     dueDate: Date,
     invoiceNumber: string,
   ) {
-    return this.prisma.withRlsContext(actor, async (tx) => {
-      const fine = await tx.libraryFine.findUnique({
-        where: { id: fineId },
-        include: {
-          bookLoan: {
-            include: {
-              bookCopy: { include: { book: { select: { title: true } } } },
-              borrowerUser: {
-                select: {
-                  id: true,
-                  student: {
-                    select: {
-                      id: true,
-                      enrollments: {
-                        where: { deletedAt: null },
-                        orderBy: { enrolledAt: 'desc' },
-                        take: 1,
-                        select: { academicYearId: true },
+    try {
+      return await this.prisma.withRlsContext(actor, async (tx) => {
+        const fine = await tx.libraryFine.findUnique({
+          where: { id: fineId },
+          include: {
+            bookLoan: {
+              include: {
+                bookCopy: { include: { book: { select: { title: true } } } },
+                borrowerUser: {
+                  select: {
+                    id: true,
+                    student: {
+                      select: {
+                        id: true,
+                        enrollments: {
+                          where: { deletedAt: null },
+                          orderBy: { enrolledAt: 'desc' },
+                          take: 1,
+                          select: { academicYearId: true },
+                        },
                       },
                     },
                   },
@@ -294,84 +296,98 @@ export class LibraryRepository {
               },
             },
           },
-        },
-      });
-      if (!fine) return null;
-      if (fine.status !== 'UNPAID') return { invalidStatus: true as const };
-      if (fine.invoiceId) return { alreadyInvoiced: true as const };
+        });
+        if (!fine) return null;
+        if (fine.status !== 'UNPAID') return { invalidStatus: true as const };
+        if (fine.invoiceId) return { alreadyInvoiced: true as const };
 
-      const studentId = fine.studentId ?? fine.bookLoan.borrowerUser.student?.id ?? null;
-      if (!studentId) {
-        return { missingStudentProfile: true as const };
-      }
+        const studentId = fine.studentId ?? fine.bookLoan.borrowerUser.student?.id ?? null;
+        if (!studentId) {
+          return { missingStudentProfile: true as const };
+        }
 
-      let academicYearId =
-        fine.bookLoan.borrowerUser.student?.enrollments[0]?.academicYearId ?? null;
-      if (!academicYearId) {
-        const currentYear = await tx.academicYear.findFirst({
-          where: { deletedAt: null },
-          orderBy: { isCurrent: 'desc' },
+        let academicYearId =
+          fine.bookLoan.borrowerUser.student?.enrollments[0]?.academicYearId ?? null;
+        if (!academicYearId) {
+          const currentYear = await tx.academicYear.findFirst({
+            where: { deletedAt: null },
+            orderBy: { isCurrent: 'desc' },
+            select: { id: true },
+          });
+          academicYearId = currentYear?.id ?? null;
+        }
+        if (!academicYearId) return { missingAcademicYear: true as const };
+
+        let feeStructure = await tx.feeStructure.findFirst({
+          where: { academicYearId, deletedAt: null, isActive: true },
+          orderBy: { createdAt: 'asc' },
           select: { id: true },
         });
-        academicYearId = currentYear?.id ?? null;
-      }
-      if (!academicYearId) return { missingAcademicYear: true as const };
+        if (!feeStructure) {
+          const grade = await tx.gradeLevel.findFirst({
+            where: { deletedAt: null },
+            select: { id: true },
+          });
+          if (!grade) return { missingAcademicYear: true as const };
+          feeStructure = await tx.feeStructure.create({
+            data: {
+              academicYearId,
+              gradeLevelId: grade.id,
+              name: 'Library Fine Adjustments',
+              frequency: 'ONE_TIME',
+            },
+            select: { id: true },
+          });
+        }
 
-      let feeStructure = await tx.feeStructure.findFirst({
-        where: { academicYearId, deletedAt: null, isActive: true },
-        orderBy: { createdAt: 'asc' },
-        select: { id: true },
-      });
-      if (!feeStructure) {
-        const grade = await tx.gradeLevel.findFirst({
-          where: { deletedAt: null },
-          select: { id: true },
-        });
-        if (!grade) return { missingAcademicYear: true as const };
-        feeStructure = await tx.feeStructure.create({
+        const amountNum = Number(fine.amount);
+        if (amountNum <= 0) return { invalidAmount: true as const };
+
+        // Atomic insert with unique libraryFineId + conditional library_fines claim prevents double-invoicing
+        const invoice = await tx.invoice.create({
           data: {
+            invoiceNumber,
+            studentId,
             academicYearId,
-            gradeLevelId: grade.id,
-            name: 'Library Fine Adjustments',
-            frequency: 'ONE_TIME',
+            feeStructureId: feeStructure.id,
+            dueDate,
+            subtotal: amountNum,
+            discountAmount: 0,
+            totalAmount: amountNum,
+            paidAmount: 0,
+            status: 'ISSUED',
+            libraryFineId: fineId,
+            lineItems: {
+              create: [
+                {
+                  description: `Library Fine (${fine.bookLoan.bookCopy.book.title}): ${fine.reason ?? 'Overdue/Damage'}`,
+                  amount: amountNum,
+                },
+              ],
+            },
           },
-          select: { id: true },
+          include: { lineItems: true },
         });
+
+        const claimed = await tx.libraryFine.updateMany({
+          where: { id: fineId, status: 'UNPAID', invoiceId: null },
+          data: { status: 'INVOICED', invoiceId: invoice.id },
+        });
+        if (claimed.count === 0) {
+          throw new ConflictException('Fine was concurrently invoiced by another transaction');
+        }
+
+        const updatedFine = await tx.libraryFine.findUniqueOrThrow({ where: { id: fineId } });
+        return { fine: updatedFine, invoice };
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        return { alreadyInvoiced: true as const };
       }
-
-      const amountNum = Number(fine.amount);
-      if (amountNum <= 0) return { invalidAmount: true as const };
-
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber,
-          studentId,
-          academicYearId,
-          feeStructureId: feeStructure.id,
-          dueDate,
-          subtotal: amountNum,
-          discountAmount: 0,
-          totalAmount: amountNum,
-          paidAmount: 0,
-          status: 'ISSUED',
-          lineItems: {
-            create: [
-              {
-                description: `Library Fine (${fine.bookLoan.bookCopy.book.title}): ${fine.reason ?? 'Overdue/Damage'}`,
-                amount: amountNum,
-              },
-            ],
-          },
-        },
-        include: { lineItems: true },
-      });
-
-      const updatedFine = await tx.libraryFine.update({
-        where: { id: fineId },
-        data: { status: 'INVOICED', invoiceId: invoice.id },
-      });
-
-      return { fine: updatedFine, invoice };
-    });
+      if (err instanceof ConflictException) {
+        return { alreadyInvoiced: true as const };
+      }
+      throw err;
+    }
   }
 }

@@ -18,6 +18,7 @@ import {
   createFineInvoiceSchema,
   editLibraryFineSchema,
   issueBookLoanSchema,
+  requestFineWaiverSchema,
   RESOURCES,
   returnBookLoanSchema,
   type AddBookCopyInput,
@@ -25,6 +26,7 @@ import {
   type CreateFineInvoiceInput,
   type EditLibraryFineInput,
   type IssueBookLoanInput,
+  type RequestFineWaiverInput,
   type ReturnBookLoanInput,
 } from '@sms/shared';
 import type { Request } from 'express';
@@ -126,7 +128,7 @@ export class LibraryController {
 
   @Patch('fines/:id')
   @CheckPolicies({ resource: RESOURCES.LIBRARY_CIRCULATION, action: ACTIONS.MANAGE })
-  @ApiOperation({ summary: 'Edit or waive an unpaid library fine (mandatory reason + audit log)' })
+  @ApiOperation({ summary: 'Edit unpaid library fine amount (mandatory reason + audit log)' })
   editFine(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -134,6 +136,25 @@ export class LibraryController {
     @Req() req: Request & { requestId?: string },
   ) {
     return this.libraryService.editFine(actor, id, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
+
+  @Post('fines/:id/waive-request')
+  @CheckPolicies({ resource: RESOURCES.LIBRARY_CIRCULATION, action: ACTIONS.MANAGE })
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Request library fine waiver routed strictly through Fees Maker-Checker workflow',
+  })
+  requestFineWaiver(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(requestFineWaiverSchema)) body: RequestFineWaiverInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.libraryService.requestFineWaiver(actor, id, body, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,

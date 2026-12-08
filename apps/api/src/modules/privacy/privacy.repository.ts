@@ -175,6 +175,86 @@ export class PrivacyRepository {
     );
   }
 
+  async setStudentLegalHold(
+    actor: RlsActorContext,
+    studentId: string,
+    legalHold: boolean,
+    legalHoldReason?: string,
+  ) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const existing = await tx.student.findUnique({
+        where: { id: studentId },
+        select: { id: true },
+      });
+      if (!existing) return null;
+      return tx.student.update({
+        where: { id: studentId },
+        data: {
+          legalHold,
+          legalHoldReason: legalHold ? (legalHoldReason ?? 'Statutory legal hold active') : null,
+        },
+        select: { id: true, legalHold: true, legalHoldReason: true },
+      });
+    });
+  }
+
+  async checkLegalHoldForDsar(targetStudentId: string | null): Promise<{
+    active: boolean;
+    reason: string | null;
+  }> {
+    if (!targetStudentId) return { active: false, reason: null };
+    const privacyActor: RlsActorContext = {
+      userId: '00000000-0000-0000-0000-000000000000',
+      roleCodes: ['SYSTEM_PRIVACY'],
+    };
+    return this.prisma.withRlsContext(privacyActor, async (tx) => {
+      const student = await tx.student.findUnique({
+        where: { id: targetStudentId },
+        select: { legalHold: true, legalHoldReason: true },
+      });
+      if (student?.legalHold) {
+        return {
+          active: true,
+          reason: student.legalHoldReason ?? 'Active legal hold blocks erasure',
+        };
+      }
+      return { active: false, reason: null };
+    });
+  }
+
+  async scheduleErasureGracePeriod(
+    actor: RlsActorContext,
+    id: string,
+    scheduledFor: Date,
+    legalHoldReason: string | null,
+    legalHoldActive: boolean,
+    notes?: string,
+  ) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.dataPrivacyRequest.update({
+        where: { id },
+        data: {
+          ...(legalHoldActive
+            ? {
+                legalHoldCheckedAt: new Date(),
+                legalHoldActive: true,
+                legalHoldReason,
+              }
+            : {
+                status: 'GRACE_PERIOD',
+                scheduledFor,
+                legalHoldCheckedAt: new Date(),
+                legalHoldActive: false,
+                legalHoldReason: null,
+                processedById: actor.userId,
+                decisionNotes:
+                  notes ?? `Approved for grace period until ${scheduledFor.toISOString()}`,
+              }),
+        },
+      }),
+    );
+  }
+
   async buildDsarExportBundle(targetUserId: string, targetStudentId: string | null) {
     const systemActor: RlsActorContext = {
       userId: '00000000-0000-0000-0000-000000000000',
@@ -247,6 +327,8 @@ export class PrivacyRepository {
       return {
         generatedAt: new Date().toISOString(),
         schemaVersion: 'dpdp-dsar-v1',
+        subjectUserId: targetUserId,
+        subjectStudentId: targetStudentId,
         user,
         student,
         libraryLoans: loans,
@@ -276,21 +358,61 @@ export class PrivacyRepository {
     );
   }
 
+  async consumeExportDownloadOnce(actor: RlsActorContext, id: string) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const existing = await tx.dataPrivacyRequest.findUnique({ where: { id } });
+      if (
+        !existing ||
+        existing.type !== 'EXPORT' ||
+        existing.status !== 'COMPLETED' ||
+        !existing.exportObjectKey
+      ) {
+        return { notFound: true as const };
+      }
+      if (!existing.exportExpiresAt || existing.exportExpiresAt <= new Date()) {
+        return { expired: true as const };
+      }
+
+      const claimed = await tx.dataPrivacyRequest.updateMany({
+        where: { id, exportDownloadedAt: null },
+        data: { exportDownloadedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        return { alreadyDownloaded: true as const };
+      }
+
+      return {
+        ok: true as const,
+        exportObjectKey: existing.exportObjectKey,
+        exportExpiresAt: existing.exportExpiresAt,
+      };
+    });
+  }
+
   async executeDsarErasureTx(
     actor: RlsActorContext,
     dsar: { id: string; targetUserId: string; targetStudentId: string | null },
     notes?: string,
   ) {
     const now = new Date();
+    // Executed strictly inside minimal SYSTEM_PRIVACY context (no admin wildcard mix)
     const privacyActor: RlsActorContext = {
       userId: actor.userId,
-      roleCodes: [...actor.roleCodes, 'SYSTEM_PRIVACY'],
+      roleCodes: ['SYSTEM_PRIVACY'],
     };
 
     return this.prisma.withRlsContext(privacyActor, async (tx) => {
       let preservedInvoices = 0;
       let preservedPayments = 0;
       let preservedReceipts = 0;
+      let preservedCreditNotes = 0;
+      let scrubbedStudents = 0;
+      let scrubbedDocuments = 0;
+      let scrubbedApplications = 0;
+      let scrubbedGuardians = 0;
+      let scrubbedUsers = 0;
+      let revokedSessions = 0;
+      let scrubbedNotifications = 0;
 
       if (dsar.targetStudentId) {
         const invoiceIds = await tx.invoice.findMany({
@@ -306,10 +428,12 @@ export class PrivacyRepository {
           preservedReceipts = await tx.receipt.count({
             where: { payment: { invoiceId: { in: idList } } },
           });
+          preservedCreditNotes = await tx.creditNote.count({
+            where: { invoiceId: { in: idList } },
+          });
         }
 
-        // Anonymize student PII while keeping row referenced by statutory invoices/receipts
-        await tx.student.updateMany({
+        const stUpd = await tx.student.updateMany({
           where: { id: dsar.targetStudentId },
           data: {
             firstName: 'Anonymized',
@@ -323,13 +447,15 @@ export class PrivacyRepository {
             deletedAt: now,
           },
         });
+        scrubbedStudents = stUpd.count;
 
-        await tx.studentDocument.updateMany({
+        const docUpd = await tx.studentDocument.updateMany({
           where: { studentId: dsar.targetStudentId, deletedAt: null },
           data: { deletedAt: now },
         });
+        scrubbedDocuments = docUpd.count;
 
-        await tx.admissionApplication.updateMany({
+        const appUpd = await tx.admissionApplication.updateMany({
           where: { onboardedStudentId: dsar.targetStudentId },
           data: {
             applicantFirstName: 'Anonymized',
@@ -344,6 +470,7 @@ export class PrivacyRepository {
             address: null,
           },
         });
+        scrubbedApplications = appUpd.count;
       }
 
       const targetUser = await tx.user.findUnique({
@@ -356,7 +483,7 @@ export class PrivacyRepository {
         select: { id: true },
       });
       if (isAlsoGuardian) {
-        await tx.guardian.updateMany({
+        const gUpd = await tx.guardian.updateMany({
           where: { userId: dsar.targetUserId },
           data: {
             firstName: 'Anonymized',
@@ -367,9 +494,9 @@ export class PrivacyRepository {
             deletedAt: now,
           },
         });
+        scrubbedGuardians = gUpd.count;
       }
 
-      // Only anonymize User account if DSAR directly targeted the user or user is the erased student's own login
       const shouldAnonymizeUser =
         !dsar.targetStudentId || targetUser?.student?.id === dsar.targetStudentId;
       if (shouldAnonymizeUser && targetUser) {
@@ -384,14 +511,17 @@ export class PrivacyRepository {
             deletedAt: now,
           },
         });
-        await tx.userSession.updateMany({
+        scrubbedUsers = 1;
+        const sesRes = await tx.userSession.updateMany({
           where: { userId: dsar.targetUserId, revokedAt: null },
           data: { revokedAt: now },
         });
-        await tx.notification.updateMany({
+        revokedSessions = sesRes.count;
+        const notifRes = await tx.notification.updateMany({
           where: { recipientUserId: dsar.targetUserId },
           data: { title: '[Erased]', body: '[Erased under DPDP DSAR]' },
         });
+        scrubbedNotifications = notifRes.count;
       }
 
       const preservedAuditLogs = await tx.auditLog.count({
@@ -408,17 +538,59 @@ export class PrivacyRepository {
         preservedInvoices,
         preservedPayments,
         preservedReceipts,
+        preservedCreditNotes,
         preservedAuditLogs,
         anonymizedAt: now.toISOString(),
+      };
+
+      const anonymisationManifest = {
+        version: 'dpdp-erasure-manifest-v1',
+        executedAt: now.toISOString(),
+        targetUserId: dsar.targetUserId,
+        targetStudentId: dsar.targetStudentId,
+        counts: {
+          scrubbedStudents,
+          scrubbedDocuments,
+          scrubbedApplications,
+          scrubbedGuardians,
+          scrubbedUsers,
+          revokedSessions,
+          scrubbedNotifications,
+        },
+        scrubbedFieldsByTable: {
+          students: [
+            'firstName',
+            'lastName',
+            'govIdEncrypted',
+            'govIdHmac',
+            'healthAlert',
+            'medicalNotesEncrypted',
+            'address',
+          ],
+          users: ['email', 'firstName', 'lastName', 'phone', 'status', 'deletedAt'],
+          admission_applications: [
+            'applicantFirstName',
+            'applicantLastName',
+            'guardianPhone',
+            'guardianEmail',
+            'govIdEncrypted',
+            'govIdHmac',
+            'healthAlert',
+            'address',
+          ],
+          notifications: ['title', 'body'],
+        },
       };
 
       return tx.dataPrivacyRequest.update({
         where: { id: dsar.id },
         data: {
           status: 'COMPLETED',
-          processedById: actor.userId,
-          decisionNotes: notes ?? 'Completed PII anonymization with statutory retention exceptions',
+          approvedById: actor.userId,
+          approvedAt: now,
+          decisionNotes: notes ?? 'Completed dual-approved PII anonymization after grace period',
           retentionExceptions: retentionExceptions as Prisma.InputJsonValue,
+          anonymisationManifest: anonymisationManifest as Prisma.InputJsonValue,
           completedAt: now,
         },
       });
@@ -458,12 +630,11 @@ export class PrivacyRepository {
         where: { studentId: params.studentId, deletedAt: null },
         include: { guardian: { select: { id: true, userId: true } } },
       });
-      if (links.length === 0) return { notFound: true as const };
-
       if (isParent && !isAdmin) {
         const owns = links.some((l) => l.guardian.userId === actor.userId);
         if (!owns) return { forbidden: true as const };
       }
+      if (links.length === 0) return { notFound: true as const };
 
       const targetLink =
         links.find((l) => l.guardian.userId === actor.userId) ?? links[0]!;

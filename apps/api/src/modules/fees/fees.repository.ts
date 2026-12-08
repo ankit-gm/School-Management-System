@@ -628,6 +628,16 @@ export class FeesRepository {
           status: newStatus,
         },
       });
+      if (req.type === 'WAIVER' && invoice.libraryFineId) {
+        await tx.libraryFine.updateMany({
+          where: { id: invoice.libraryFineId, status: { in: ['UNPAID', 'INVOICED'] } },
+          data: {
+            status: 'WAIVED',
+            waivedReason: req.reason,
+            editedById: req.approvedById,
+          },
+        });
+      }
     }
 
     return cn;

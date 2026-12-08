@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -41,6 +43,10 @@ const MAX_ADMISSION_UPLOAD_BYTES = 2 * 1024 * 1024;
 const MAX_FILES_PER_APPLICATION = 5;
 const MAX_TOTAL_BYTES_PER_APPLICATION = 5 * 1024 * 1024;
 const SANDBOX_SMS_OUTBOX_KEY = 'sandbox:sms:outbox';
+const OTP_TTL_SECONDS = 300;
+const OTP_TARGET_RATE_LIMIT = 3;
+const STATUS_LOOKUP_REF_RATE_LIMIT = 5;
+const STATUS_LOOKUP_UNIFORM_FLOOR_MS = 35;
 
 const MIME_TO_EXT: Record<AdmissionUploadInput['declaredMimeType'], string> = {
   'application/pdf': '.pdf',
@@ -67,33 +73,54 @@ export class AdmissionsService {
 
   async requestConsentOtp(input: OtpRequestInput, meta: AdmissionsRequestMeta) {
     const normalizedTarget = this.normalizeOtpTarget(input.channel, input.target);
+    const client = this.redis.getClient();
+
+    // Per-phone/email rate limit in addition to controller per-IP throttle
+    const targetRateKey = `admissions:otp-target-rate:${input.channel}:${this.crypto.sha256(normalizedTarget)}`;
+    const reqCount = await client.incr(targetRateKey);
+    if (reqCount === 1) {
+      await client.expire(targetRateKey, 600);
+    }
+    if (reqCount > OTP_TARGET_RATE_LIMIT) {
+      await this.audit.log({
+        action: 'ADMISSIONS_OTP_TARGET_RATE_LIMITED',
+        resource: RESOURCES.ADMISSIONS,
+        status: 'DENIED',
+        ...meta,
+        metadata: { channel: input.channel },
+      });
+      throw new HttpException(
+        {
+          code: ERROR_CODES.RATE_LIMITED,
+          message: 'Too many OTP requests for this phone/email; please wait before retrying',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const code = String(randomInt(100_000, 1_000_000));
     const otpHash = this.crypto.sha256(code);
     const key = `admissions:otp:${input.channel}:${normalizedTarget}`;
 
-    await this.redis
-      .getClient()
-      .set(key, JSON.stringify({ otpHash, attempts: 0 }), 'EX', 600);
+    await client.set(key, JSON.stringify({ otpHash, attempts: 0 }), 'EX', OTP_TTL_SECONDS);
 
     if (input.channel === 'EMAIL') {
       await this.mailTransport.sendMail({
         to: normalizedTarget,
         subject: 'School Admissions Consent Verification OTP',
-        text: `Your verification OTP is ${code}. Valid for 10 minutes.`,
+        text: `Your verification OTP is ${code}. Valid for 5 minutes.`,
       });
     } else {
-      await this.redis
-        .getClient()
-        .rpush(
-          SANDBOX_SMS_OUTBOX_KEY,
-          JSON.stringify({
-            to: normalizedTarget,
-            channel: 'SMS',
-            body: `Your admissions verification OTP is ${code}. Valid for 10 minutes.`,
-            sentAt: new Date().toISOString(),
-          }),
-        );
-      await this.redis.getClient().ltrim(SANDBOX_SMS_OUTBOX_KEY, -100, -1);
+      await client.rpush(
+        SANDBOX_SMS_OUTBOX_KEY,
+        JSON.stringify({
+          to: normalizedTarget,
+          channel: 'SMS',
+          body: `Your admissions verification OTP is ${code}. Valid for 5 minutes.`,
+          sentAt: new Date().toISOString(),
+        }),
+      );
+      await client.ltrim(SANDBOX_SMS_OUTBOX_KEY, -100, -1);
     }
 
     await this.audit.log({
@@ -107,7 +134,7 @@ export class AdmissionsService {
     return {
       sent: true as const,
       channel: input.channel,
-      expiresInSeconds: 600,
+      expiresInSeconds: OTP_TTL_SECONDS,
     };
   }
 
@@ -258,6 +285,32 @@ export class AdmissionsService {
   }
 
   async lookupPublicStatus(input: PublicStatusLookupInput, meta: AdmissionsRequestMeta) {
+    const startedAt = Date.now();
+    const client = this.redis.getClient();
+    const normalizedRef = input.referenceNumber.trim().toUpperCase();
+    const refRateKey = `admissions:status-ref-rate:${normalizedRef}`;
+    const refHits = await client.incr(refRateKey);
+    if (refHits === 1) {
+      await client.expire(refRateKey, 60);
+    }
+    if (refHits > STATUS_LOOKUP_REF_RATE_LIMIT) {
+      await this.ensureMinimumDelay(startedAt, STATUS_LOOKUP_UNIFORM_FLOOR_MS);
+      await this.audit.log({
+        action: 'ADMISSIONS_STATUS_REF_RATE_LIMITED',
+        resource: RESOURCES.ADMISSIONS,
+        status: 'DENIED',
+        ...meta,
+        metadata: { referenceNumber: normalizedRef },
+      });
+      throw new HttpException(
+        {
+          code: ERROR_CODES.RATE_LIMITED,
+          message: 'Too many status lookup attempts for this reference number; please retry later',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const captchaOk = await this.verifyAndConsumeCaptcha(
       input.captchaChallengeId,
       input.captchaAnswer,
@@ -265,6 +318,7 @@ export class AdmissionsService {
       meta.ipAddress,
     );
     if (!captchaOk) {
+      await this.ensureMinimumDelay(startedAt, STATUS_LOOKUP_UNIFORM_FLOOR_MS);
       await this.audit.log({
         action: 'ADMISSIONS_STATUS_CAPTCHA_FAILED',
         resource: RESOURCES.ADMISSIONS,
@@ -278,9 +332,12 @@ export class AdmissionsService {
     }
 
     const row = await this.repo.lookupPublicEnquiryStatus(
-      input.referenceNumber,
+      normalizedRef,
       input.guardianContact,
     );
+
+    // Constant-time floor hides DB hit vs miss timing side-channel
+    await this.ensureMinimumDelay(startedAt, STATUS_LOOKUP_UNIFORM_FLOOR_MS);
 
     if (!row) {
       await this.audit.log({
@@ -289,7 +346,6 @@ export class AdmissionsService {
         status: 'DENIED',
         ...meta,
       });
-      // Uniform non-enumerable response across invalid reference and mismatched second factor
       return {
         found: false as const,
         message: 'No matching record was found for the provided reference and contact details.',
@@ -310,6 +366,13 @@ export class AdmissionsService {
       status: row.status,
       updatedAt: row.updatedAt,
     };
+  }
+
+  private async ensureMinimumDelay(startedAt: number, floorMs: number): Promise<void> {
+    const elapsed = Date.now() - startedAt;
+    if (elapsed < floorMs) {
+      await new Promise((resolve) => setTimeout(resolve, floorMs - elapsed));
+    }
   }
 
   listEnquiries(actor: AuthenticatedUser) {
@@ -506,7 +569,15 @@ export class AdmissionsService {
       });
     }
 
-    const cleanBuffer = stripUploadMetadata(rawBuffer, input.declaredMimeType);
+    let cleanBuffer: Buffer;
+    try {
+      cleanBuffer = await stripUploadMetadata(rawBuffer, input.declaredMimeType);
+    } catch {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Uploaded image could not be safely decoded and re-encoded',
+      });
+    }
     const safeFileName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const ext = MIME_TO_EXT[input.declaredMimeType];
     const objectKey = `admissions/${applicationId}/${randomUUID()}${ext}`;

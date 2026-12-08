@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppEnv } from './config/env.config';
+import { ProductionSecurityGuard } from './config/production-guard';
 import { CryptoService } from './crypto/crypto.service';
 import { CsrfGuard } from './guards/csrf.guard';
 import { MailTransportService } from './mail/mail-transport.service';
@@ -19,6 +20,7 @@ import { MalwareScannerService } from './security/malware-scanner.service';
     StorageService,
     CaptchaProviderService,
     MalwareScannerService,
+    ProductionSecurityGuard,
     {
       provide: 'APP_ENV_CONFIG',
       useFactory: (config: ConfigService<AppEnv, true>) => config,
@@ -33,6 +35,7 @@ import { MalwareScannerService } from './security/malware-scanner.service';
     StorageService,
     CaptchaProviderService,
     MalwareScannerService,
+    ProductionSecurityGuard,
   ],
 })
 export class CommonModule {}

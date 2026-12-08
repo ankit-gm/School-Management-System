@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { ROLE_CODES } from '@sms/shared';
 import cookieParser from 'cookie-parser';
 import { authenticator } from 'otplib';
+import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
@@ -12,27 +13,13 @@ import { RedisService } from '../src/common/redis/redis.service';
 
 const DEMO_DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
-function buildMinimalPngWithTextChunk(keyword: string, text: string): Buffer {
-  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const makeChunk = (type: string, data: Buffer) => {
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(data.length, 0);
-    const typeBuf = Buffer.from(type, 'ascii');
-    const crc = Buffer.alloc(4); // simplified test CRC placeholder for structural chunk test
-    return Buffer.concat([len, typeBuf, data, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(1, 0);
-  ihdr.writeUInt32BE(1, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 2;
-  const textPayload = Buffer.concat([Buffer.from(keyword, 'latin1'), Buffer.from([0]), Buffer.from(text, 'latin1')]);
-  return Buffer.concat([
-    sig,
-    makeChunk('IHDR', ihdr),
-    makeChunk('tEXt', textPayload),
-    makeChunk('IEND', Buffer.alloc(0)),
-  ]);
+async function buildDirtyJpegBuffer(comment: string): Promise<Buffer> {
+  return sharp({
+    create: { width: 8, height: 8, channels: 3, background: { r: 120, g: 40, b: 200 } },
+  })
+    .withMetadata({ exif: { IFD0: { ImageDescription: comment } } })
+    .jpeg({ quality: 90 })
+    .toBuffer();
 }
 
 describe('Admissions & Communications Hardening Follow-ups (e2e)', () => {
@@ -236,7 +223,8 @@ describe('Admissions & Communications Hardening Follow-ups (e2e)', () => {
     expect(missWrongContact.body).toEqual(missBadRef.body);
     expect(missWrongContact.body.found).toBe(false);
 
-    // Matching ref + matching second factor succeeds
+    // Matching ref + matching second factor succeeds + uniform floor timing check
+    const t0 = Date.now();
     const chHit = await getPublicCaptcha(publicAgent);
     const hitRes = await publicAgent
       .post('/api/v1/admissions/public/status')
@@ -249,8 +237,45 @@ describe('Admissions & Communications Hardening Follow-ups (e2e)', () => {
         captchaSignature: chHit.signature,
       })
       .expect(200);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(30);
     expect(hitRes.body.found).toBe(true);
     expect(hitRes.body.referenceNumber).toBe(enqRef);
+
+    // Per-reference status lookup rate limit (> 5 calls for same ref triggers 429)
+    let hitRefRateLimit = false;
+    for (let i = 0; i < 6; i++) {
+      const chR = await getPublicCaptcha(publicAgent);
+      const r = await publicAgent
+        .post('/api/v1/admissions/public/status')
+        .set('X-CSRF-Token', pubCsrf)
+        .send({
+          referenceNumber: enqRef,
+          guardianContact: guardianEmail,
+          captchaChallengeId: chR.challengeId,
+          captchaAnswer: solveChallenge(chR.question),
+          captchaSignature: chR.signature,
+        });
+      if (r.status === 429) {
+        hitRefRateLimit = true;
+        break;
+      }
+    }
+    expect(hitRefRateLimit).toBe(true);
+
+    // Per-phone/email OTP target rate limit (> 3 OTP requests for same phone returns 429)
+    const ratePhone = `+91-91${String(Date.now()).slice(-8)}`;
+    let hitOtpTargetLimit = false;
+    for (let i = 0; i < 5; i++) {
+      const r = await publicAgent
+        .post('/api/v1/admissions/public/otp/request')
+        .set('X-CSRF-Token', pubCsrf)
+        .send({ channel: 'PHONE', target: ratePhone });
+      if (r.status === 429) {
+        hitOtpTargetLimit = true;
+        break;
+      }
+    }
+    expect(hitOtpTargetLimit).toBe(true);
 
     const enqList = (await admissionsAgent.get('/api/v1/admissions/enquiries').expect(200))
       .body as Array<{
@@ -336,20 +361,20 @@ describe('Admissions & Communications Hardening Follow-ups (e2e)', () => {
         })
         .expect(400);
 
-      const dirtyPng = buildMinimalPngWithTextChunk('Comment', 'GPS-SECRET-LOCATION');
+      const dirtyJpeg = await buildDirtyJpegBuffer('GPS-SECRET-CAMERA-INFO');
       const pngUpload = await admissionsAgent
         .post(`/api/v1/admissions/applications/${createdAppId}/documents`)
         .set('X-CSRF-Token', admCsrf)
         .send({
           type: 'ID_PROOF',
-          fileName: 'my-secret-original-filename.png',
-          declaredMimeType: 'image/png',
-          contentBase64: dirtyPng.toString('base64'),
+          fileName: 'my-secret-original-filename.jpg',
+          declaredMimeType: 'image/jpeg',
+          contentBase64: dirtyJpeg.toString('base64'),
         })
         .expect(201);
       expect(pngUpload.body.metadataStripped).toBe(true);
       expect(pngUpload.body.document.objectKey).not.toContain('my-secret-original-filename');
-      expect(pngUpload.body.document.objectKey).toMatch(/\.png$/);
+      expect(pngUpload.body.document.objectKey).toMatch(/\.jpg$/);
 
       const dlRes = await admissionsAgent
         .get(`/api/v1/admissions/applications/${createdAppId}/documents/${pngUpload.body.document.id}/download`)

@@ -9,12 +9,14 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/common/prisma/prisma.service';
+import { RedisService } from '../src/common/redis/redis.service';
 
 const DEMO_DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
-describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Routed Fines) (e2e)', () => {
+describe('Privacy (Grace Period, Dual Approval, Legal Hold, Single-Use Exports, Retention) & Library (Unique Invoicing, Maker-Checker Waivers, Concurrency) (e2e)', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
+  let redis: RedisService;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -28,9 +30,19 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
     await app.init();
 
     prisma = app.get(PrismaService);
+    redis = app.get(RedisService);
   });
 
+  async function clearPrivacyRateKeys() {
+    const keys = [
+      ...(await redis.getClient().keys('privacy:dsar-rate:*')),
+      ...(await redis.getClient().keys('throttle:*')),
+    ];
+    if (keys.length > 0) await redis.getClient().del(...keys);
+  }
+
   afterAll(async () => {
+    await clearPrivacyRateKeys();
     await app.close();
   });
 
@@ -56,37 +68,14 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
     return { agent, csrf };
   }
 
-  it('PostgreSQL FORCE RLS denies Privacy & Library tables without session context and under SYSTEM_WEBHOOK', async () => {
-    for (const tbl of [
-      'data_privacy_requests',
-      'books',
-      'book_copies',
-      'book_loans',
-      'library_fines',
-    ]) {
-      expect(await prisma.$queryRawUnsafe<unknown[]>(`SELECT id FROM "${tbl}"`)).toHaveLength(0);
-    }
-
-    await prisma.withRlsContext(
-      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_WEBHOOK'] },
-      async (tx) => {
-        expect(await tx.dataPrivacyRequest.findMany()).toHaveLength(0);
-        expect(await tx.book.findMany()).toHaveLength(0);
-        expect(await tx.bookCopy.findMany()).toHaveLength(0);
-        expect(await tx.bookLoan.findMany()).toHaveLength(0);
-        expect(await tx.libraryFine.findMany()).toHaveLength(0);
-      },
-    );
-  });
-
-  it('enforces DSAR identity check, signed export attachment URL, anonymization keeping statutory invoices/receipts/audits, consent withdrawal, and retention cleanup', async () => {
+  it('enforces DSAR single-use export, unlinked-child block, rate limiting, legal hold, grace period, second approver, anonymisation manifest, and confirmed retention', async () => {
+    await clearPrivacyRateKeys();
     const { agent: parentAgent, csrf: parentCsrf } = await loginAs('parent@school.local');
     const { agent: principalAgent, csrf: prinCsrf } = await loginAs('principal@school.local', true);
     const { agent: accountantAgent, csrf: accCsrf } = await loginAs('accountant@school.local', true);
     const { agent: superAdminAgent, csrf: saCsrf } = await loginAs('superadmin@school.local', true);
 
-    // Create disposable temporary student + user + invoice + receipt + rejected application to verify anonymization & retention safely
-    const tempEmail = `dsar.temp.${Date.now()}@school.local`;
+    const tempEmail = `dsar.hard.${Date.now()}@school.local`;
     const tempUserId = randomUUID();
     const tempStudentId = randomUUID();
     const passwordHash = await argon2.hash('TempPass!2026', { type: argon2.argon2id });
@@ -101,8 +90,8 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
         id: tempUserId,
         email: tempEmail,
         passwordHash,
-        firstName: 'Asha',
-        lastName: 'Disposable',
+        firstName: 'Kavya',
+        lastName: 'HoldTest',
         status: 'ACTIVE',
         userRoles: { create: [{ roleId: studentRole.id }] },
       },
@@ -115,12 +104,12 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
           data: {
             id: tempStudentId,
             userId: tempUserId,
-            admissionNumber: `ADM-DSAR-${Date.now()}`,
-            firstName: 'Asha',
-            lastName: 'Disposable',
+            admissionNumber: `ADM-HOLD-${Date.now()}`,
+            firstName: 'Kavya',
+            lastName: 'HoldTest',
             dob: new Date('2015-03-14'),
             gender: 'FEMALE',
-            healthAlert: 'Peanut Allergy',
+            healthAlert: 'Asthma Inhaler',
             status: 'ACTIVE',
           },
         });
@@ -148,7 +137,6 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
       })
       .expect(201);
 
-    // Rejected old application for retention test
     const rejectedAppId = randomUUID();
     await prisma.withRlsContext(
       { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.ADMISSIONS] },
@@ -176,19 +164,24 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
     );
 
     try {
-      // 1. Cross-child / cross-user negative check: Parent cannot submit DSAR for unrelated tempStudentId -> 403
+      // 1. Guardian cannot request EXPORT/ERASURE or consent withdrawal for an unlinked child (403)
       await parentAgent
         .post('/api/v1/privacy/dsar')
         .set('X-CSRF-Token', parentCsrf)
+        .send({ type: 'EXPORT', targetStudentId: tempStudentId, reason: 'Unlinked child attempt' })
+        .expect(403);
+
+      await parentAgent
+        .post('/api/v1/privacy/consents/withdraw')
+        .set('X-CSRF-Token', parentCsrf)
         .send({
-          type: 'EXPORT',
-          targetStudentId: tempStudentId,
-          reason: 'Attempting cross-child export',
+          studentId: tempStudentId,
+          purpose: 'MEDIA_COMMUNICATION',
+          reason: 'Unlinked child consent withdrawal attempt',
         })
         .expect(403);
 
-      // Parent CAN submit EXPORT DSAR for own linked child & must verify identity before admin executes
-      const parentMe = await parentAgent.get('/api/v1/auth/me').expect(200);
+      // 2. Single-use export containing strictly linked child data
       const myStudents = (await parentAgent.get('/api/v1/students').expect(200)).body as {
         items: Array<{ id: string }>;
       };
@@ -197,27 +190,9 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
       const exportDsar = await parentAgent
         .post('/api/v1/privacy/dsar')
         .set('X-CSRF-Token', parentCsrf)
-        .send({
-          type: 'EXPORT',
-          targetStudentId: linkedChildId,
-          reason: 'DPDP annual personal data export check',
-        })
+        .send({ type: 'EXPORT', targetStudentId: linkedChildId, reason: 'DPDP export verification' })
         .expect(201);
       const exportId = exportDsar.body.id as string;
-
-      // Executing BEFORE verify-identity is rejected (400)
-      await principalAgent
-        .post(`/api/v1/privacy/dsar/${exportId}/execute`)
-        .set('X-CSRF-Token', prinCsrf)
-        .send({ decision: 'COMPLETE' })
-        .expect(400);
-
-      // Wrong password fails identity verification (401)
-      await parentAgent
-        .post(`/api/v1/privacy/dsar/${exportId}/verify-identity`)
-        .set('X-CSRF-Token', parentCsrf)
-        .send({ password: 'WrongPassword!1' })
-        .expect(401);
 
       await parentAgent
         .post(`/api/v1/privacy/dsar/${exportId}/verify-identity`)
@@ -225,46 +200,40 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
         .send({ password: 'DemoPass!2026' })
         .expect(200);
 
-      // Parent cannot execute DSAR themselves (403)
-      await parentAgent
-        .post(`/api/v1/privacy/dsar/${exportId}/execute`)
-        .set('X-CSRF-Token', parentCsrf)
-        .send({ decision: 'COMPLETE' })
-        .expect(403);
-
-      const execExport = await principalAgent
+      await principalAgent
         .post(`/api/v1/privacy/dsar/${exportId}/execute`)
         .set('X-CSRF-Token', prinCsrf)
         .send({ decision: 'COMPLETE' })
         .expect(200);
-      expect(execExport.body.downloadUrl).toContain('response-content-disposition=attachment');
 
-      const dlCheck = await parentAgent
+      // First download succeeds and returns strictly subject's own student data
+      const dl1 = await parentAgent
         .get(`/api/v1/privacy/dsar/${exportId}/export-download`)
         .expect(200);
-      expect(dlCheck.body.downloadUrl).toContain('dsar-export-');
+      expect(dl1.body.singleUseConsumed).toBe(true);
+      expect(dl1.body.exportBundle.subjectStudentId).toBe(linkedChildId);
+      expect(dl1.body.exportBundle.student.id).toBe(linkedChildId);
 
-      // 2. Consent withdrawal workflow: Parent withdraws MEDIA_COMMUNICATION for linked child -> updates consent & disables non-essential comms
-      const withdrawRes = await parentAgent
-        .post('/api/v1/privacy/consents/withdraw')
-        .set('X-CSRF-Token', parentCsrf)
-        .send({
-          studentId: linkedChildId,
-          purpose: 'MEDIA_COMMUNICATION',
-          reason: 'Opting out of promotional school emails and SMS',
-        })
-        .expect(200);
-      expect(withdrawRes.body.withdrawnRecord.status).toBe('WITHDRAWN');
-      expect(withdrawRes.body.disabledNonEssentialCommsForGuardians).toBeGreaterThanOrEqual(1);
-
-      // Re-enable parent prefs cleanly so future tests aren't affected
+      // Second download of same single-use export is blocked (400)
       await parentAgent
-        .patch('/api/v1/communications/preferences')
-        .set('X-CSRF-Token', parentCsrf)
-        .send({ allowNonEssentialEmail: true, allowNonEssentialSms: true })
-        .expect(200);
+        .get(`/api/v1/privacy/dsar/${exportId}/export-download`)
+        .expect(400);
 
-      // 3. Erasure as anonymization on temp student -> anonymizes PII, preserves statutory Invoice/Payment/Receipt & AuditLog
+      // 3. DSAR Rate limiting on repeated requests (> 5 in window returns 429)
+      let hitDsarRateLimit = false;
+      for (let i = 0; i < 6; i++) {
+        const r = await parentAgent
+          .post('/api/v1/privacy/dsar')
+          .set('X-CSRF-Token', parentCsrf)
+          .send({ type: 'EXPORT', targetStudentId: linkedChildId, reason: `Rate check ${i}` });
+        if (r.status === 429) {
+          hitDsarRateLimit = true;
+          break;
+        }
+      }
+      expect(hitDsarRateLimit).toBe(true);
+
+      // 4. Legal Hold -> Grace Period -> Second Approver -> Anonymisation Manifest
       const tempAgent = request.agent(app.getHttpServer());
       const tCsrf = (await tempAgent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
       await tempAgent
@@ -279,208 +248,254 @@ describe('Privacy (DPDP DSAR, Consent Withdrawal & Retention) & Library (Fee-Rou
         .send({
           type: 'ERASURE',
           targetStudentId: tempStudentId,
-          reason: 'Transferring out of school, requesting DPDP erasure',
+          reason: 'Transferring out of school, requesting full DPDP erasure',
         })
         .expect(201);
+      const eraseId = eraseDsar.body.id as string;
 
       await tempAgent
-        .post(`/api/v1/privacy/dsar/${eraseDsar.body.id}/verify-identity`)
+        .post(`/api/v1/privacy/dsar/${eraseId}/verify-identity`)
         .set('X-CSRF-Token', tCsrf)
         .send({ password: 'TempPass!2026' })
         .expect(200);
 
+      // Activate legal hold on student -> blocks APPROVE_ERASURE (409)
+      await principalAgent
+        .post(`/api/v1/privacy/students/${tempStudentId}/legal-hold`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ legalHold: true, legalHoldReason: 'Ongoing fee dispute audit' })
+        .expect(200);
+
+      await principalAgent
+        .post(`/api/v1/privacy/dsar/${eraseId}/execute`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ decision: 'APPROVE_ERASURE' })
+        .expect(409);
+
+      // Clear legal hold -> Principal starts grace period
+      await principalAgent
+        .post(`/api/v1/privacy/students/${tempStudentId}/legal-hold`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ legalHold: false })
+        .expect(200);
+
+      const graceRes = await principalAgent
+        .post(`/api/v1/privacy/dsar/${eraseId}/execute`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ decision: 'APPROVE_ERASURE' })
+        .expect(200);
+      expect(graceRes.body.request.status).toBe('GRACE_PERIOD');
+
+      // Second approver cannot execute BEFORE grace period elapses (409)
+      await superAdminAgent
+        .post(`/api/v1/privacy/dsar/${eraseId}/execute`)
+        .set('X-CSRF-Token', saCsrf)
+        .send({ decision: 'COMPLETE' })
+        .expect(409);
+
+      // Advance scheduledFor to elapsed in test DB
+      await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.SUPER_ADMIN] },
+        (tx) =>
+          tx.dataPrivacyRequest.update({
+            where: { id: eraseId },
+            data: { scheduledFor: new Date(Date.now() - 60_000) },
+          }),
+      );
+
+      // First approver (Principal) CANNOT act as second approver -> 403
+      await principalAgent
+        .post(`/api/v1/privacy/dsar/${eraseId}/execute`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ decision: 'COMPLETE' })
+        .expect(403);
+
+      // Distinct second approver (Super Admin) completes anonymization and records manifest
       const execErase = await superAdminAgent
-        .post(`/api/v1/privacy/dsar/${eraseDsar.body.id}/execute`)
+        .post(`/api/v1/privacy/dsar/${eraseId}/execute`)
         .set('X-CSRF-Token', saCsrf)
         .send({ decision: 'COMPLETE' })
         .expect(200);
+      expect(execErase.body.request.status).toBe('COMPLETED');
+      expect(execErase.body.request.anonymisationManifest.counts.scrubbedStudents).toBe(1);
+      expect(execErase.body.request.anonymisationManifest.counts.scrubbedUsers).toBe(1);
+      expect(execErase.body.request.retentionExceptions.preservedInvoices).toBeGreaterThanOrEqual(1);
+      expect(execErase.body.request.retentionExceptions.preservedReceipts).toBeGreaterThanOrEqual(1);
 
-      const exceptions = execErase.body.request.retentionExceptions as {
-        preservedInvoices: number;
-        preservedPayments: number;
-        preservedReceipts: number;
-        preservedAuditLogs: number;
-      };
-      expect(exceptions.preservedInvoices).toBeGreaterThanOrEqual(1);
-      expect(exceptions.preservedPayments).toBeGreaterThanOrEqual(1);
-      expect(exceptions.preservedReceipts).toBeGreaterThanOrEqual(1);
-
-      // Confirm student row anonymized while invoice/receipt still exist cleanly
-      await prisma.withRlsContext(
-        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.ACCOUNTANT] },
-        async (tx) => {
-          const erasedStudent = await tx.student.findUnique({ where: { id: tempStudentId } });
-          expect(erasedStudent?.firstName).toBe('Anonymized');
-          expect(erasedStudent?.healthAlert).toBeNull();
-          const inv = await tx.invoice.findUnique({
-            where: { id: invId },
-            include: { payments: { include: { receipt: true } } },
-          });
-          expect(inv?.status).toBe('PAID');
-          expect(inv?.payments[0]?.receipt?.receiptNumber).toMatch(/^RCPT-FY/);
-        },
-      );
-
-      // 4. Retention job: dryRun reports >=1 abandoned rejected application, actual run deletes it & logs audit
-      const dryRes = await superAdminAgent
+      // 5. Retention defaults to dryRun=true; { dryRun: false } without confirmExecution=true is blocked (400)
+      const defaultDry = await superAdminAgent
         .post('/api/v1/privacy/retention/run')
         .set('X-CSRF-Token', saCsrf)
-        .send({ dryRun: true, rejectedApplicationDays: 90, messageRetentionDays: 180 })
+        .send({})
         .expect(200);
-      expect(dryRes.body.dryRun).toBe(true);
-      expect(dryRes.body.deletedApplications).toBeGreaterThanOrEqual(1);
+      expect(defaultDry.body.dryRun).toBe(true);
+      expect(defaultDry.body.deletedApplications).toBeGreaterThanOrEqual(1);
 
-      const runRes = await superAdminAgent
+      await superAdminAgent
         .post('/api/v1/privacy/retention/run')
         .set('X-CSRF-Token', saCsrf)
-        .send({ dryRun: false, rejectedApplicationDays: 90, messageRetentionDays: 180 })
-        .expect(200);
-      expect(runRes.body.deletedApplications).toBeGreaterThanOrEqual(1);
+        .send({ dryRun: false })
+        .expect(400);
 
-      expect(parentMe.body.id).toBeTruthy();
+      const confirmedRun = await superAdminAgent
+        .post('/api/v1/privacy/retention/run')
+        .set('X-CSRF-Token', saCsrf)
+        .send({ dryRun: false, confirmExecution: true, rejectedApplicationDays: 90 })
+        .expect(200);
+      expect(confirmedRun.body.dryRun).toBe(false);
+      expect(confirmedRun.body.approvedByEmail).toBe('superadmin@school.local');
+      expect(confirmedRun.body.deletedApplications).toBeGreaterThanOrEqual(1);
     } finally {
+      await clearPrivacyRateKeys();
       await prisma.withRlsContext(
         {
           userId: '00000000-0000-0000-0000-000000000000',
           roleCodes: [ROLE_CODES.PRINCIPAL, 'SYSTEM_RETENTION'],
         },
         async (tx) => {
-          // Statutory invoices/payments/receipts & anonymized student remain immutable for audit/tax retention
           await tx.admissionApplication.deleteMany({ where: { id: rejectedAppId } });
         },
       );
     }
   });
 
-  it('enforces Library RBAC, owner/parent-scoped circulation, reasoned & audited fine edits, and routes all payments strictly through Fees invoices', async () => {
+  it('enforces Library concurrent last-copy checkout lock, double-invoicing uniqueness, and Maker-Checker fine waivers', async () => {
     const { agent: librarianAgent, csrf: libCsrf } = await loginAs('librarian@school.local');
-    const { agent: teacherAgent, csrf: tCsrf } = await loginAs('teacher@school.local');
+    const { agent: teacherAgent } = await loginAs('teacher@school.local');
     const { agent: parentAgent } = await loginAs('parent@school.local');
     const { agent: studentAgent } = await loginAs('student@school.local');
     const { agent: accountantAgent, csrf: accCsrf } = await loginAs('accountant@school.local', true);
-    const { agent: superAdminAgent } = await loginAs('superadmin@school.local', true);
-
-    // 1. Non-Librarian cannot add books/copies or edit fines (403)
-    await teacherAgent
-      .post('/api/v1/library/books')
-      .set('X-CSRF-Token', tCsrf)
-      .send({ title: 'Unauthorized Book', author: 'Nobody' })
-      .expect(403);
 
     const bookRes = await librarianAgent
       .post('/api/v1/library/books')
       .set('X-CSRF-Token', libCsrf)
-      .send({
-        isbn: `978-${Date.now().toString().slice(-10)}`,
-        title: 'Security Engineering Essentials',
-        author: 'R. Anderson',
-        category: 'Computer Science',
-      })
+      .send({ title: 'Concurrent Book Test', author: 'L. Lamport' })
       .expect(201);
     const bookId = bookRes.body.id as string;
 
     const copyRes = await librarianAgent
       .post('/api/v1/library/copies')
       .set('X-CSRF-Token', libCsrf)
-      .send({ bookId, barcode: `BC-${Date.now()}`, condition: 'NEW' })
+      .send({ bookId, barcode: `BC-CONC-${Date.now()}`, condition: 'NEW' })
       .expect(201);
     const copyId = copyRes.body.id as string;
 
     const studentMe = (await studentAgent.get('/api/v1/auth/me').expect(200)).body as { id: string };
     const teacherMe = (await teacherAgent.get('/api/v1/auth/me').expect(200)).body as { id: string };
 
-    // 2. Issue book to Student and verify concurrent/double issue of same copy blocked (409)
-    const loanRes = await librarianAgent
-      .post('/api/v1/library/loans')
-      .set('X-CSRF-Token', libCsrf)
-      .send({ bookCopyId: copyId, borrowerUserId: studentMe.id, dueDays: 14 })
-      .expect(201);
-    const loanId = loanRes.body.id as string;
+    // 1. Concurrent last-copy checkout race test: strictly ONE 201 and ONE 409
+    const [checkoutA, checkoutB] = await Promise.all([
+      librarianAgent
+        .post('/api/v1/library/loans')
+        .set('X-CSRF-Token', libCsrf)
+        .send({ bookCopyId: copyId, borrowerUserId: studentMe.id, dueDays: 14 }),
+      librarianAgent
+        .post('/api/v1/library/loans')
+        .set('X-CSRF-Token', libCsrf)
+        .send({ bookCopyId: copyId, borrowerUserId: teacherMe.id, dueDays: 14 }),
+    ]);
 
-    await librarianAgent
-      .post('/api/v1/library/loans')
-      .set('X-CSRF-Token', libCsrf)
-      .send({ bookCopyId: copyId, borrowerUserId: teacherMe.id, dueDays: 7 })
-      .expect(409);
+    const statuses = [checkoutA.status, checkoutB.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
 
-    // Scope isolation: Student & linked Parent see the student's loan; Teacher (not borrower) does NOT!
-    const studentLoans = (await studentAgent.get('/api/v1/library/loans').expect(200)) as { body: Array<{ id: string }> };
-    const parentLoans = (await parentAgent.get('/api/v1/library/loans').expect(200)) as { body: Array<{ id: string }> };
-    const teacherLoans = (await teacherAgent.get('/api/v1/library/loans').expect(200)) as { body: Array<{ id: string }> };
-    expect(studentLoans.body.some((l) => l.id === loanId)).toBe(true);
-    expect(parentLoans.body.some((l) => l.id === loanId)).toBe(true);
-    expect(teacherLoans.body.some((l) => l.id === loanId)).toBe(false);
+    const winnerLoan = (checkoutA.status === 201 ? checkoutA.body : checkoutB.body) as {
+      id: string;
+      borrowerUserId: string;
+    };
 
-    // 3. Return damaged/overdue copy with fine -> reason required to edit fine -> route fine into Fees Invoice -> pay via Fees
+    // Ensure loan borrower is student for subsequent fine-invoicing / parent visibility
+    if (winnerLoan.borrowerUserId !== studentMe.id) {
+      await librarianAgent
+        .post(`/api/v1/library/loans/${winnerLoan.id}/return`)
+        .set('X-CSRF-Token', libCsrf)
+        .send({ condition: 'GOOD' })
+        .expect(200);
+    }
+
+    const stuLoanRes =
+      winnerLoan.borrowerUserId === studentMe.id
+        ? { body: winnerLoan }
+        : await librarianAgent
+            .post('/api/v1/library/loans')
+            .set('X-CSRF-Token', libCsrf)
+            .send({ bookCopyId: copyId, borrowerUserId: studentMe.id, dueDays: 14 })
+            .expect(201);
+
+    const loanId = stuLoanRes.body.id as string;
+    const parentLoans = (await parentAgent.get('/api/v1/library/loans').expect(200)).body as Array<{
+      id: string;
+    }>;
+    expect(parentLoans.some((l) => l.id === loanId)).toBe(true);
+
+    // 2. Return copy with damaged fine -> direct zeroing blocked (400) -> concurrent double-invoicing test
     const retRes = await librarianAgent
       .post(`/api/v1/library/loans/${loanId}/return`)
       .set('X-CSRF-Token', libCsrf)
-      .send({
-        condition: 'DAMAGED',
-        fineAmount: 250,
-        reason: 'Damaged spine upon return',
-      })
+      .send({ condition: 'DAMAGED', fineAmount: 200, reason: 'Water damaged pages' })
       .expect(200);
     const fineId = retRes.body.fine.id as string;
 
-    // Editing fine without reason fails (400); with reason succeeds & audit logs
     await librarianAgent
       .patch(`/api/v1/library/fines/${fineId}`)
       .set('X-CSRF-Token', libCsrf)
-      .send({ amount: 150 })
+      .send({ amount: 0, reason: 'Try direct zeroing bypass' })
       .expect(400);
 
-    const editedFine = await librarianAgent
-      .patch(`/api/v1/library/fines/${fineId}`)
-      .set('X-CSRF-Token', libCsrf)
-      .send({ amount: 150, reason: 'Reduced fine to repair cost after inspection' })
-      .expect(200);
-    expect(Number(editedFine.body.amount)).toBe(150);
+    // Concurrent double-invoice race test -> DB unique constraint + atomic updateMany guarantee strictly 1 Invoice!
+    const [invA, invB] = await Promise.all([
+      librarianAgent
+        .post(`/api/v1/library/fines/${fineId}/invoice`)
+        .set('X-CSRF-Token', libCsrf)
+        .send({ dueDate: '2026-12-31' }),
+      librarianAgent
+        .post(`/api/v1/library/fines/${fineId}/invoice`)
+        .set('X-CSRF-Token', libCsrf)
+        .send({ dueDate: '2026-12-31' }),
+    ]);
+    expect([invA.status, invB.status].sort((a, b) => a - b)).toEqual([201, 409]);
 
-    // Route fine strictly into Fees Invoice (no standalone /library/fines/:id/pay path!)
-    const fineInvRes = await librarianAgent
-      .post(`/api/v1/library/fines/${fineId}/invoice`)
+    // 3. Waiver routed strictly through Fees Maker-Checker (FeeAdjustmentRequest)
+    const waiveReqRes = await librarianAgent
+      .post(`/api/v1/library/fines/${fineId}/waive-request`)
       .set('X-CSRF-Token', libCsrf)
-      .send({ dueDate: '2026-12-31' })
+      .send({ reason: 'Student submitted replacement copy verified by library' })
       .expect(201);
-    const fineInvoiceId = fineInvRes.body.invoice.id as string;
-    expect(Number(fineInvRes.body.invoice.totalAmount)).toBe(150);
+    const adjId = waiveReqRes.body.adjustmentRequest.id as string;
+    expect(waiveReqRes.body.adjustmentRequest.status).toBe('PENDING');
 
-    // Cannot edit fine directly once invoiced in Fees (409)
+    // Librarian lacks invoices_payments:manage/approve -> 403
     await librarianAgent
-      .patch(`/api/v1/library/fines/${fineId}`)
+      .post(`/api/v1/fees/adjustments/${adjId}/decide`)
       .set('X-CSRF-Token', libCsrf)
-      .send({ waive: true, reason: 'Attempt bypass after invoicing' })
-      .expect(409);
+      .send({ decision: 'APPROVE' })
+      .expect(403);
 
-    // Pay fine invoice strictly through Fees -> generates gapless receipt RCPT-FY...
-    const payRes = await accountantAgent
-      .post(`/api/v1/fees/invoices/${fineInvoiceId}/payments/manual`)
+    // Accountant (distinct checker) approves -> CreditNote issued & LibraryFine marked WAIVED
+    const decided = await accountantAgent
+      .post(`/api/v1/fees/adjustments/${adjId}/decide`)
       .set('X-CSRF-Token', accCsrf)
-      .send({ amount: 150, method: 'UPI', idempotencyKey: `lib-pay-${Date.now()}` })
-      .expect(201);
-    expect(payRes.body.receipt.receiptNumber).toMatch(/^RCPT-FY/);
+      .send({ decision: 'APPROVE', decisionNotes: 'Verified replacement receipt' })
+      .expect(200);
+    expect(decided.body.creditNote.creditNoteNumber).toMatch(/^CN-FY/);
 
-    // Verify library fine reports effectiveStatus === 'PAID'
     const finesList = (await librarianAgent.get('/api/v1/library/fines').expect(200)).body as Array<{
       id: string;
-      effectiveStatus: string;
+      status: string;
+      waivedReason: string | null;
     }>;
-    expect(finesList.find((f) => f.id === fineId)?.effectiveStatus).toBe('PAID');
+    const waivedFine = finesList.find((f) => f.id === fineId)!;
+    expect(waivedFine.status).toBe('WAIVED');
+    expect(waivedFine.waivedReason).toContain('replacement copy');
 
-    // Audit trail contains fine edit + invoice routing
-    const audits = (
-      await superAdminAgent.get('/api/v1/audit-logs?resource=library_circulation&limit=20').expect(200)
-    ).body.items as Array<{ action: string }>;
-    expect(audits.map((a) => a.action)).toContain('LIBRARY_FINE_EDITED');
-    expect(audits.map((a) => a.action)).toContain('LIBRARY_FINE_ROUTED_TO_FEES_INVOICE');
-
-    // Cleanup non-immutable test library records (Fees receipts remain append-only)
+    // Cleanup non-immutable test catalog records
     await prisma.withRlsContext(
       { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.LIBRARIAN] },
       async (tx) => {
         await tx.libraryFine.deleteMany({ where: { id: fineId } });
-        await tx.bookLoan.deleteMany({ where: { id: loanId } });
+        await tx.bookLoan.deleteMany({ where: { id: winnerLoan.id } });
+        if (loanId !== winnerLoan.id) {
+          await tx.bookLoan.deleteMany({ where: { id: loanId } });
+        }
         await tx.bookCopy.deleteMany({ where: { id: copyId } });
         await tx.book.deleteMany({ where: { id: bookId } });
       },

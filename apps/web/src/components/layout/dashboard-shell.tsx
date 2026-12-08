@@ -95,6 +95,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       visible: hasPermission(me?.permissions, RESOURCES.PRIVACY_DSAR, ACTIONS.READ),
     },
     {
+      href: `/${locale}/reports`,
+      label: t('nav.reports'),
+      visible: hasPermission(me?.permissions, RESOURCES.REPORTS_ANALYTICS, ACTIONS.READ),
+    },
+    {
       href: `/${locale}/roles`,
       label: t('nav.roles'),
       visible: hasPermission(me?.permissions, RESOURCES.ROLES_PERMISSIONS, ACTIONS.READ),

@@ -17,6 +17,7 @@
     "fees": "शुल्क और भुगतान",
     "library": "पुस्तकालय",
     "privacy": "गोपनीयता और DPDP",
+    "reports": "रिपोर्ट और विश्लेषण",
     "roles": "भूमिकाएँ और अनुमतियाँ",
     "audit": "ऑडिट लॉग"
   },
@@ -127,5 +128,13 @@
     "submitDsar": "DSAR अनुरोध सबमिट करें",
     "verifyIdentity": "पहचान सत्यापित करें",
     "withdrawConsent": "सहमति वापस लें"
+  },
+  "reports": {
+    "title": "निश्चित-कैटलॉग रिपोर्ट और विश्लेषण",
+    "subtitle": "आपके अपने PostgreSQL RLS संदर्भ में संचालित, <5 छोटे समूह दमन (suppression) के साथ।",
+    "selectReport": "रिपोर्ट चुनें",
+    "runReport": "रिपोर्ट चलाएँ",
+    "downloadCsv": "CSV निर्यात करें",
+    "queueAsync": "एसिंक निर्यात कतारबद्ध करें"
   }
 }

@@ -23,6 +23,7 @@ import { FeesModule } from './modules/fees/fees.module';
 import { HealthModule } from './modules/health/health.module';
 import { LibraryModule } from './modules/library/library.module';
 import { PrivacyModule } from './modules/privacy/privacy.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { RolesModule } from './modules/roles/roles.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { StaffModule } from './modules/staff/staff.module';
@@ -103,6 +104,7 @@ import { StudentsModule } from './modules/students/students.module';
     FeesModule,
     PrivacyModule,
     LibraryModule,
+    ReportsModule,
     HealthModule,
   ],
   providers: [

@@ -1,24 +1,31 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   ERROR_CODES,
   RESOURCES,
   type CreateDsarInput,
   type ExecuteDsarInput,
   type RunRetentionInput,
+  type SetStudentLegalHoldInput,
   type VerifyDsarIdentityInput,
   type WithdrawConsentInput,
 } from '@sms/shared';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
 import { authenticator } from 'otplib';
+import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
+import { RedisService } from '../../common/redis/redis.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { AuditService } from '../audit/audit.service';
 import { PrivacyRepository } from './privacy.repository';
@@ -30,15 +37,22 @@ export interface PrivacyRequestMeta {
 }
 
 const EXPORT_URL_TTL_SECONDS = 300;
+const DSAR_RATE_LIMIT_PER_WINDOW = 5;
 
 @Injectable()
 export class PrivacyService {
+  private readonly erasureGraceDays: number;
+
   constructor(
     private readonly repo: PrivacyRepository,
     private readonly crypto: CryptoService,
     private readonly storage: StorageService,
+    private readonly redis: RedisService,
     private readonly audit: AuditService,
-  ) {}
+    config: ConfigService<AppEnv, true>,
+  ) {
+    this.erasureGraceDays = config.get('ERASURE_GRACE_PERIOD_DAYS', { infer: true });
+  }
 
   listDsarRequests(actor: AuthenticatedUser) {
     return this.repo.listDsarRequests({ userId: actor.userId, roleCodes: actor.roleCodes });
@@ -49,6 +63,31 @@ export class PrivacyService {
     input: CreateDsarInput,
     meta: PrivacyRequestMeta,
   ) {
+    const rateKey = `privacy:dsar-rate:${actor.userId}`;
+    const client = this.redis.getClient();
+    const count = await client.incr(rateKey);
+    if (count === 1) {
+      await client.expire(rateKey, 3600);
+    }
+    if (count > DSAR_RATE_LIMIT_PER_WINDOW) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'PRIVACY_DSAR_RATE_LIMITED',
+        resource: RESOURCES.PRIVACY_DSAR,
+        status: 'DENIED',
+        ...meta,
+      });
+      throw new HttpException(
+        {
+          code: ERROR_CODES.RATE_LIMITED,
+          message: 'DSAR submission rate limit exceeded; please retry later',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
     const resolved = await this.repo.resolveDsarTarget(rlsActor, {
       targetUserId: input.targetUserId,
@@ -188,6 +227,35 @@ export class PrivacyService {
     return updated;
   }
 
+  async setStudentLegalHold(
+    actor: AuthenticatedUser,
+    studentId: string,
+    input: SetStudentLegalHoldInput,
+    meta: PrivacyRequestMeta,
+  ) {
+    const updated = await this.repo.setStudentLegalHold(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      studentId,
+      input.legalHold,
+      input.legalHoldReason,
+    );
+    if (!updated) {
+      throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Student not found' });
+    }
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'PRIVACY_LEGAL_HOLD_UPDATED',
+      resource: RESOURCES.PRIVACY_DSAR,
+      resourceId: studentId,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: { legalHold: input.legalHold, legalHoldReason: input.legalHoldReason },
+    });
+    return updated;
+  }
+
   async executeDsar(
     actor: AuthenticatedUser,
     id: string,
@@ -225,14 +293,13 @@ export class PrivacyService {
       return rejected;
     }
 
-    if (dsar.status !== 'IDENTITY_VERIFIED') {
-      throw new BadRequestException({
-        code: ERROR_CODES.VALIDATION_ERROR,
-        message: 'Requester identity must be re-verified before executing DSAR export or erasure',
-      });
-    }
-
     if (dsar.type === 'EXPORT') {
+      if (input.decision !== 'COMPLETE' || dsar.status !== 'IDENTITY_VERIFIED') {
+        throw new BadRequestException({
+          code: ERROR_CODES.VALIDATION_ERROR,
+          message: 'Export DSAR must be IDENTITY_VERIFIED and finalized with decision=COMPLETE',
+        });
+      }
       const exportBundle = await this.repo.buildDsarExportBundle(
         dsar.targetUserId,
         dsar.targetStudentId,
@@ -272,6 +339,104 @@ export class PrivacyService {
       };
     }
 
+    // ERASURE workflow:
+    // Stage 1: First approver triggers APPROVE_ERASURE -> legal hold check -> sets GRACE_PERIOD
+    if (input.decision === 'APPROVE_ERASURE') {
+      if (dsar.status !== 'IDENTITY_VERIFIED') {
+        throw new BadRequestException({
+          code: ERROR_CODES.VALIDATION_ERROR,
+          message: 'Requester identity must be re-verified before starting erasure grace period',
+        });
+      }
+      const hold = await this.repo.checkLegalHoldForDsar(dsar.targetStudentId);
+      const scheduledFor = new Date(Date.now() + this.erasureGraceDays * 86_400_000);
+      const updated = await this.repo.scheduleErasureGracePeriod(
+        rlsActor,
+        id,
+        scheduledFor,
+        hold.reason,
+        hold.active,
+        input.notes,
+      );
+      if (hold.active) {
+        await this.audit.log({
+          actorUserId: actor.userId,
+          actorEmail: actor.email,
+          actorRole: actor.roleCodes.join(','),
+          action: 'PRIVACY_ERASURE_BLOCKED_LEGAL_HOLD',
+          resource: RESOURCES.PRIVACY_DSAR,
+          resourceId: id,
+          status: 'DENIED',
+          ...meta,
+          metadata: { legalHoldReason: hold.reason },
+        });
+        throw new ConflictException({
+          code: ERROR_CODES.CONFLICT,
+          message: `Erasure blocked by active legal hold: ${hold.reason}`,
+        });
+      }
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'PRIVACY_ERASURE_GRACE_PERIOD_STARTED',
+        resource: RESOURCES.PRIVACY_DSAR,
+        resourceId: id,
+        status: 'SUCCESS',
+        ...meta,
+        metadata: { scheduledFor: scheduledFor.toISOString(), graceDays: this.erasureGraceDays },
+      });
+      return { request: updated };
+    }
+
+    // Stage 2: Second approver executes COMPLETE after grace period elapses and re-verifying legal hold
+    if (dsar.status !== 'GRACE_PERIOD') {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Erasure must first complete APPROVE_ERASURE and grace period before execution',
+      });
+    }
+    if (dsar.processedById === actor.userId || dsar.requestedById === actor.userId) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'PRIVACY_ERASURE_SECOND_APPROVER_DENIED',
+        resource: RESOURCES.PRIVACY_DSAR,
+        resourceId: id,
+        status: 'DENIED',
+        ...meta,
+      });
+      throw new ForbiddenException({
+        code: ERROR_CODES.FORBIDDEN,
+        message: 'Dual-control required: erasure completion must be approved by a second distinct reviewer',
+      });
+    }
+    if (dsar.scheduledFor && dsar.scheduledFor > new Date()) {
+      throw new ConflictException({
+        code: ERROR_CODES.CONFLICT,
+        message: `Erasure grace period has not elapsed until ${dsar.scheduledFor.toISOString()}`,
+      });
+    }
+    const hold = await this.repo.checkLegalHoldForDsar(dsar.targetStudentId);
+    if (hold.active) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'PRIVACY_ERASURE_BLOCKED_LEGAL_HOLD',
+        resource: RESOURCES.PRIVACY_DSAR,
+        resourceId: id,
+        status: 'DENIED',
+        ...meta,
+        metadata: { legalHoldReason: hold.reason },
+      });
+      throw new ConflictException({
+        code: ERROR_CODES.CONFLICT,
+        message: `Erasure blocked by active legal hold: ${hold.reason}`,
+      });
+    }
+
     const updated = await this.repo.executeDsarErasureTx(rlsActor, dsar, input.notes);
     await this.audit.log({
       actorUserId: actor.userId,
@@ -282,7 +447,10 @@ export class PrivacyService {
       resourceId: id,
       status: 'SUCCESS',
       ...meta,
-      metadata: updated.retentionExceptions as Record<string, unknown>,
+      metadata: {
+        retentionExceptions: updated.retentionExceptions as Record<string, unknown>,
+        anonymisationManifest: updated.anonymisationManifest as Record<string, unknown>,
+      },
     });
     return { request: updated };
   }
@@ -294,28 +462,55 @@ export class PrivacyService {
   ) {
     const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
     const dsar = await this.repo.findDsarById(rlsActor, id);
-    if (!dsar || dsar.type !== 'EXPORT' || dsar.status !== 'COMPLETED' || !dsar.exportObjectKey) {
+    if (!dsar) {
       throw new NotFoundException({
         code: ERROR_CODES.NOT_FOUND,
         message: 'Completed DSAR export not found',
       });
     }
 
-    if (!dsar.exportExpiresAt || dsar.exportExpiresAt <= new Date()) {
+    const res = await this.repo.consumeExportDownloadOnce(rlsActor, id);
+    if ('notFound' in res) {
+      throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: 'Completed DSAR export not found',
+      });
+    }
+    if ('expired' in res) {
       throw new BadRequestException({
         code: ERROR_CODES.VALIDATION_ERROR,
         message: 'Signed DSAR export URL has expired; generate a new export request',
       });
     }
+    if ('alreadyDownloaded' in res) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'PRIVACY_DSAR_EXPORT_REPLAY_BLOCKED',
+        resource: RESOURCES.PRIVACY_DSAR,
+        resourceId: id,
+        status: 'DENIED',
+        ...meta,
+      });
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'DSAR export link is single-use and has already been downloaded',
+      });
+    }
 
     const remainingSeconds = Math.max(
       10,
-      Math.floor((dsar.exportExpiresAt.getTime() - Date.now()) / 1000),
+      Math.floor((res.exportExpiresAt.getTime() - Date.now()) / 1000),
     );
-    const downloadUrl = await this.storage.getPresignedDownloadUrl(dsar.exportObjectKey, {
-      downloadFileName: `dsar-export-${dsar.id}.json`,
+    const downloadUrl = await this.storage.getPresignedDownloadUrl(res.exportObjectKey, {
+      downloadFileName: `dsar-export-${id}.json`,
       expiresInSeconds: remainingSeconds,
     });
+    const exportBundle = await this.repo.buildDsarExportBundle(
+      dsar.targetUserId,
+      dsar.targetStudentId,
+    );
 
     await this.audit.log({
       actorUserId: actor.userId,
@@ -330,8 +525,10 @@ export class PrivacyService {
 
     return {
       downloadUrl,
-      expiresAt: dsar.exportExpiresAt.toISOString(),
+      singleUseConsumed: true,
+      expiresAt: res.exportExpiresAt.toISOString(),
       expiresInSeconds: remainingSeconds,
+      exportBundle,
     };
   }
 
@@ -394,17 +591,38 @@ export class PrivacyService {
     input: RunRetentionInput,
     meta: PrivacyRequestMeta,
   ) {
+    if (!input.dryRun && !input.confirmExecution) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message:
+          'Retention defaults to dryRun=true. Non-dry-run deletion requires explicit confirmExecution=true and an authenticated approver.',
+      });
+    }
+
+    if (!input.dryRun && !actor) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Non-dry-run retention execution requires an explicit recorded approver',
+      });
+    }
+
     const summary = await this.repo.runRetentionCleanup(input);
+    const result = {
+      ...summary,
+      approvedByUserId: actor?.userId ?? null,
+      approvedByEmail: actor?.email ?? null,
+    };
+
     await this.audit.log({
       actorUserId: actor?.userId,
       actorEmail: actor?.email,
-      actorRole: actor?.roleCodes.join(',') ?? 'SYSTEM_RETENTION',
-      action: 'PRIVACY_RETENTION_EXECUTED',
+      actorRole: actor?.roleCodes.join(',') ?? 'RETENTION_SCHEDULED_DRY_RUN',
+      action: input.dryRun ? 'PRIVACY_RETENTION_DRY_RUN' : 'PRIVACY_RETENTION_EXECUTED',
       resource: RESOURCES.PRIVACY_DSAR,
       status: 'SUCCESS',
       ...meta,
-      metadata: summary,
+      metadata: result,
     });
-    return summary;
+    return result;
   }
 }

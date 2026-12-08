@@ -17,6 +17,7 @@
     "fees": "Fees & Payments",
     "library": "Library",
     "privacy": "Privacy & DPDP",
+    "reports": "Reports & Analytics",
     "roles": "Roles & Permissions",
     "audit": "Audit Logs"
   },
@@ -127,5 +128,13 @@
     "submitDsar": "Submit DSAR Request",
     "verifyIdentity": "Verify Identity",
     "withdrawConsent": "Withdraw Consent"
+  },
+  "reports": {
+    "title": "Fixed-Catalog Reports & Analytics",
+    "subtitle": "Executed strictly under your own PostgreSQL RLS session context with <5 small-group suppression.",
+    "selectReport": "Select Report",
+    "runReport": "Run Report",
+    "downloadCsv": "Export CSV",
+    "queueAsync": "Queue Async Export"
   }
 }

@@ -34,7 +34,7 @@ const envSchema = z.object({
     .optional()
     .transform((v) => v !== 'false'),
 
-  RAZORPAY_MODE: z.enum(['test']).default('test'),
+  RAZORPAY_MODE: z.enum(['test', 'live']).default('test'),
   RAZORPAY_KEY_ID: z.string().default('rzp_test_placeholder'),
   RAZORPAY_KEY_SECRET: z.string().default('test_razorpay_secret_change_me'),
   RAZORPAY_WEBHOOK_SECRET: z.string().default('test_razorpay_webhook_secret_change_me'),
@@ -49,6 +49,7 @@ const envSchema = z.object({
   CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
   MESSAGE_RETENTION_DAYS: z.coerce.number().int().min(1).default(180),
   REJECTED_APPLICATION_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
+  ERASURE_GRACE_PERIOD_DAYS: z.coerce.number().int().min(1).max(90).default(14),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });

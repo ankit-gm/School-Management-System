@@ -15,8 +15,13 @@ export const verifyDsarIdentitySchema = z.object({
 });
 
 export const executeDsarSchema = z.object({
-  decision: z.enum(['COMPLETE', 'REJECT']),
+  decision: z.enum(['APPROVE_ERASURE', 'COMPLETE', 'REJECT']),
   notes: z.string().trim().min(3).max(400).optional(),
+});
+
+export const setStudentLegalHoldSchema = z.object({
+  legalHold: z.boolean(),
+  legalHoldReason: z.string().trim().min(5).max(300).optional(),
 });
 
 export const withdrawConsentSchema = z.object({
@@ -27,6 +32,7 @@ export const withdrawConsentSchema = z.object({
 
 export const runRetentionSchema = z.object({
   dryRun: z.boolean().default(true),
+  confirmExecution: z.boolean().default(false),
   rejectedApplicationDays: z.coerce.number().int().min(1).max(3650).default(90),
   messageRetentionDays: z.coerce.number().int().min(1).max(3650).default(180),
 });
@@ -35,5 +41,6 @@ export type DsarTypeValue = z.infer<typeof dsarTypeEnum>;
 export type CreateDsarInput = z.infer<typeof createDsarSchema>;
 export type VerifyDsarIdentityInput = z.infer<typeof verifyDsarIdentitySchema>;
 export type ExecuteDsarInput = z.infer<typeof executeDsarSchema>;
+export type SetStudentLegalHoldInput = z.infer<typeof setStudentLegalHoldSchema>;
 export type WithdrawConsentInput = z.infer<typeof withdrawConsentSchema>;
 export type RunRetentionInput = z.infer<typeof runRetentionSchema>;

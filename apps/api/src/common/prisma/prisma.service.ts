@@ -25,6 +25,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     actor: RlsActorContext,
     fn: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
+    if (!actor.userId || actor.roleCodes.length === 0) {
+      throw new Error('Invalid RLS actor context: userId and roleCodes are required');
+    }
+    for (const code of actor.roleCodes) {
+      if (!/^[A-Z0-9_]+$/.test(code)) {
+        throw new Error(`Invalid RLS role code format: ${code}`);
+      }
+    }
     return this.$transaction(async (tx) => {
       const rolesCsv = actor.roleCodes.join(',');
       await tx.$executeRaw`SELECT set_config('app.user_id', ${actor.userId}, true)`;

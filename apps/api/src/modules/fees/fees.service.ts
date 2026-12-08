@@ -522,6 +522,7 @@ export class FeesService {
     actor: AuthenticatedUser,
     input: CreateFeeAdjustmentInput,
     meta: FeesRequestMeta,
+    options?: { forceMakerChecker?: boolean },
   ) {
     const invoice = await this.feesRepo.findInvoiceById(
       { userId: actor.userId, roleCodes: actor.roleCodes },
@@ -536,7 +537,7 @@ export class FeesService {
       userId: actor.userId,
       roleCodes: actor.roleCodes,
     });
-    const autoApprove = input.amount <= threshold;
+    const autoApprove = !options?.forceMakerChecker && input.amount <= threshold;
     const outcome = await this.feesRepo.createAdjustmentRequest(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       input,

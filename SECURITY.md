@@ -23,22 +23,36 @@ This system is engineered to meet **OWASP Top 10 (2021)** and **OWASP ASVS Level
 - **Immutable Audit Trail:**
   - `audit_logs` revokes `UPDATE` and `DELETE` from `sms_app` at the PostgreSQL privilege level.
 
-### 1.1 Exact `SYSTEM_WEBHOOK` Per-Table PostgreSQL Permissions
+### 1.1 Exact Per-Table PostgreSQL Permissions for Every System & Public Context
 
-When handling verified Razorpay webhooks or running stale-order reconciliation, transactions execute with session context `app.user_id = 00000000-0000-0000-0000-000000000000` and `app.role_codes = SYSTEM_WEBHOOK` under `sms_app` (`NOBYPASSRLS`). **No other table in the database is readable or writable under `SYSTEM_WEBHOOK`** (`FORCE ROW LEVEL SECURITY` blocks all operations outside this table).
+All 6 internal system / anonymous public contexts run through `PrismaService.withRlsContext` under `sms_app` (`NOBYPASSRLS`) and are constrained by PostgreSQL **`AS RESTRICTIVE`** policies (`restrict_sys_select` / `restrict_sys_insert` / `restrict_sys_update` / `restrict_sys_delete`) across **every table in `public`**. No operation outside the table below is allowed for any system or public context (verified by automated "nothing outside the list" E2E tests and static code guardrails proving `app.role_codes` can never be influenced by client input).
 
-| Table | `SELECT` | `INSERT` | `UPDATE` | `DELETE` | Enforcement Mechanism |
-| --- | --- | --- | --- | --- | --- |
-| `payment_webhook_events` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`ACCOUNTANT`/`PRINCIPAL`/`SYSTEM_WEBHOOK` select; `ACCOUNTANT`/`SYSTEM_WEBHOOK` insert) + `REVOKE UPDATE, DELETE` from `sms_app`. |
-| `financial_sequences` | Allowed | Allowed | Allowed | **Denied** | `FORCE ROW LEVEL SECURITY` (`SELECT`/`INSERT`/`UPDATE` for `ACCOUNTANT`/`PRINCIPAL`/`SYSTEM_WEBHOOK`; `DELETE` revoked/omitted) + `REVOKE DELETE` from `sms_app`. |
-| `receipts` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`receipts_select_policy` + `receipts_insert_policy` `FOR INSERT`) + `REVOKE UPDATE, DELETE` from `sms_app`. |
-| `credit_notes` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`credit_notes_select_policy` + `credit_notes_insert_policy` `FOR INSERT`) + `REVOKE UPDATE, DELETE` from `sms_app`. |
-| `invoices` | Allowed | **Denied** | Allowed | **Denied** | `FORCE ROW LEVEL SECURITY` (`invoices_select_policy` + `invoices_update_policy`; `INSERT`/`DELETE` restricted to `ACCOUNTANT`). |
-| `payments` | Allowed | **Denied** | Allowed | **Denied** | `FORCE ROW LEVEL SECURITY` (`payments_select_policy` + `payments_update_policy`; `INSERT`/`DELETE` restricted to `ACCOUNTANT`/`PARENT`). |
-| `reconciliation_exceptions` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`reconciliation_exceptions_select_policy` + `reconciliation_exceptions_insert_policy`; `UPDATE` restricted to `ACCOUNTANT`/`PRINCIPAL`; `DELETE` denied). |
-| **All other tables** (`students`, `guardians`, `users`, `staff_profiles`, `attendance_*`, `exam_*`, `report_cards`, `fee_structures`, `fee_items`, `invoice_line_items`, `fee_adjustment_requests`, `school_settings`, `audit_logs`, etc.) | **Denied (0 rows)** | **Denied** | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` excluding `SYSTEM_WEBHOOK` on every table in `public` (and `_prisma_migrations` revoked from `sms_app`). |
+| Context (`app.role_codes`) | Table | `SELECT` | `INSERT` | `UPDATE` | `DELETE` | Policy / Enforcement Scope |
+| --- | --- | --- | --- | --- | --- | --- |
+| `SYSTEM_WEBHOOK` | `payment_webhook_events` | Allowed | Allowed | **Denied** | **Denied** | Webhook idempotency events only (`UPDATE`/`DELETE` revoked). |
+| `SYSTEM_WEBHOOK` | `financial_sequences` | Allowed | Allowed | Allowed | **Denied** | Atomic gapless `RCPT`/`CN` sequence increments. |
+| `SYSTEM_WEBHOOK` | `receipts` | Allowed | Allowed | **Denied** | **Denied** | Immutable append-only receipt issuance (`UPDATE`/`DELETE` revoked). |
+| `SYSTEM_WEBHOOK` | `credit_notes` | Allowed | Allowed | **Denied** | **Denied** | Immutable append-only credit notes (`UPDATE`/`DELETE` revoked). |
+| `SYSTEM_WEBHOOK` | `invoices` | Allowed | **Denied** | Allowed | **Denied** | Credit payment totals/status only. |
+| `SYSTEM_WEBHOOK` | `payments` | Allowed | **Denied** | Allowed | **Denied** | Update status/webhook capture state only. |
+| `SYSTEM_WEBHOOK` | `reconciliation_exceptions` | Allowed | Allowed | **Denied** | **Denied** | Record mismatch exceptions for Accountant review. |
+| `SYSTEM_PRIVACY` | `users`, `user_sessions`, `guardians`, `students`, `student_documents`, `admission_applications`, `notifications`, `data_privacy_requests` | Allowed | **Denied** | Allowed | **Denied** | DSAR Export projection + dual-approved PII anonymization & manifest persistence. |
+| `SYSTEM_PRIVACY` | `parental_consents` | Allowed | Allowed | Allowed | **Denied** | Consent export and withdrawal record maintenance. |
+| `SYSTEM_PRIVACY` | `student_guardians`, `attendance_records`, `report_cards`, `invoices`, `payments`, `receipts`, `credit_notes`, `book_loans`, `book_copies`, `books`, `audit_logs` | Allowed | **Denied** | **Denied** | **Denied** | Read-only export assembly & statutory retention count calculation (`retentionExceptions`). |
+| `SYSTEM_RETENTION` | `admission_applications` | Allowed | **Denied** | **Denied** | Allowed | Restricted strictly to `status IN ('REJECTED', 'DRAFT')` past retention cutoff. |
+| `SYSTEM_RETENTION` | `announcements`, `notifications` | Allowed | **Denied** | **Denied** | Allowed | Purge expired notices/messages (`expiresAt <= NOW()`). |
+| `SYSTEM_NOTIF_WORKER` | `notifications` | Allowed | **Denied** | Allowed | **Denied** | Queue worker updates `deliveryStatus`/`providerMessageId` only; cannot read or mutate other tables. |
+| `PUBLIC_ADMISSIONS_INTAKE` | `academic_years`, `grade_levels` | Allowed | **Denied** | **Denied** | **Denied** | FK existence validation for public admissions intake. |
+| `PUBLIC_ADMISSIONS_INTAKE` | `admission_enquiries` | **Denied** | Allowed | **Denied** | **Denied** | Blind `INSERT`-only intake; zero read access to submitted enquiries. |
+| `PUBLIC_STATUS_LOOKUP` | `admission_enquiries` | Allowed | **Denied** | **Denied** | **Denied** | Restricted strictly to row matching both `app.lookup_ref` and `app.lookup_contact`. |
+| **Any context** | **All unlisted tables** (`roles`, `permissions`, `role_permissions`, `school_settings`, `staff_profiles`, `fee_structures`, `fee_items`, `fee_adjustment_requests`, `exam_results`, `library_fines`, etc.) | **Denied (0 rows)** | **Denied** | **Denied** | **Denied** | Enforced by table-level `AS RESTRICTIVE` policies on every `public` table (`_prisma_migrations` revoked from `sms_app`). |
 
 > **Public-Schema `FORCE ROW LEVEL SECURITY` Invariant & Allowlist:** Automated tests query `pg_catalog.pg_class` and fail CI if **any** table in `public` lacks `relrowsecurity = true` and `relforcerowsecurity = true`, except the explicit allowlist `['_prisma_migrations']` (whose access is completely revoked from `sms_app`).
+
+### 1.2 Trust-Proxy Deployment Assumption & Startup Fail-Closed Guard
+
+- **Trust-Proxy Assumption (`app.set('trust proxy', 1)`):** The API expects exactly **one** trusted TLS-terminating reverse proxy / load balancer (e.g., AWS ALB, Cloudflare, Nginx) in front of the NestJS process that overwrites/prepends the true client IP into `X-Forwarded-For`. Never expose the NestJS port directly to untrusted clients with `trust proxy` enabled, and adjust the hop count only if your production topology places multiple trusted L7 proxies in series.
+- **Production Fail-Closed Startup Checks (`ProductionSecurityGuard`):** When `NODE_ENV=production`, the API refuses boot (`OnModuleInit` + `assertProductionSecurityConfig`) if `CAPTCHA_PROVIDER=builtin_hmac`, `CLAMAV_HOST` is unset (malware scanner stub), `SMTP_HOST` points to localhost/Mailpit, or `RAZORPAY_MODE=test` / `rzp_test_*` keys are active. `MalwareScannerService` also fails closed (`503 Service Unavailable`) if ClamAV is unreachable in production.
 
 ---
 
@@ -107,15 +121,22 @@ Do not open public issues for security vulnerabilities. Report issues privately 
 
 ---
 
-## 6. Data Retention & Breach-Response Runbook (DPDP Act, India)
+## 6. Data Retention, Backup Replay & Breach-Response Runbook (DPDP Act, India)
 
+- **Multi-Store Retention Windows:**
+  - **PostgreSQL Operational Tables & Encrypted Backups (`pg_dump` / PITR):** Backups retain encrypted daily snapshots for `35` days (`docs/BACKUP_RESTORE.md`).
+  - **Private S3 Document & Export Buckets (`sms-documents`):** Admissions & DSAR uploads enforce full raster image re-encoding via `sharp` (destroying EXIF/XMP/thumbnails) and attachment-only presigned URLs (`ResponseContentDisposition: attachment`). Ephemeral DSAR/Report export objects expire after `300s` URL TTL + S3 lifecycle purge (`7 days`). Statutory fee receipts/invoices remain retained under tax law.
+  - **Redis Ephemeral Store:** No long-lived PII stored at rest; keys strictly carry short TTLs (OTPs `300s`, verified consent tokens `1800s`, rate limits `60s–3600s`, refresh sessions `7d`).
+  - **Structured Pino Logs & Audit Trail:** Message bodies, phone numbers, tokens, raw cards, and government IDs are redacted/omitted (`[REDACTED]`); application logs roll on `90–365` days, while immutable `audit_logs` preserve security & financial accountability.
 - **Automated Retention (`BullMQ` `privacy-retention` + `POST /privacy/retention/run`):**
-  - `REJECTED` and `DRAFT` abandoned admission applications are automatically purged after `REJECTED_APPLICATION_RETENTION_DAYS` (default `90` days) under `SYSTEM_RETENTION`.
-  - Expired `announcements` and `notifications` (`expiresAt <= now()`, default `MESSAGE_RETENTION_DAYS=180`) are purged automatically.
-- **DSAR Export & Anonymization (`PRIVACY_DSAR`):**
-  - All DSAR requests require password/TOTP identity re-verification (`POST /privacy/dsar/:id/verify-identity`) before execution.
-  - Exports deliver via short-lived (`300s`) pre-signed `Content-Disposition: attachment` S3 URLs.
-  - Erasure anonymizes personal identifiers (`students`, `guardians`, `users`, documents, notifications) while preserving statutory financial (`invoices`, `payments`, `receipts`, `credit_notes`) and `audit_logs` records documented in `retentionExceptions`.
+  - `POST /privacy/retention/run` and the scheduled worker default strictly to `dryRun: true`. Destructive cleanup (`REJECTED`/`DRAFT` abandoned applications > `90` days and expired announcements/notifications) requires explicit `dryRun: false` **and** `confirmExecution: true` with an authenticated approver recorded in `audit_logs`.
+- **DSAR Export & Dual-Approved Erasure (`PRIVACY_DSAR`):**
+  - Requires password/TOTP identity re-verification (`POST /privacy/dsar/:id/verify-identity`) and is rate-limited (`5/hour`). Exports are strictly subject-scoped, `300s`-expiring, and **single-use** (`exportDownloadedAt` atomic lock).
+  - Erasure requires a first reviewer (`APPROVE_ERASURE`), a legal-hold check (`students.legalHold`), a configurable grace period (`ERASURE_GRACE_PERIOD_DAYS=14`), and a **second distinct approver** (`COMPLETE`, Maker != Checker). Execution writes a structured `anonymisationManifest` and preserves statutory accounting ledgers (`retentionExceptions`).
+- **Post-Restore Erasure Re-Application Protocol:**
+  1. **Quarantine Restore Target:** Bring restored PostgreSQL snapshot up offline without public ingress or active `sms-api` traffic.
+  2. **Replay Completed Erasure Manifest Ledger:** Extract all `data_privacy_requests` (`type = 'ERASURE'`, `status = 'COMPLETED'`, `anonymisationManifest`) completed *since the backup timestamp* (stored in the append-only erasure ledger / external audit archive) and re-execute transactional anonymization (`SYSTEM_PRIVACY`) + S3 object deletions before unblocking traffic.
+  3. **Verify & Sign Off:** Confirm scrubbed PII fields remain null/`Anonymized` and log `POST_RESTORE_ERASURE_REAPPLIED` in `audit_logs`.
 - **Breach-Response Runbook:**
   1. **Contain (0–1h):** Rotate compromised secrets (`JWT_ACCESS_SECRET`, `COOKIE_SIGNING_SECRET`, `WEBHOOK_SECRET`), revoke all active sessions in `user_sessions` and Redis, and pause outbound queues if messaging abuse is suspected.
   2. **Preserve & Investigate (1–6h):** Export tamper-evident `audit_logs`, inspect PostgreSQL RLS access logs and `reconciliation_exceptions`, and identify affected data principals and categories.

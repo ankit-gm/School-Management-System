@@ -114,6 +114,18 @@ Incoming HTTP Request
   - Parent linked in `student_guardians`, OR
   - Student matching `students.user_id = current_setting('app.user_id', true)`.
 
+#### 5.1 Dedicated PostgreSQL Roles per System Context vs. Scoped GUC (`FORCE ROW LEVEL SECURITY`) Trade-offs
+
+We evaluated replacing the `app.role_codes` GUC system contexts (`SYSTEM_WEBHOOK`, `SYSTEM_PRIVACY`, `SYSTEM_RETENTION`, `SYSTEM_NOTIF_WORKER`, `PUBLIC_ADMISSIONS_INTAKE`, `PUBLIC_STATUS_LOOKUP`) with dedicated PostgreSQL login roles (e.g., `sms_webhook`, `sms_privacy`, `sms_retention`, `sms_notif`, `sms_public_intake`) vs. our current architecture (`sms_app` + `NOBYPASSRLS` + table-wide `AS RESTRICTIVE` policies + static code guardrails):
+
+| Dimension | Option A: Dedicated PostgreSQL Roles (`sms_webhook`, `sms_privacy`, etc.) | Option B: Single `sms_app` (`NOBYPASSRLS`) + Scoped Transaction GUCs + `AS RESTRICTIVE` Policies (Chosen for Phase 3) |
+| --- | --- | --- |
+| **SQL Injection / App Compromise Blast Radius** | Strongest OS/DB isolation: table/column `GRANT` privileges physically block access even before RLS evaluation. | Enforced by `FORCE ROW LEVEL SECURITY` + `AS RESTRICTIVE` policies on every table in `public`; compromised app code executing raw SQL outside `withRlsContext` gets 0 rows, though arbitrary raw SQL *inside* `sms_app` could call `set_config` unless constrained to parameterized Prisma queries. |
+| **Connection Pooling (`PgBouncer` / Prisma)** | Requires 6 separate PrismaClient instances and 6 distinct `PgBouncer` connection pools, multiplying idle DB connections by 6x–7x per API pod and complicating distributed transactions between normal and system actions. | Single PrismaClient connection pool compatible with transaction-mode pooling (`SET LOCAL` resets cleanly at `COMMIT`/`ROLLBACK`). |
+| **Migration & Secret Overhead** | Every new table requires explicit `GRANT` matrices across 7 DB roles and managing/rotating 6 separate DB credentials in Secrets Manager. | Single runtime credential in Secrets Manager; `restrict_sys_*` `DO $$` block automatically covers all `public` tables by default until explicitly allowlisted. |
+
+**Architectural Decision:** Keep **Option B** for Phase 3 velocity with layered mitigations (`AS RESTRICTIVE` default-deny across all `public` tables, parameterized `$executeRaw` only in `PrismaService.withRlsContext`, static AST guardrail tests forbidding system role names outside allowlisted repositories, and automated "nothing outside the allowlist" E2E tests per context). **Before Phase 4 multi-pod production scaling**, evaluate splitting `PUBLIC_*` and `SYSTEM_WEBHOOK` onto separate ingress workers/DB credentials if compliance audits require physical connection-pool separation.
+
 ---
 
 ## 6. Encryption, File Storage & Privacy Compliance

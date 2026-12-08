@@ -10,17 +10,20 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   ACTIONS,
   createDsarSchema,
   executeDsarSchema,
   RESOURCES,
   runRetentionSchema,
+  setStudentLegalHoldSchema,
   verifyDsarIdentitySchema,
   withdrawConsentSchema,
   type CreateDsarInput,
   type ExecuteDsarInput,
   type RunRetentionInput,
+  type SetStudentLegalHoldInput,
   type VerifyDsarIdentityInput,
   type WithdrawConsentInput,
 } from '@sms/shared';
@@ -47,7 +50,8 @@ export class PrivacyController {
 
   @Post('dsar')
   @CheckPolicies({ resource: RESOURCES.PRIVACY_DSAR, action: ACTIONS.CREATE })
-  @ApiOperation({ summary: 'Create DSAR export or erasure request (self or linked children)' })
+  @Throttle({ default: { limit: process.env['NODE_ENV'] === 'test' ? 30 : 5, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Create DSAR export or erasure request (rate-limited, self or linked children)' })
   createDsar(
     @CurrentUser() actor: AuthenticatedUser,
     @Body(new ZodValidationPipe(createDsarSchema)) body: CreateDsarInput,
@@ -77,12 +81,29 @@ export class PrivacyController {
     });
   }
 
+  @Post('students/:studentId/legal-hold')
+  @CheckPolicies({ resource: RESOURCES.PRIVACY_DSAR, action: ACTIONS.MANAGE })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Set or clear a legal hold blocking student DPDP erasure' })
+  setLegalHold(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @Body(new ZodValidationPipe(setStudentLegalHoldSchema)) body: SetStudentLegalHoldInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.privacyService.setStudentLegalHold(actor, studentId, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
+
   @Post('dsar/:id/execute')
   @CheckPolicies({ resource: RESOURCES.PRIVACY_DSAR, action: ACTIONS.MANAGE })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Execute verified DSAR export (expiring attachment URL) or erasure (anonymization + statutory retention exceptions)',
+      'Execute DSAR export, initiate erasure grace period (APPROVE_ERASURE), or complete dual-approved erasure (COMPLETE)',
   })
   executeDsar(
     @CurrentUser() actor: AuthenticatedUser,
@@ -99,7 +120,7 @@ export class PrivacyController {
 
   @Get('dsar/:id/export-download')
   @CheckPolicies({ resource: RESOURCES.PRIVACY_DSAR, action: ACTIONS.READ })
-  @ApiOperation({ summary: 'Get expiring signed attachment URL for a completed DSAR export' })
+  @ApiOperation({ summary: 'Single-use expiring signed export download for completed DSAR' })
   getExportDownloadUrl(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -138,7 +159,9 @@ export class PrivacyController {
   @Post('retention/run')
   @CheckPolicies({ resource: RESOURCES.PRIVACY_DSAR, action: ACTIONS.MANAGE })
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Run scheduled retention cleanup manually (with dryRun support)' })
+  @ApiOperation({
+    summary: 'Run retention job (defaults dryRun=true; deletion requires confirmExecution=true and records approver)',
+  })
   runRetention(
     @CurrentUser() actor: AuthenticatedUser,
     @Body(new ZodValidationPipe(runRetentionSchema)) body: RunRetentionInput,

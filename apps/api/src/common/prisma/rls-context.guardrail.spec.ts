@@ -1,0 +1,88 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const API_SRC = path.resolve(__dirname, '..', '..');
+const WEB_SRC = path.resolve(__dirname, '..', '..', '..', '..', 'web', 'src');
+const SHARED_SRC = path.resolve(__dirname, '..', '..', '..', '..', '..', 'packages', 'shared', 'src');
+
+function collectTsFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectTsFiles(full));
+    } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
+      if (!entry.name.endsWith('.spec.ts') && !entry.name.endsWith('.test.ts')) {
+        results.push(full);
+      }
+    }
+  }
+  return results;
+}
+
+describe('System Context & GUC Static Security Guardrail', () => {
+  const SYSTEM_CONTEXT_ROLES = [
+    'SYSTEM_WEBHOOK',
+    'SYSTEM_PRIVACY',
+    'SYSTEM_RETENTION',
+    'SYSTEM_NOTIF_WORKER',
+    'PUBLIC_ADMISSIONS_INTAKE',
+    'PUBLIC_STATUS_LOOKUP',
+  ];
+
+  const ALLOWED_SYSTEM_CONTEXT_FILES = new Set([
+    path.join(API_SRC, 'modules', 'fees', 'fees.repository.ts'),
+    path.join(API_SRC, 'modules', 'privacy', 'privacy.repository.ts'),
+    path.join(API_SRC, 'modules', 'communications', 'communications.repository.ts'),
+    path.join(API_SRC, 'modules', 'admissions', 'admissions.repository.ts'),
+  ]);
+
+  it('proves set_config("app.role_codes") and set_config("app.user_id") are confined strictly to PrismaService and JwtAuthGuard (verified DB roles)', () => {
+    const allApiFiles = collectTsFiles(API_SRC);
+    const allowedGucFiles = new Set([
+      path.join(API_SRC, 'common', 'prisma', 'prisma.service.ts'),
+      path.join(API_SRC, 'common', 'guards', 'jwt-auth.guard.ts'),
+    ]);
+
+    for (const file of allApiFiles) {
+      const content = fs.readFileSync(file, 'utf8');
+      if (content.includes('app.role_codes') || content.includes('app.user_id')) {
+        expect(allowedGucFiles.has(file)).toBe(true);
+      }
+    }
+  });
+
+  it('proves system/public context role identifiers only exist inside allowlisted repository classes (never controllers, guards, schemas, or web)', () => {
+    const files = [...collectTsFiles(API_SRC), ...collectTsFiles(WEB_SRC), ...collectTsFiles(SHARED_SRC)];
+
+    for (const file of files) {
+      const content = fs.readFileSync(file, 'utf8');
+      for (const sysRole of SYSTEM_CONTEXT_ROLES) {
+        if (content.includes(sysRole)) {
+          expect(ALLOWED_SYSTEM_CONTEXT_FILES.has(file)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('proves JwtAuthGuard derives app.role_codes exclusively from database activeRoles and zero controllers/guards accept client role headers', () => {
+    const jwtGuardContent = fs.readFileSync(
+      path.join(API_SRC, 'common', 'guards', 'jwt-auth.guard.ts'),
+      'utf8',
+    );
+    expect(jwtGuardContent).toContain("set_config('app.role_codes', ${roleCodes.join(',')}, true)");
+    expect(jwtGuardContent).toContain('const roleCodes = activeRoles.map((r) => r.code)');
+
+    const securityAndControllers = [
+      ...collectTsFiles(path.join(API_SRC, 'common', 'guards')),
+      ...collectTsFiles(path.join(API_SRC, 'modules')),
+    ].filter((f) => f.endsWith('.controller.ts') || f.endsWith('.guard.ts'));
+
+    for (const file of securityAndControllers) {
+      const content = fs.readFileSync(file, 'utf8');
+      expect(content).not.toMatch(/x-role-codes|req\.headers\[['"]x-role|req\.body\..*roleCodes/i);
+    }
+  });
+});

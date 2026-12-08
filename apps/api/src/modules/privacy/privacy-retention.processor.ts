@@ -7,6 +7,7 @@ import { PrivacyService } from './privacy.service';
 
 export interface RetentionJobPayload {
   dryRun?: boolean;
+  confirmExecution?: boolean;
   rejectedApplicationDays?: number;
   messageRetentionDays?: number;
 }
@@ -31,14 +32,16 @@ export class PrivacyRetentionProcessor extends WorkerHost {
       this.config.get('MESSAGE_RETENTION_DAYS', { infer: true }) ??
       180;
 
+    // Scheduled jobs default strictly to dryRun=true unless executed via explicit admin approval
     return this.privacyService.runRetention(
       null,
       {
-        dryRun: job.data?.dryRun ?? false,
+        dryRun: true,
+        confirmExecution: false,
         rejectedApplicationDays: rejectedDays,
         messageRetentionDays: messageDays,
       },
-      { requestId: `retention-job:${job.id ?? 'manual'}` },
+      { requestId: `retention-job:${job.id ?? 'scheduled'}` },
     );
   }
 }

@@ -15,12 +15,14 @@ import {
   type CreateFineInvoiceInput,
   type EditLibraryFineInput,
   type IssueBookLoanInput,
+  type RequestFineWaiverInput,
   type ReturnBookLoanInput,
   type Scope,
 } from '@sms/shared';
 import { randomBytes } from 'crypto';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { AuditService } from '../audit/audit.service';
+import { FeesService } from '../fees/fees.service';
 import { LibraryRepository } from './library.repository';
 
 export interface LibraryRequestMeta {
@@ -33,6 +35,7 @@ export interface LibraryRequestMeta {
 export class LibraryService {
   constructor(
     private readonly repo: LibraryRepository,
+    private readonly feesService: FeesService,
     private readonly audit: AuditService,
   ) {}
 
@@ -188,6 +191,14 @@ export class LibraryService {
     input: EditLibraryFineInput,
     meta: LibraryRequestMeta,
   ) {
+    if (input.amount <= 0) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message:
+          'Direct zeroing/waiving is disabled; route waivers through POST /library/fines/:id/waive-request (Fees Maker-Checker)',
+      });
+    }
+
     const res = await this.repo.editOrWaiveFine(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       fineId,
@@ -199,7 +210,7 @@ export class LibraryService {
     if ('locked' in res) {
       throw new ConflictException({
         code: ERROR_CODES.CONFLICT,
-        message: 'Fine has already been invoiced or paid via Fees and cannot be modified here',
+        message: 'Fine has already been invoiced, paid, or waived via Fees',
       });
     }
 
@@ -207,7 +218,7 @@ export class LibraryService {
       actorUserId: actor.userId,
       actorEmail: actor.email,
       actorRole: actor.roleCodes.join(','),
-      action: input.waive ? 'LIBRARY_FINE_WAIVED' : 'LIBRARY_FINE_EDITED',
+      action: 'LIBRARY_FINE_EDITED',
       resource: RESOURCES.LIBRARY_CIRCULATION,
       resourceId: fineId,
       status: 'SUCCESS',
@@ -222,6 +233,68 @@ export class LibraryService {
     });
 
     return res.updated;
+  }
+
+  async requestFineWaiver(
+    actor: AuthenticatedUser,
+    fineId: string,
+    input: RequestFineWaiverInput,
+    meta: LibraryRequestMeta,
+  ) {
+    const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
+    const fine = await this.repo.findFineById(rlsActor, fineId);
+    if (!fine) {
+      throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Library fine not found' });
+    }
+    if (fine.status === 'PAID' || fine.status === 'WAIVED') {
+      throw new ConflictException({
+        code: ERROR_CODES.CONFLICT,
+        message: `Fine is already ${fine.status}`,
+      });
+    }
+
+    let invoiceId = fine.invoiceId;
+    if (!invoiceId) {
+      const dueDate =
+        input.dueDate ?? new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+      const invoiced = await this.createFineInvoice(actor, fineId, { dueDate }, meta);
+      invoiceId = invoiced.invoice.id;
+    }
+
+    const outcome = await this.feesService.createAdjustment(
+      actor,
+      {
+        invoiceId,
+        type: 'WAIVER',
+        amount: Number(fine.amount),
+        reason: input.reason,
+      },
+      meta,
+      { forceMakerChecker: true },
+    );
+
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'LIBRARY_FINE_WAIVER_REQUESTED',
+      resource: RESOURCES.LIBRARY_CIRCULATION,
+      resourceId: fineId,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: {
+        invoiceId,
+        adjustmentRequestId: outcome.request.id,
+        amount: Number(fine.amount),
+        reason: input.reason,
+      },
+    });
+
+    return {
+      fineId,
+      invoiceId,
+      adjustmentRequest: outcome.request,
+    };
   }
 
   async createFineInvoice(

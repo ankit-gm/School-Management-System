@@ -30,9 +30,13 @@ export const returnBookLoanSchema = z.object({
 });
 
 export const editLibraryFineSchema = z.object({
-  amount: z.coerce.number().min(0).max(50_000).optional(),
-  waive: z.boolean().default(false),
+  amount: z.coerce.number().min(0).max(50_000),
   reason: z.string().trim().min(5).max(300),
+});
+
+export const requestFineWaiverSchema = z.object({
+  reason: z.string().trim().min(5).max(300),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const createFineInvoiceSchema = z.object({
@@ -44,4 +48,5 @@ export type AddBookCopyInput = z.infer<typeof addBookCopySchema>;
 export type IssueBookLoanInput = z.infer<typeof issueBookLoanSchema>;
 export type ReturnBookLoanInput = z.infer<typeof returnBookLoanSchema>;
 export type EditLibraryFineInput = z.infer<typeof editLibraryFineSchema>;
+export type RequestFineWaiverInput = z.infer<typeof requestFineWaiverSchema>;
 export type CreateFineInvoiceInput = z.infer<typeof createFineInvoiceSchema>;

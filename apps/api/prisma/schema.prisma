@@ -203,6 +203,7 @@ enum DsarType {
 enum DsarStatus {
   PENDING
   IDENTITY_VERIFIED
+  GRACE_PERIOD
   PROCESSING
   COMPLETED
   REJECTED
@@ -284,6 +285,7 @@ model User {
   dsarRequestedRequests  DataPrivacyRequest[]   @relation("DsarRequester")
   bookLoans              BookLoan[]             @relation("BookBorrower")
   issuedLoans            BookLoan[]             @relation("LoanIssuer")
+  reportExportJobs       ReportExportJob[]
 
   @@map("users")
 }
@@ -617,6 +619,8 @@ model Student {
   address               String?
   photoKey              String?
   status                StudentStatus @default(ACTIVE)
+  legalHold             Boolean       @default(false)
+  legalHoldReason       String?
   createdAt             DateTime      @default(now())
   updatedAt             DateTime      @updatedAt
   deletedAt             DateTime?
@@ -766,6 +770,7 @@ model AttendanceRecord {
 
   @@unique([sessionId, studentId])
   @@index([studentId])
+  @@index([studentId, status])
   @@map("attendance_records")
 }
 
@@ -828,6 +833,7 @@ model ExamResult {
 
   @@unique([examSubjectId, studentId])
   @@index([studentId])
+  @@index([examSubjectId, gradeLetter])
   @@map("exam_results")
 }
 
@@ -917,6 +923,7 @@ model Invoice {
   voidReason     String?
   voidedById     String?
   voidedAt       DateTime?
+  libraryFineId  String?       @unique
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   deletedAt      DateTime?
@@ -930,6 +937,7 @@ model Invoice {
   adjustments  FeeAdjustmentRequest[]
 
   @@index([studentId])
+  @@index([academicYearId, status, dueDate])
   @@map("invoices")
 }
 
@@ -1144,6 +1152,7 @@ model AdmissionApplication {
 
   @@index([status])
   @@index([govIdHmac])
+  @@index([academicYearId, status, createdAt])
   @@map("admission_applications")
 }
 
@@ -1236,10 +1245,18 @@ model DataPrivacyRequest {
   reason              String
   verificationMethod  String?
   identityVerifiedAt  DateTime?
+  scheduledFor        DateTime?
+  legalHoldCheckedAt  DateTime?
+  legalHoldActive     Boolean    @default(false)
+  legalHoldReason     String?
   exportObjectKey     String?
   exportExpiresAt     DateTime?
+  exportDownloadedAt  DateTime?
   retentionExceptions Json?
+  anonymisationManifest Json?
   processedById       String?
+  approvedById        String?
+  approvedAt          DateTime?
   decisionNotes       String?
   completedAt         DateTime?
   createdAt           DateTime   @default(now())
@@ -1306,6 +1323,7 @@ model BookLoan {
 
   @@index([borrowerUserId])
   @@index([bookCopyId])
+  @@index([dueAt, returnedAt])
   @@map("book_loans")
 }
 
@@ -1325,4 +1343,25 @@ model LibraryFine {
   bookLoan BookLoan @relation(fields: [bookLoanId], references: [id], onDelete: Cascade)
 
   @@map("library_fines")
+}
+
+model ReportExportJob {
+  id             String    @id @default(uuid())
+  reportKey      String
+  format         String    @default("CSV")
+  requestedById  String
+  actorRoleCodes String
+  filters        Json
+  status         String    @default("QUEUED")
+  objectKey      String?
+  rowCount       Int?
+  expiresAt      DateTime?
+  downloadedAt   DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  requestedBy User @relation(fields: [requestedById], references: [id], onDelete: Cascade)
+
+  @@index([requestedById])
+  @@map("report_export_jobs")
 }
