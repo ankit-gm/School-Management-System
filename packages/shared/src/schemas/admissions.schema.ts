@@ -32,7 +32,7 @@ export const publicEnquirySchema = z.object({
   source: z.string().trim().max(60).default('WEBSITE'),
   notes: z.string().trim().max(500).optional(),
   consentAccepted: z.literal(true, {
-    errorMap: () => ({ message: 'Verifiable parental consent is required under DPDP Act' }),
+    error: 'Verifiable parental consent is required under DPDP Act',
   }),
   consentVersion: z.string().trim().min(1).max(32).default('v1.0'),
   otpVerificationToken: z.string().trim().min(16).max(128),
