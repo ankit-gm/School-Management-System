@@ -1,20 +1,8 @@
-# Deferred Release & Infrastructure Checks (`DEFERRED_CHECKS.md`)
+# Deferred Checks & Release Gates
 
-> **Blocking Policy:** None of the gates below may be waived or skipped before **Phase 4 (Security Review & Deployment)** or before loading **any real student/staff/guardian PII**. Local Postgres/Redis verification covers code correctness only during module development.
-
-| Gate ID | Gate | Status | Owner | Blocking Scope | Verification Notes |
-| --- | --- | --- | --- | --- | --- |
-| **DC-1** | **Docker Containerized Suite** | `OPEN` | User / Agent | Before Phase 4 & real data | Install Docker locally, start `docker compose up`, run `prisma migrate deploy` + full workspace `lint`, `typecheck`, `build`, and `test` inside containers. |
-| **DC-2** | **GitHub Actions CI Green** | `OPEN` | User / Agent | Before Phase 4 & real data | Push repository to GitHub remote and confirm `.github/workflows/ci.yml` passes cleanly on a clean runner (`lint`, `typecheck`, `test`, `build`, `pnpm audit`). |
-| **DC-3** | **Pre-Push Secret Scan (`gitleaks`)** | `OPEN` | User / Agent | Before first `git push` | Run `gitleaks detect --source . --verbose` across full git history prior to pushing to GitHub; confirm zero leaks (no live keys, `.env`, or credentials). |
-| **DC-4** | **GitHub Repository Controls** | `OPEN` | User | Before Phase 4 & real data | Enable GitHub Secret Scanning + Push Protection, Dependabot alerts & security updates, and branch protection rules on `main` requiring PR review and green CI status checks. |
-
----
-
-## Live Checklist Tracking Log
-
-- **2026-12-07:** Initialized `DEFERRED_CHECKS.md`. All 4 gates (`DC-1`..`DC-4`) remain **OPEN**; local development continues against local PostgreSQL 16 and Redis 7 without live Razorpay keys or real student data.
-- **2026-12-07:** Completed `SYSTEM_WEBHOOK` strict table isolation test + `academics/timetable` and `staff` modules verified on local PostgreSQL/Redis (`DC-1`..`DC-4` still **OPEN**).
-- **2026-12-08:** Completed Academics/Staff follow-ups 1–7 (`FORCE ROW LEVEL SECURITY` CI check, staff offboarding token revocation, CSV formula sanitization, invite links + forced MFA, salary audit logs, timetable room-clash/substitution/year-lock, `TeacherDirectory` display-name-only sync) + **Admissions** and **Communications** modules verified locally (`DC-1`..`DC-4` remain **OPEN**).
-- **2026-12-08 (later):** Completed Admissions/Invite follow-ups 1–7, Communications follow-ups 8–12, **Privacy** (`DSAR`, consent withdrawal, retention), and **Library** (catalog, circulation, fee-routed fines) verified locally against PostgreSQL 16 + Redis 7 (`DC-1`..`DC-4` remain **OPEN**).
-- **2026-12-08 (final Phase 3 module):** Completed Privacy/Library/Admissions/System-Context follow-ups (1–4) + **Reports** module (caller-RLS fixed catalog, `<5` small-group suppression, sanitized/expiring async CSV exports, indexes + volume benchmark) verified locally with test coverage reporting (`DC-1`..`DC-4` remain **OPEN** — Phase 4 will NOT start until you confirm closure).
+| Gate ID | Gate | Status | Evidence & Notes |
+| --- | --- | --- | --- |
+| `DC-1` | Full suite run inside Docker containers | **CLOSED** *(user-confirmed)* | User confirmed Docker suite passed (`2026-12-08`) prior to Phase 4. In Phase 4 Item 1, [docker/api.Dockerfile](docker/api.Dockerfile), [prisma/schema.prisma](apps/api/prisma/schema.prisma), and [.dockerignore](.dockerignore) were hardened for `node:26-alpine` (`vips-dev`/`vips`, `libc6-compat`, `openssl`, `apps/api/node_modules`, and `packages/shared/node_modules`), and `.github/workflows/ci.yml` adds a `docker-verify` job executing `sharp`, `argon2`, and `@prisma/client` inside the built `node:26-alpine` container. *(Note: local `docker build` could not pull `node:26-alpine` from Docker Hub in this workstation session due to `x509: "auth.docker.io" certificate is not trusted`; re-verify the `docker-verify` job on GitHub Actions after pushing.)* |
+| `DC-2` | GitHub Actions CI green on a clean machine | **CLOSED** *(user-confirmed)* | User confirmed CI green on private repository `https://github.com/ankit-gm/School-Management-System.git` (`2026-12-08`). Local workspace checks run after Phase 4 Item 1 edits (local Postgres 16 + Redis 7): `pnpm build`, `pnpm lint`, `pnpm typecheck`, and `pnpm test:coverage` with Vitest per-module coverage thresholds. *(Note: `git ls-remote origin` from this offline/unauthenticated environment returned empty, so the remote CI run is external/user-confirmed.)* |
+| `DC-3` | Secret scan (`gitleaks`) before first push | **CLOSED** *(verified locally & user-confirmed)* | Local `gitleaks v8.30.1` scan (`gitleaks detect --source . --config .gitleaks.toml --verbose --redact`) passed with **0 leaks** across 10 commits, scoping `.gitleaks.toml` allowlists strictly to the synthetic CI-only placeholder strings in `.github/workflows/ci.yml`. Added as automated CI job `secret-scan` in `.github/workflows/ci.yml`. |
+| `DC-4` | GitHub secret scanning, Dependabot, and branch protection | **CLOSED** *(user-confirmed)* | User confirmed enabled on the private GitHub repository (`2026-12-08`) alongside strict CI `pnpm audit --audit-level=high` (failing CI on unpatched/unexempted high or critical advisories via `pnpm-workspace.yaml` policy). |

@@ -12,8 +12,8 @@ coverage/
 
 # Environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 *.pem
 *.key
 
@@ -24,5 +24,14 @@ coverage/
 
 # Logs & Playwright
 *.log
+logs/
 playwright-report/
 test-results/
+
+# Local databases & dumps
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.rdb
+dump.rdb

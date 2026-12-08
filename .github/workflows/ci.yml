@@ -70,7 +70,7 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Unit & Integration Tests (incl. RBAC & RLS)
+      - name: Unit & Integration Tests with Coverage Thresholds
         env:
           NODE_ENV: test
           DATABASE_URL: postgresql://sms_app:ci_app_password@localhost:5432/sms_test?schema=public
@@ -82,7 +82,58 @@ jobs:
           ENCRYPTION_KEYS_JSON: '{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}'
           BLIND_INDEX_HMAC_SECRET: ci_hmac_secret_for_tests
           WEB_ORIGIN: http://localhost:3000
-        run: pnpm test
+        run: pnpm test:coverage
 
       - name: Dependency security audit
-        run: pnpm audit --audit-level=high || true
+        run: pnpm audit --audit-level=high
+
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Gitleaks
+        run: |
+          GITLEAKS_VERSION="8.30.1"
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o gitleaks.tar.gz
+          tar -xzf gitleaks.tar.gz gitleaks
+          sudo mv gitleaks /usr/local/bin/gitleaks
+          rm gitleaks.tar.gz
+
+      - name: Run Gitleaks secret scan
+        run: gitleaks detect --source . --config .gitleaks.toml --verbose --redact
+
+  docker-verify:
+    name: Docker Build & Alpine Sharp Native Verify
+    runs-on: ubuntu-latest
+    needs: quality-and-tests
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build API image (node:26-alpine)
+        run: docker build -f docker/api.Dockerfile -t sms-api:ci .
+
+      - name: Verify sharp native build, argon2, and Prisma client inside node:26-alpine
+        run: |
+          docker run --rm --entrypoint node sms-api:ci -e '
+            const sharp = require("./apps/api/node_modules/sharp");
+            const argon2 = require("./apps/api/node_modules/argon2");
+            const { PrismaClient } = require("./apps/api/node_modules/@prisma/client");
+            (async () => {
+              if (typeof argon2.hash !== "function" || typeof PrismaClient !== "function") {
+                throw new Error("Missing native argon2 or PrismaClient");
+              }
+              const png = await sharp({
+                create: { width: 16, height: 16, channels: 3, background: { r: 10, g: 120, b: 220 } }
+              }).png().toBuffer();
+              const jpeg = await sharp(png).resize(8, 8).jpeg().toBuffer();
+              if (jpeg.length < 50) throw new Error("Unexpected sharp output size");
+              console.log("Verified sharp on node:26-alpine:", sharp.versions, "jpeg bytes:", jpeg.length);
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
+
+      - name: Build Web image (node:26-alpine)
+        run: docker build -f docker/web.Dockerfile -t sms-web:ci .

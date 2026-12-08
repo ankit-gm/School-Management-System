@@ -1,0 +1,16 @@
+title = "School Management System Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Allow synthetic CI test placeholder secrets in GitHub Actions test job only"
+paths = [
+  '''^\.github/workflows/ci\.yml$''',
+]
+regexes = [
+  '''ci_csrf_secret_min_32_characters_long_test''',
+  '''ci_access_secret_min_32_characters_long_test''',
+  '''ci_hmac_secret_for_tests''',
+  '''ci_(?:app|migrator)_password''',
+]
