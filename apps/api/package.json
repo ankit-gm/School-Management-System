@@ -22,7 +22,7 @@
     "@expo-google-fonts/noto-sans": "^0.4.2",
     "@expo-google-fonts/noto-sans-devanagari": "^0.4.2",
     "@nestjs/bullmq": "^11.0.2",
-    "@nestjs/common": "^11.0.12",
+    "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.12",
     "@nestjs/jwt": "^11.0.0",
