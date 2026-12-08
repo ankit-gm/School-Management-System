@@ -38,6 +38,8 @@ When handling verified Razorpay webhooks or running stale-order reconciliation, 
 | `reconciliation_exceptions` | Allowed | Allowed | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` (`reconciliation_exceptions_select_policy` + `reconciliation_exceptions_insert_policy`; `UPDATE` restricted to `ACCOUNTANT`/`PRINCIPAL`; `DELETE` denied). |
 | **All other tables** (`students`, `guardians`, `users`, `staff_profiles`, `attendance_*`, `exam_*`, `report_cards`, `fee_structures`, `fee_items`, `invoice_line_items`, `fee_adjustment_requests`, `school_settings`, `audit_logs`, etc.) | **Denied (0 rows)** | **Denied** | **Denied** | **Denied** | `FORCE ROW LEVEL SECURITY` excluding `SYSTEM_WEBHOOK` on every table in `public` (and `_prisma_migrations` revoked from `sms_app`). |
 
+> **Public-Schema `FORCE ROW LEVEL SECURITY` Invariant & Allowlist:** Automated tests query `pg_catalog.pg_class` and fail CI if **any** table in `public` lacks `relrowsecurity = true` and `relforcerowsecurity = true`, except the explicit allowlist `['_prisma_migrations']` (whose access is completely revoked from `sms_app`).
+
 ---
 
 ## 2. Digital Personal Data Protection Act, 2023 (India) — Compliance Note
@@ -57,6 +59,15 @@ Schools processing student and staff personal data in India act as **Data Fiduci
    - School Grievance Officer / DPO contact details are configurable in `school_settings` and exposed in the privacy notice UI.
 5. **Security Safeguards & Breach Logging:**
    - Encryption at rest, RLS isolation, Argon2id hashing, token reuse detection, and immutable `audit_logs` provide technical safeguards; any detected token reuse or unauthorized access attempt generates a traceable security incident record.
+
+### 2.1 India TRAI / SMS DLT Compliance Requirements
+
+Any SMS notification sent to Indian mobile numbers in production must satisfy the Telecom Commercial Communications Customer Preference Regulations (**TCCCPR, 2018**) / **TRAI DLT** framework:
+
+1. **Principal Entity (PE) & Sender ID (Header) Registration:** Register the school as a Principal Entity on an approved telecom DLT portal and obtain approved 6-character alphanumeric Headers for transactional/service alerts (e.g., attendance, fee receipts, emergency notices).
+2. **Pre-Approved DLT Content Templates:** Every automated SMS must map strictly to an approved DLT `template_id` and `entity_id`. Dynamic values (`{#var#}`) must be substituted exclusively through `@sms/shared`'s HTML/control-char escaped template renderer and stay within DLT character bounds; unapproved free-text SMS is prohibited.
+3. **PE-TM Chain Binding & Consent Scrubbing:** Register telemarketer chain IDs on DLT and honor explicit consent preferences before sending `Service Explicit` vs `Service Implicit` alerts.
+4. **Data Minimization & Sandbox Default:** In local/test environments (`NODE_ENV !== 'production'`), the platform routes emails to local Mailpit (`localhost:1025`) / test sandbox buffers and routes SMS strictly to `SANDBOX_SMS` without external paid gateways. Neither Pino HTTP logs nor `audit_logs` ever store SMS bodies or recipient phone numbers.
 
 ---
 

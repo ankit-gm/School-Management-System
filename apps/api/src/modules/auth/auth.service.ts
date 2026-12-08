@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { ERROR_CODES, type LoginInput } from '@sms/shared';
+import { ERROR_CODES, type AcceptInviteInput, type LoginInput } from '@sms/shared';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
 import { authenticator } from 'otplib';
@@ -219,6 +219,7 @@ export class AuthService {
     }
 
     const secret = this.crypto.decryptField(record.totpSecretEncrypted);
+    authenticator.options = { window: 1 };
     let verified = authenticator.verify({ token, secret });
 
     if (!verified && Array.isArray(record.mfaBackupCodesHash)) {
@@ -377,6 +378,42 @@ export class AuthService {
       tokenPurpose: user.tokenPurpose,
       roleCodes: user.roleCodes,
       permissions: user.permissions,
+    };
+  }
+
+  async acceptInvite(input: AcceptInviteInput, meta: RequestMeta) {
+    const tokenHash = this.crypto.sha256(input.token);
+    const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+    const consumed = await this.authRepo.consumeInviteAndSetPassword(tokenHash, passwordHash);
+
+    if (!consumed) {
+      await this.audit.log({
+        action: 'AUTH_INVITE_INVALID',
+        resource: 'auth',
+        status: 'DENIED',
+        ...meta,
+      });
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Invalid or expired invitation token',
+      });
+    }
+
+    await this.audit.log({
+      actorUserId: consumed.userId,
+      actorEmail: consumed.email,
+      action: 'AUTH_INVITE_ACCEPTED',
+      resource: 'auth',
+      resourceId: consumed.userId,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: { mfaEnrollmentRequired: consumed.mfaRequired },
+    });
+
+    return {
+      status: 'INVITE_ACCEPTED' as const,
+      email: consumed.email,
+      mfaEnrollmentRequired: consumed.mfaRequired,
     };
   }
 

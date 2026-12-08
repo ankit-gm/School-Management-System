@@ -16,6 +16,7 @@ import {
   type CreateClassSectionInput,
   type CreateGradeLevelInput,
   type CreateSubjectInput,
+  type CreateSubstitutionInput,
   type CreateTermInput,
   type CreateTimetableSlotInput,
   type ListTimetableQuery,
@@ -90,11 +91,12 @@ export class AcademicsService {
       actorUserId: actor.userId,
       actorEmail: actor.email,
       actorRole: actor.roleCodes.join(','),
-      action: 'ACADEMIC_YEAR_UPDATED',
+      action: input.isClosed !== undefined ? 'ACADEMIC_YEAR_LOCK_CHANGED' : 'ACADEMIC_YEAR_UPDATED',
       resource: RESOURCES.ACADEMIC_SETUP,
       resourceId: id,
       status: 'SUCCESS',
       ...meta,
+      metadata: { isClosed: updated.isClosed, isCurrent: updated.isCurrent },
     });
     return updated;
   }
@@ -332,13 +334,22 @@ export class AcademicsService {
         message: 'Class section, subject, or active teacher not found',
       });
     }
-    if ('conflict' in res) {
+    if ('yearClosed' in res) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Cannot edit timetable for a closed academic year',
+      });
+    }
+    if ('conflict' in res && res.conflict) {
+      const conflictMessages: Record<string, string> = {
+        TEACHER_CLASH: 'Teacher already has an active timetable slot during this period',
+        ROOM_CLASH: 'Room is already booked by another class during this period',
+        CLASS_SECTION_CLASH: 'Class section already has a scheduled subject during this period',
+        SLOT_ALREADY_BOOKED: 'Timetable slot conflicts with an active class, teacher, or room booking',
+      };
       throw new ConflictException({
         code: ERROR_CODES.CONFLICT,
-        message:
-          res.conflict === 'TEACHER_CLASH'
-            ? 'Teacher already has an active timetable slot during this period'
-            : 'Class section already has a scheduled subject during this period',
+        message: conflictMessages[res.conflict] ?? 'Timetable conflict',
       });
     }
 
@@ -357,6 +368,7 @@ export class AcademicsService {
         teacherId: input.teacherId,
         dayOfWeek: input.dayOfWeek,
         periodNumber: input.periodNumber,
+        roomNumber: res.slot.roomNumber,
       },
     });
     return res.slot;
@@ -376,6 +388,12 @@ export class AcademicsService {
     if (!res) {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Timetable slot not found' });
     }
+    if ('yearClosed' in res) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Cannot edit timetable for a closed academic year',
+      });
+    }
     if ('invalidTimeRange' in res) {
       throw new BadRequestException({
         code: ERROR_CODES.VALIDATION_ERROR,
@@ -394,7 +412,9 @@ export class AcademicsService {
         message:
           res.conflict === 'TEACHER_CLASH'
             ? 'Teacher already scheduled for another class during this period'
-            : 'Class section already scheduled during this period',
+            : res.conflict === 'ROOM_CLASH'
+              ? 'Room is already booked during this period'
+              : 'Class section already scheduled during this period',
       });
     }
 
@@ -416,12 +436,18 @@ export class AcademicsService {
     id: string,
     meta: AcademicsRequestMeta,
   ) {
-    const deleted = await this.repo.softDeleteTimetableSlot(
+    const res = await this.repo.softDeleteTimetableSlot(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       id,
     );
-    if (!deleted) {
+    if (!res) {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Timetable slot not found' });
+    }
+    if ('yearClosed' in res) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Cannot delete timetable slot in a closed academic year',
+      });
     }
     await this.audit.log({
       actorUserId: actor.userId,
@@ -434,6 +460,106 @@ export class AcademicsService {
       ...meta,
     });
     return { deleted: true, id };
+  }
+
+  async listSubstitutions(actor: AuthenticatedUser, date?: string) {
+    const scope = this.resolveTimetableScope(actor);
+    const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
+    if (scope === SCOPES.OWN_CHILDREN || scope === SCOPES.OWN) {
+      const allowedIds = await this.repo.getScopedClassSectionIds(
+        rlsActor,
+        scope === SCOPES.OWN_CHILDREN ? 'OWN_CHILDREN' : 'OWN',
+      );
+      return this.repo.listSubstitutions(rlsActor, { date, allowedClassSectionIds: allowedIds });
+    }
+    return this.repo.listSubstitutions(rlsActor, { date });
+  }
+
+  async createSubstitution(
+    actor: AuthenticatedUser,
+    input: CreateSubstitutionInput,
+    meta: AcademicsRequestMeta,
+  ) {
+    const res = await this.repo.createSubstitution(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      input,
+    );
+    if ('invalidReference' in res) {
+      throw new NotFoundException({
+        code: ERROR_CODES.NOT_FOUND,
+        message: 'Timetable slot or active substitute teacher not found',
+      });
+    }
+    if ('yearClosed' in res) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Cannot create substitution for a closed academic year',
+      });
+    }
+    if ('sameTeacher' in res) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Substitute teacher must differ from the regular slot teacher',
+      });
+    }
+    if ('conflict' in res) {
+      throw new ConflictException({
+        code: ERROR_CODES.CONFLICT,
+        message:
+          res.conflict === 'SUBSTITUTE_TEACHER_BUSY'
+            ? 'Substitute teacher already has a class or substitution during this period'
+            : 'An active substitution already exists for this timetable slot on that date',
+      });
+    }
+
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'TIMETABLE_SUBSTITUTION_CREATED',
+      resource: RESOURCES.TIMETABLE,
+      resourceId: res.substitution.id,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: {
+        timetableSlotId: input.timetableSlotId,
+        date: input.date,
+        substituteTeacherId: input.substituteTeacherId,
+        reason: input.reason,
+      },
+    });
+    return res.substitution;
+  }
+
+  async cancelSubstitution(
+    actor: AuthenticatedUser,
+    id: string,
+    meta: AcademicsRequestMeta,
+  ) {
+    const res = await this.repo.cancelSubstitution(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      id,
+    );
+    if (!res) {
+      throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Substitution not found' });
+    }
+    if ('yearClosed' in res) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Cannot modify substitutions in a closed academic year',
+      });
+    }
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'TIMETABLE_SUBSTITUTION_CANCELLED',
+      resource: RESOURCES.TIMETABLE,
+      resourceId: id,
+      status: 'SUCCESS',
+      ...meta,
+    });
+    return res.updated;
   }
 
   private resolveTimetableScope(actor: AuthenticatedUser): Scope {

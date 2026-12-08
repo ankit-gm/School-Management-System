@@ -1,23 +1,30 @@
+import { InjectQueue } from '@nestjs/bullmq';
 import {
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   ACTIONS,
   ERROR_CODES,
   RESOURCES,
   ROLE_CODES,
   SCOPES,
+  toCsvString,
   type CreateStaffInput,
   type ListStaffQuery,
   type Scope,
   type UpdateStaffInput,
 } from '@sms/shared';
 import * as argon2 from 'argon2';
+import type { Queue } from 'bullmq';
+import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
+import { MailTransportService } from '../../common/mail/mail-transport.service';
+import { RedisService } from '../../common/redis/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { StaffRepository } from './staff.repository';
 
@@ -29,11 +36,21 @@ export interface StaffRequestMeta {
 
 @Injectable()
 export class StaffService {
+  private readonly webOrigin: string;
+  private readonly refreshTtlSeconds: number;
+
   constructor(
     private readonly staffRepo: StaffRepository,
     private readonly crypto: CryptoService,
     private readonly audit: AuditService,
-  ) {}
+    private readonly redis: RedisService,
+    private readonly mail: MailTransportService,
+    @InjectQueue('notifications') private readonly notificationsQueue: Queue,
+    config: ConfigService<AppEnv, true>,
+  ) {
+    this.webOrigin = config.get('WEB_ORIGIN', { infer: true });
+    this.refreshTtlSeconds = config.get('REFRESH_TOKEN_TTL_DAYS', { infer: true }) * 86_400;
+  }
 
   async listStaff(actor: AuthenticatedUser, query: ListStaffQuery) {
     const scope = this.resolveStaffScope(actor, ACTIONS.READ);
@@ -95,7 +112,7 @@ export class StaffService {
       });
       throw new ForbiddenException({
         code: ERROR_CODES.FORBIDDEN,
-        message: 'Staff HR/bank PII access denied for this role',
+        message: 'Staff HR/bank/salary PII access denied for this role',
       });
     }
 
@@ -124,7 +141,7 @@ export class StaffService {
       resourceId: id,
       status: 'SUCCESS',
       ...meta,
-      metadata: { employeeCode: staff.employeeCode },
+      metadata: { employeeCode: staff.employeeCode, salaryAccessed: true },
     });
 
     return {
@@ -159,7 +176,14 @@ export class StaffService {
       });
     }
 
-    const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+    // Never accept a default/admin-chosen password: issue unguessable sentinel + expiring 24h invite token
+    const sentinelPasswordHash = await argon2.hash(this.crypto.randomToken(48), {
+      type: argon2.argon2id,
+    });
+    const rawInviteToken = this.crypto.randomToken(32);
+    const inviteTokenHash = this.crypto.sha256(rawInviteToken);
+    const inviteExpiresAt = new Date(Date.now() + 24 * 60 * 60_000);
+
     const res = await this.staffRepo.createStaff(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       {
@@ -173,7 +197,9 @@ export class StaffService {
         designation: input.designation,
         joiningDate: input.joiningDate,
         qualification: input.qualification,
-        passwordHash,
+        sentinelPasswordHash,
+        inviteTokenHash,
+        inviteExpiresAt,
         govIdEncrypted: input.govId ? this.crypto.encryptField(input.govId) : undefined,
         bankAccountEncrypted: input.bankAccount
           ? this.crypto.encryptField(input.bankAccount)
@@ -198,6 +224,22 @@ export class StaffService {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Role not found' });
     }
 
+    const inviteUrl = `${this.webOrigin}/en/accept-invite?token=${rawInviteToken}`;
+    await this.mail.sendMail({
+      to: res.staff.user.email,
+      subject: 'Your School Management System Account Invitation',
+      text: `Hello ${res.staff.user.firstName}, activate your account within 24 hours at: ${inviteUrl}${
+        res.mfaRequired ? ' (Mandatory MFA setup required upon first sign-in.)' : ''
+      }`,
+    });
+
+    await this.notificationsQueue
+      .add('staff-invite-dispatched', {
+        staffId: res.staff.id,
+        mfaEnrollmentRequired: res.mfaRequired,
+      })
+      .catch(() => undefined);
+
     await this.audit.log({
       actorUserId: actor.userId,
       actorEmail: actor.email,
@@ -207,10 +249,20 @@ export class StaffService {
       resourceId: res.staff.id,
       status: 'SUCCESS',
       ...meta,
-      metadata: { employeeCode: res.staff.employeeCode, roleCode: input.roleCode },
+      metadata: {
+        employeeCode: res.staff.employeeCode,
+        roleCode: input.roleCode,
+        inviteExpiresAt: inviteExpiresAt.toISOString(),
+        mfaEnrollmentRequired: res.mfaRequired,
+      },
     });
 
-    return this.toSafeStaffDto(res.staff);
+    return {
+      ...this.toSafeStaffDto(res.staff),
+      inviteSent: true,
+      inviteExpiresAt,
+      mfaEnrollmentRequired: res.mfaRequired,
+    };
   }
 
   async updateStaff(
@@ -219,7 +271,7 @@ export class StaffService {
     input: UpdateStaffInput,
     meta: StaffRequestMeta,
   ) {
-    const updated = await this.staffRepo.updateStaff(
+    const res = await this.staffRepo.updateStaff(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       id,
       {
@@ -234,35 +286,95 @@ export class StaffService {
             : undefined,
       },
     );
-    if (!updated) {
+    if (!res) {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Staff member not found' });
+    }
+
+    if (res.revokedSessionIds.length > 0) {
+      await this.revokeSessionsInRedis(res.revokedSessionIds);
     }
 
     await this.audit.log({
       actorUserId: actor.userId,
       actorEmail: actor.email,
       actorRole: actor.roleCodes.join(','),
-      action: 'STAFF_UPDATED',
+      action: input.status === 'RESIGNED' ? 'STAFF_OFFBOARDED' : 'STAFF_UPDATED',
       resource: RESOURCES.STAFF,
       resourceId: id,
       status: 'SUCCESS',
       ...meta,
       metadata: {
-        updatedFields: Object.keys(input).filter((k) => !['govId', 'bankAccount', 'monthlySalary'].includes(k)),
+        updatedFields: Object.keys(input).filter(
+          (k) => !['govId', 'bankAccount', 'monthlySalary'].includes(k),
+        ),
+        revokedSessions: res.revokedSessionIds.length,
+        flaggedAssignments: res.flaggedAssignments,
       },
     });
 
-    return this.toSafeStaffDto(updated);
+    return {
+      ...this.toSafeStaffDto(res.staff),
+      flaggedAssignments: res.flaggedAssignments,
+    };
+  }
+
+  async offboardStaff(
+    actor: AuthenticatedUser,
+    id: string,
+    reason: string,
+    meta: StaffRequestMeta,
+  ) {
+    const res = await this.staffRepo.offboardStaff(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      id,
+      false,
+    );
+    if (!res) {
+      throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Staff member not found' });
+    }
+
+    await this.revokeSessionsInRedis(res.revokedSessionIds);
+    await this.notificationsQueue
+      .add('staff-offboarded-reassignment-alert', {
+        staffId: id,
+        homeroomCount: res.flaggedAssignments.homeroomSectionIds.length,
+        subjectAssignmentCount: res.flaggedAssignments.subjectAssignmentIds.length,
+      })
+      .catch(() => undefined);
+
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'STAFF_OFFBOARDED',
+      resource: RESOURCES.STAFF,
+      resourceId: id,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: {
+        reason,
+        revokedSessions: res.revokedSessionIds.length,
+        flaggedAssignments: res.flaggedAssignments,
+      },
+    });
+
+    return {
+      ...this.toSafeStaffDto(res.staff),
+      flaggedAssignments: res.flaggedAssignments,
+      revokedSessions: res.revokedSessionIds.length,
+    };
   }
 
   async deleteStaff(actor: AuthenticatedUser, id: string, meta: StaffRequestMeta) {
-    const deleted = await this.staffRepo.softDeleteStaff(
+    const deleted = await this.staffRepo.offboardStaff(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       id,
+      true,
     );
     if (!deleted) {
       throw new NotFoundException({ code: ERROR_CODES.NOT_FOUND, message: 'Staff member not found' });
     }
+    await this.revokeSessionsInRedis(deleted.revokedSessionIds);
     await this.audit.log({
       actorUserId: actor.userId,
       actorEmail: actor.email,
@@ -272,8 +384,12 @@ export class StaffService {
       resourceId: id,
       status: 'SUCCESS',
       ...meta,
+      metadata: {
+        revokedSessions: deleted.revokedSessionIds.length,
+        flaggedAssignments: deleted.flaggedAssignments,
+      },
     });
-    return { deleted: true, id };
+    return { deleted: true, id, flaggedAssignments: deleted.flaggedAssignments };
   }
 
   async exportStaffCsv(actor: AuthenticatedUser, meta: StaffRequestMeta): Promise<string> {
@@ -293,37 +409,29 @@ export class StaffService {
       metadata: { count: result.items.length },
     });
 
-    const escapeCell = (val: string | null | undefined) => {
-      const s = val ?? '';
-      const neutralized = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-      return `"${neutralized.replace(/"/g, '""')}"`;
-    };
-
-    const header = [
-      'employeeCode',
-      'firstName',
-      'lastName',
-      'email',
-      'department',
-      'designation',
-      'status',
-      'joiningDate',
-    ].join(',');
-
-    const lines = result.items.map((item) =>
-      [
-        escapeCell(item.employeeCode),
-        escapeCell(item.user.firstName),
-        escapeCell(item.user.lastName),
-        escapeCell(item.user.email),
-        escapeCell(item.department),
-        escapeCell(item.designation),
-        escapeCell(item.status),
-        escapeCell(item.joiningDate.toISOString().slice(0, 10)),
-      ].join(','),
+    return toCsvString(
+      ['employeeCode', 'firstName', 'lastName', 'email', 'department', 'designation', 'status', 'joiningDate'],
+      result.items.map((item) => [
+        item.employeeCode,
+        item.user.firstName,
+        item.user.lastName,
+        item.user.email,
+        item.department,
+        item.designation,
+        item.status,
+        item.joiningDate.toISOString().slice(0, 10),
+      ]),
     );
+  }
 
-    return [header, ...lines].join('\n');
+  private async revokeSessionsInRedis(sessionIds: string[]): Promise<void> {
+    if (sessionIds.length === 0) return;
+    const client = this.redis.getClient();
+    await Promise.all(
+      sessionIds.map((sid) =>
+        client.set(`revoked:session:${sid}`, '1', 'EX', this.refreshTtlSeconds),
+      ),
+    );
   }
 
   private resolveStaffScope(actor: AuthenticatedUser, action: 'read'): Scope {
@@ -356,9 +464,15 @@ export class StaffService {
       status: string;
       userRoles: { role: { code: string; name: string } }[];
     };
-    homeroomSections?: Array<{ id: string; name: string; gradeLevel: { name: string } }>;
+    homeroomSections?: Array<{
+      id: string;
+      name: string;
+      reassignmentRequired?: boolean;
+      gradeLevel: { name: string };
+    }>;
     classSubjectAssignments?: Array<{
       id: string;
+      reassignmentRequired?: boolean;
       subject: { code: string; name: string };
       classSection: { name: string; gradeLevel: { name: string } };
     }>;

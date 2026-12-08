@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { AppEnv } from './config/env.config';
 import { CryptoService } from './crypto/crypto.service';
 import { CsrfGuard } from './guards/csrf.guard';
+import { MailTransportService } from './mail/mail-transport.service';
 import { PrismaService } from './prisma/prisma.service';
 import { StorageService } from './storage/storage.service';
 
@@ -11,6 +12,7 @@ import { StorageService } from './storage/storage.service';
   providers: [
     CryptoService,
     CsrfGuard,
+    MailTransportService,
     PrismaService,
     StorageService,
     {
@@ -19,6 +21,6 @@ import { StorageService } from './storage/storage.service';
       inject: [ConfigService],
     },
   ],
-  exports: [CryptoService, CsrfGuard, PrismaService, StorageService],
+  exports: [CryptoService, CsrfGuard, MailTransportService, PrismaService, StorageService],
 })
 export class CommonModule {}

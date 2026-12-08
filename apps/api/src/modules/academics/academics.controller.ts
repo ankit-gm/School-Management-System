@@ -19,6 +19,7 @@ import {
   createClassSectionSchema,
   createGradeLevelSchema,
   createSubjectSchema,
+  createSubstitutionSchema,
   createTermSchema,
   createTimetableSlotSchema,
   listTimetableQuerySchema,
@@ -31,6 +32,7 @@ import {
   type CreateClassSectionInput,
   type CreateGradeLevelInput,
   type CreateSubjectInput,
+  type CreateSubstitutionInput,
   type CreateTermInput,
   type CreateTimetableSlotInput,
   type ListTimetableQuery,
@@ -264,6 +266,46 @@ export class AcademicsController {
     @Req() req: Request & { requestId?: string },
   ) {
     return this.academicsService.deleteTimetableSlot(actor, id, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
+
+  @Get('substitutions')
+  @CheckPolicies({ resource: RESOURCES.TIMETABLE, action: ACTIONS.READ })
+  @ApiOperation({ summary: 'List teacher-leave timetable substitutions within scope' })
+  listSubstitutions(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query('date') date?: string,
+  ) {
+    return this.academicsService.listSubstitutions(actor, date);
+  }
+
+  @Post('substitutions')
+  @CheckPolicies({ resource: RESOURCES.TIMETABLE, action: ACTIONS.CREATE })
+  @ApiOperation({ summary: 'Assign substitute teacher for a timetable slot on leave date' })
+  createSubstitution(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(createSubstitutionSchema)) body: CreateSubstitutionInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.academicsService.createSubstitution(actor, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
+
+  @Delete('substitutions/:id')
+  @CheckPolicies({ resource: RESOURCES.TIMETABLE, action: ACTIONS.DELETE })
+  @ApiOperation({ summary: 'Cancel an assigned timetable substitution' })
+  cancelSubstitution(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.academicsService.cancelSubstitution(actor, id, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,

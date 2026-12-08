@@ -37,7 +37,6 @@ export default function StaffPage() {
   const queryClient = useQueryClient();
 
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('TeacherPass!2026');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [employeeCode, setEmployeeCode] = useState('');
@@ -67,7 +66,6 @@ export default function StaffPage() {
         method: 'POST',
         body: JSON.stringify({
           email,
-          password,
           firstName,
           lastName,
           employeeCode,
@@ -79,7 +77,7 @@ export default function StaffPage() {
       });
     },
     onSuccess: () => {
-      setFeedback('Staff member onboarded.');
+      setFeedback('Staff invite sent (24h expiry, no default password).');
       setEmail('');
       setFirstName('');
       setLastName('');
@@ -87,7 +85,7 @@ export default function StaffPage() {
       void queryClient.invalidateQueries({ queryKey: ['staff', 'list'] });
     },
     onError: (err) => {
-      setFeedback(err instanceof ApiError ? err.message : 'Failed to create staff member');
+      setFeedback(err instanceof ApiError ? err.message : 'Failed to invite staff member');
     },
   });
 
@@ -180,13 +178,9 @@ export default function StaffPage() {
                 ),
               )}
             </select>
-            <Input
-              aria-label="Temporary Password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
+            <div className="flex items-center text-xs text-slate-600">
+              Expiring 24h invite link via Mailpit (privileged roles enforce MFA)
+            </div>
             <div className="md:col-span-4">
               <Button type="submit" disabled={createMutation.isPending}>
                 {t('addStaff')}

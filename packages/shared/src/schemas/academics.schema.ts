@@ -21,6 +21,7 @@ export const updateAcademicYearSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   isCurrent: z.boolean().optional(),
+  isClosed: z.boolean().optional(),
 });
 
 export const createTermSchema = z.object({
@@ -102,6 +103,13 @@ export const listTimetableQuerySchema = z.object({
   dayOfWeek: dayOfWeekEnum.optional(),
 });
 
+export const createSubstitutionSchema = z.object({
+  timetableSlotId: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  substituteTeacherId: z.string().uuid(),
+  reason: z.string().trim().min(5).max(300),
+});
+
 export type DayOfWeekValue = z.infer<typeof dayOfWeekEnum>;
 export type CreateAcademicYearInput = z.infer<typeof createAcademicYearSchema>;
 export type UpdateAcademicYearInput = z.infer<typeof updateAcademicYearSchema>;
@@ -114,3 +122,4 @@ export type AssignSubjectTeacherInput = z.infer<typeof assignSubjectTeacherSchem
 export type CreateTimetableSlotInput = z.infer<typeof createTimetableSlotSchema>;
 export type UpdateTimetableSlotInput = z.infer<typeof updateTimetableSlotSchema>;
 export type ListTimetableQuery = z.infer<typeof listTimetableQuerySchema>;
+export type CreateSubstitutionInput = z.infer<typeof createSubstitutionSchema>;

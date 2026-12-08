@@ -8,6 +8,8 @@
   "nav": {
     "dashboard": "Dashboard",
     "academics": "Academics & Timetable",
+    "admissions": "Admissions",
+    "communications": "Notices & Messages",
     "staff": "Staff",
     "students": "Students",
     "attendance": "Attendance",
@@ -91,6 +93,21 @@
     "status": "Status",
     "revealHrPii": "Reveal HR/Bank PII (Audit Logged)",
     "exportCsv": "Export Directory (CSV)",
-    "addStaff": "Onboard Staff Member"
+    "addStaff": "Send Staff Invite"
+  },
+  "admissions": {
+    "title": "Admissions Enquiries & Applications",
+    "enquiries": "Public & Walk-In Enquiries",
+    "applications": "Applications Pipeline",
+    "approve": "Approve",
+    "convert": "Enroll Student"
+  },
+  "communications": {
+    "title": "Communications, Broadcasts & Inbox",
+    "createMessage": "Send Notice / Message",
+    "pendingApproval": "Pending Broadcast Approval",
+    "approveBroadcast": "Approve & Dispatch",
+    "notifications": "My In-App Notifications",
+    "markRead": "Mark Read"
   }
 }

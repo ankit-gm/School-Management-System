@@ -16,10 +16,12 @@ import {
   ACTIONS,
   createStaffSchema,
   listStaffQuerySchema,
+  offboardStaffSchema,
   RESOURCES,
   updateStaffSchema,
   type CreateStaffInput,
   type ListStaffQuery,
+  type OffboardStaffInput,
   type UpdateStaffInput,
 } from '@sms/shared';
 import type { Request } from 'express';
@@ -109,6 +111,22 @@ export class StaffController {
     @Req() req: Request & { requestId?: string },
   ) {
     return this.staffService.updateStaff(actor, id, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
+  }
+
+  @Post(':id/offboard')
+  @CheckPolicies({ resource: RESOURCES.STAFF, action: ACTIONS.UPDATE })
+  @ApiOperation({ summary: 'Offboard staff: revoke sessions/tokens, flag assignments, clear TeacherDirectory' })
+  offboardStaff(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(offboardStaffSchema)) body: OffboardStaffInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.staffService.offboardStaff(actor, id, body.reason, {
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,

@@ -165,6 +165,45 @@ enum DayOfWeek {
   SATURDAY
 }
 
+enum SubstitutionStatus {
+  ASSIGNED
+  CANCELLED
+}
+
+enum EnquiryStatus {
+  NEW
+  CONTACTED
+  CONVERTED
+  CLOSED
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  ENROLLED
+}
+
+enum AnnouncementStatus {
+  PENDING_APPROVAL
+  PUBLISHED
+  REJECTED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
 model User {
   id                  String     @id @default(uuid())
   email               String     @unique
@@ -195,8 +234,25 @@ model User {
   uploadedDocuments StudentDocument[]
   enteredResults    ExamResult[]
   recordedPayments  Payment[]
+  inviteTokens      UserInviteToken[]
+  notifications     Notification[]
 
   @@map("users")
+}
+
+model UserInviteToken {
+  id          String    @id @default(uuid())
+  userId      String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_invite_tokens")
 }
 
 model Role {
@@ -306,16 +362,19 @@ model AcademicYear {
   startDate DateTime
   endDate   DateTime
   isCurrent Boolean   @default(false)
+  isClosed  Boolean   @default(false)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  terms          Term[]
-  classSections  ClassSection[]
-  enrollments    StudentEnrollment[]
-  feeStructures  FeeStructure[]
-  invoices       Invoice[]
-  timetableSlots TimetableSlot[]
+  terms                Term[]
+  classSections        ClassSection[]
+  enrollments          StudentEnrollment[]
+  feeStructures        FeeStructure[]
+  invoices             Invoice[]
+  timetableSlots       TimetableSlot[]
+  admissionEnquiries   AdmissionEnquiry[]
+  admissionApps        AdmissionApplication[]
 
   @@map("academic_years")
 }
@@ -345,8 +404,10 @@ model GradeLevel {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
-  classSections ClassSection[]
-  feeStructures FeeStructure[]
+  classSections      ClassSection[]
+  feeStructures      FeeStructure[]
+  admissionEnquiries AdmissionEnquiry[]
+  admissionApps      AdmissionApplication[]
 
   @@map("grade_levels")
 }
@@ -367,19 +428,20 @@ model StaffProfile {
   updatedAt            DateTime    @updatedAt
   deletedAt            DateTime?
 
-  user                    User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  homeroomSections        ClassSection[]        @relation("ClassTeacher")
+  user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  homeroomSections        ClassSection[]          @relation("ClassTeacher")
   classSubjectAssignments ClassSubjectTeacher[]
   timetableSlots          TimetableSlot[]
+  originalSubstitutions   TimetableSubstitution[] @relation("OriginalTeacher")
+  substituteSubstitutions TimetableSubstitution[] @relation("SubstituteTeacher")
 
   @@map("staff_profiles")
 }
 
 model TeacherDirectory {
-  id           String   @id
-  employeeCode String   @unique
-  displayName  String
-  updatedAt    DateTime @updatedAt
+  id          String   @id
+  displayName String
+  updatedAt   DateTime @updatedAt
 
   @@map("teacher_directory")
 }
@@ -388,11 +450,12 @@ model ClassSection {
   id             String    @id @default(uuid())
   academicYearId String
   gradeLevelId   String
-  name           String
-  capacity       Int       @default(40)
-  classTeacherId String?
-  roomNumber     String?
-  createdAt      DateTime  @default(now())
+  name                 String
+  capacity             Int       @default(40)
+  classTeacherId       String?
+  roomNumber           String?
+  reassignmentRequired Boolean   @default(false)
+  createdAt            DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   deletedAt      DateTime?
 
@@ -441,23 +504,46 @@ model TimetableSlot {
   updatedAt      DateTime  @updatedAt
   deletedAt      DateTime?
 
-  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
-  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
-  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  teacher      StaffProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  academicYear  AcademicYear            @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classSection  ClassSection            @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject       Subject                 @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher       StaffProfile            @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  substitutions TimetableSubstitution[]
 
   @@index([classSectionId, dayOfWeek])
   @@index([teacherId, dayOfWeek])
   @@map("timetable_slots")
 }
 
+model TimetableSubstitution {
+  id                  String             @id @default(uuid())
+  timetableSlotId     String
+  date                DateTime           @db.Date
+  originalTeacherId   String
+  substituteTeacherId String
+  reason              String
+  status              SubstitutionStatus @default(ASSIGNED)
+  assignedById        String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  timetableSlot     TimetableSlot @relation(fields: [timetableSlotId], references: [id], onDelete: Cascade)
+  originalTeacher   StaffProfile  @relation("OriginalTeacher", fields: [originalTeacherId], references: [id], onDelete: Cascade)
+  substituteTeacher StaffProfile  @relation("SubstituteTeacher", fields: [substituteTeacherId], references: [id], onDelete: Cascade)
+
+  @@index([date])
+  @@index([substituteTeacherId, date])
+  @@map("timetable_substitutions")
+}
+
 model ClassSubjectTeacher {
-  id             String    @id @default(uuid())
-  classSectionId String
-  subjectId      String
-  staffProfileId String
-  createdAt      DateTime  @default(now())
-  deletedAt      DateTime?
+  id                   String    @id @default(uuid())
+  classSectionId       String
+  subjectId            String
+  staffProfileId       String
+  reassignmentRequired Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+  deletedAt            DateTime?
 
   classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
   subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
@@ -938,4 +1024,137 @@ model SchoolSetting {
   updatedAt   DateTime @updatedAt
 
   @@map("school_settings")
+}
+
+model AdmissionEnquiry {
+  id                String        @id @default(uuid())
+  enquiryNumber     String        @unique
+  applicantName     String
+  guardianName      String
+  guardianPhone     String
+  guardianEmail     String?
+  targetGradeId     String
+  academicYearId    String
+  source            String        @default("WEBSITE")
+  status            EnquiryStatus @default(NEW)
+  assignedToId      String?
+  notes             String?
+  consentGranted    Boolean       @default(false)
+  consentVersion    String?
+  consentIpAddress  String?
+  consentRecordedAt DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  deletedAt         DateTime?
+
+  targetGrade  GradeLevel             @relation(fields: [targetGradeId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear           @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  applications AdmissionApplication[]
+
+  @@index([status])
+  @@map("admission_enquiries")
+}
+
+model AdmissionApplication {
+  id                   String            @id @default(uuid())
+  applicationNumber    String            @unique
+  enquiryId            String?
+  academicYearId       String
+  targetGradeId        String
+  applicantFirstName   String
+  applicantLastName    String
+  dob                  DateTime          @db.Date
+  gender               Gender
+  guardianFirstName    String
+  guardianLastName     String
+  guardianPhone        String
+  guardianEmail        String?
+  guardianRelationship RelationshipType
+  govIdEncrypted       String?
+  govIdHmac            String?
+  healthAlert          String?
+  address              String?
+  dedupKey             String            @unique
+  consentVersion       String            @default("v1.0")
+  consentMethod        ConsentVerificationMethod @default(SIGNED_FORM)
+  consentIpAddress     String?
+  status               ApplicationStatus @default(SUBMITTED)
+  reviewedById         String?
+  reviewedAt           DateTime?
+  decisionNotes        String?
+  onboardedStudentId   String?           @unique
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  deletedAt            DateTime?
+
+  enquiry      AdmissionEnquiry?   @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+  academicYear AcademicYear        @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  targetGrade  GradeLevel          @relation(fields: [targetGradeId], references: [id], onDelete: Cascade)
+  documents    AdmissionDocument[]
+
+  @@index([status])
+  @@index([govIdHmac])
+  @@map("admission_applications")
+}
+
+model AdmissionDocument {
+  id            String       @id @default(uuid())
+  applicationId String
+  type          DocumentType
+  fileName      String
+  mimeType      String
+  sizeBytes     Int
+  objectKey     String
+  sha256        String
+  uploadedByIp  String?
+  createdAt     DateTime     @default(now())
+  deletedAt     DateTime?
+
+  application AdmissionApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+  @@map("admission_documents")
+}
+
+model Announcement {
+  id                   String             @id @default(uuid())
+  title                String
+  body                 String
+  audienceRoles        Json
+  targetClassSectionId String?
+  channels             Json
+  status               AnnouncementStatus @default(PENDING_APPROVAL)
+  isBroadcast          Boolean            @default(false)
+  createdById          String
+  approvedById         String?
+  approvedAt           DateTime?
+  rejectionReason      String?
+  publishedAt          DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  deletedAt            DateTime?
+
+  notifications Notification[]
+
+  @@index([status])
+  @@map("announcements")
+}
+
+model Notification {
+  id                String              @id @default(uuid())
+  announcementId    String?
+  recipientUserId   String
+  channel           NotificationChannel
+  title             String
+  body              String
+  deliveryStatus    NotificationStatus  @default(QUEUED)
+  providerMessageId String?
+  readAt            DateTime?
+  createdAt         DateTime            @default(now())
+
+  announcement  Announcement? @relation(fields: [announcementId], references: [id], onDelete: SetNull)
+  recipientUser User          @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([recipientUserId, readAt])
+  @@map("notifications")
 }

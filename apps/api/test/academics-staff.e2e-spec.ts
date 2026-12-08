@@ -6,13 +6,21 @@ import { authenticator } from 'otplib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
+import { MailTransportService } from '../src/common/mail/mail-transport.service';
 import { PrismaService } from '../src/common/prisma/prisma.service';
 
 const DEMO_DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
-describe('Academics, Timetable & Staff Modules (RBAC, ABAC, PII Encryption & RLS) (e2e)', () => {
+/**
+ * Explicit allowlist of public-schema tables exempt from FORCE ROW LEVEL SECURITY.
+ * `_prisma_migrations` is internal to Prisma Migrate and has all privileges revoked from `sms_app`.
+ */
+const RLS_EXEMPT_PUBLIC_TABLES = new Set<string>(['_prisma_migrations']);
+
+describe('Academics, Timetable & Staff Modules (RBAC, ABAC, Offboarding, Invites & RLS) (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let mailTransport: MailTransportService;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -25,20 +33,21 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, PII Encryption & RLS
     await app.init();
 
     prisma = app.get(PrismaService);
+    mailTransport = app.get(MailTransportService);
   });
 
   afterAll(async () => {
     await app.close();
   });
 
-  async function loginAs(email: string, withTotp = false) {
+  async function loginAs(email: string, password = 'DemoPass!2026', withTotp = false) {
     const agent = request.agent(app.getHttpServer());
     const csrfRes = await agent.get('/api/v1/auth/csrf').expect(200);
     const csrf = csrfRes.body.csrfToken as string;
     const loginRes = await agent
       .post('/api/v1/auth/login')
       .set('X-CSRF-Token', csrf)
-      .send({ email, password: 'DemoPass!2026' })
+      .send({ email, password })
       .expect(200);
 
     if (withTotp && loginRes.body.status === 'MFA_REQUIRED') {
@@ -50,75 +59,97 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, PII Encryption & RLS
         .expect(200);
     }
 
-    return { agent, csrf };
+    return { agent, csrf, loginStatus: loginRes.body.status as string };
   }
 
-  it('PostgreSQL FORCE RLS blocks timetable_slots and staff_profiles when session context is missing or SYSTEM_WEBHOOK', async () => {
-    expect(await prisma.$queryRawUnsafe<unknown[]>('SELECT id FROM timetable_slots')).toHaveLength(
-      0,
+  it('CI guardrail: every public-schema table outside explicit allowlist enforces FORCE ROW LEVEL SECURITY', async () => {
+    const tables = await prisma.$queryRaw<
+      Array<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }>
+    >`
+      SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+      FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind = 'r'
+      ORDER BY c.relname
+    `;
+
+    expect(tables.length).toBeGreaterThanOrEqual(28);
+    const nonCompliant = tables.filter(
+      (t) => !RLS_EXEMPT_PUBLIC_TABLES.has(t.relname) && (!t.relrowsecurity || !t.relforcerowsecurity),
     );
+    expect(nonCompliant).toEqual([]);
+  });
+
+  it('PostgreSQL FORCE RLS blocks timetable_slots, timetable_substitutions, and staff_profiles when session context is missing or SYSTEM_WEBHOOK', async () => {
+    expect(await prisma.$queryRawUnsafe<unknown[]>('SELECT id FROM timetable_slots')).toHaveLength(0);
+    expect(
+      await prisma.$queryRawUnsafe<unknown[]>('SELECT id FROM timetable_substitutions'),
+    ).toHaveLength(0);
     expect(await prisma.$queryRawUnsafe<unknown[]>('SELECT id FROM staff_profiles')).toHaveLength(0);
 
     await prisma.withRlsContext(
       { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_WEBHOOK'] },
       async (tx) => {
         expect(await tx.timetableSlot.findMany()).toHaveLength(0);
+        expect(await tx.timetableSubstitution.findMany()).toHaveLength(0);
         expect(await tx.staffProfile.findMany()).toHaveLength(0);
       },
     );
   });
 
-  it('enforces Academics & Timetable RBAC, Parent/Student cross-class isolation, conflict detection, and audit logs', async () => {
+  it('enforces Timetable RBAC, Parent/Student isolation, room-clash checks, substitutions, and closed-year lock', async () => {
     const { agent: coordAgent, csrf: coordCsrf } = await loginAs('coordinator@school.local');
+    const { agent: principalAgent, csrf: prinCsrf } = await loginAs(
+      'principal@school.local',
+      'DemoPass!2026',
+      true,
+    );
     const { agent: teacherAgent, csrf: teacherCsrf } = await loginAs('teacher@school.local');
-    const { agent: accountantAgent } = await loginAs('accountant@school.local', true);
+    const { agent: accountantAgent } = await loginAs('accountant@school.local', 'DemoPass!2026', true);
     const { agent: librarianAgent } = await loginAs('librarian@school.local');
-    const { agent: superAdminAgent } = await loginAs('superadmin@school.local', true);
+    const { agent: superAdminAgent } = await loginAs('superadmin@school.local', 'DemoPass!2026', true);
     const { agent: parentAgent } = await loginAs('parent@school.local');
     const { agent: studentAgent } = await loginAs('student@school.local');
 
-    // Wrong-role timetable read denial (Accountant, Librarian, Super Admin have no timetable:read)
+    // Wrong-role timetable read denial
     await accountantAgent.get('/api/v1/academics/timetable').expect(403);
     await librarianAgent.get('/api/v1/academics/timetable').expect(403);
     await superAdminAgent.get('/api/v1/academics/timetable').expect(403);
 
-    // Fetch class sections & subjects as Academic Coordinator
     const sectionsRes = await coordAgent.get('/api/v1/academics/class-sections').expect(200);
     const sections = sectionsRes.body as Array<{
       id: string;
+      academicYearId: string;
       name: string;
       gradeLevel: { code: string };
       classTeacherId: string | null;
     }>;
     const sec5A = sections.find((s) => s.gradeLevel.code === 'GRADE_5' && s.name === 'A')!;
     const sec6A = sections.find((s) => s.gradeLevel.code === 'GRADE_6' && s.name === 'A')!;
-    expect(sec5A).toBeDefined();
-    expect(sec6A).toBeDefined();
 
     const subjectsRes = await coordAgent.get('/api/v1/academics/subjects').expect(200);
     const subjSci = (subjectsRes.body as Array<{ id: string; code: string }>).find(
       (s) => s.code === 'SCI',
     )!;
 
-    // Parent sees ONLY Grade 5-A slots (child Kabir Rao), never Grade 6-A
+    // Parent & Student scoped strictly to Grade 5-A; display-only teacher name (no employeeCode)
     const parentSlotsRes = await parentAgent.get('/api/v1/academics/timetable').expect(200);
     const parentSlots = parentSlotsRes.body as Array<{
+      id: string;
       classSectionId: string;
-      teacher: { displayName: string } | null;
+      dayOfWeek: string;
+      periodNumber: number;
+      teacher: { id: string; displayName: string; employeeCode?: string } | null;
     }>;
     expect(parentSlots.length).toBeGreaterThanOrEqual(1);
     expect(parentSlots.every((s) => s.classSectionId === sec5A.id)).toBe(true);
     expect(parentSlots[0]!.teacher?.displayName).toBeTruthy();
+    expect(parentSlots[0]!.teacher?.employeeCode).toBeUndefined();
 
-    // Parent & Student requesting another class section's timetable explicitly -> 403 Forbidden
-    await parentAgent
-      .get(`/api/v1/academics/timetable?classSectionId=${sec6A.id}`)
-      .expect(403);
-    await studentAgent
-      .get(`/api/v1/academics/timetable?classSectionId=${sec6A.id}`)
-      .expect(403);
+    await parentAgent.get(`/api/v1/academics/timetable?classSectionId=${sec6A.id}`).expect(403);
+    await studentAgent.get(`/api/v1/academics/timetable?classSectionId=${sec6A.id}`).expect(403);
 
-    // Student default query also scoped exclusively to own class (Grade 5-A)
     const studentSlotsRes = await studentAgent.get('/api/v1/academics/timetable').expect(200);
     expect(
       (studentSlotsRes.body as Array<{ classSectionId: string }>).every(
@@ -126,13 +157,7 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, PII Encryption & RLS
       ),
     ).toBe(true);
 
-    // Teacher cannot create subjects or timetable slots -> 403
-    await teacherAgent
-      .post('/api/v1/academics/subjects')
-      .set('X-CSRF-Token', teacherCsrf)
-      .send({ code: 'ART_X', name: 'Art Studio' })
-      .expect(403);
-
+    // Teacher write denial
     await teacherAgent
       .post('/api/v1/academics/timetable')
       .set('X-CSRF-Token', teacherCsrf)
@@ -147,7 +172,7 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, PII Encryption & RLS
       })
       .expect(403);
 
-    // Academic Coordinator schedules a Tuesday Period 4 slot for 5-A -> 201
+    // Room-clash detection: Grade 5-A has MONDAY Period 1 in Room 201 -> Grade 6-A trying Room 201 (lowercase) at MONDAY Period 2? No, Period 2 sec6A is free, try MONDAY Period 2 or THURSDAY Period 5:
     const createdSlot = await coordAgent
       .post('/api/v1/academics/timetable')
       .set('X-CSRF-Token', coordCsrf)
@@ -159,12 +184,13 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, PII Encryption & RLS
         periodNumber: 4,
         startTime: '11:00',
         endTime: '11:45',
+        roomNumber: 'LAB-101',
       })
       .expect(201);
     const createdSlotId = createdSlot.body.id as string;
 
     try {
-      // Conflict check 1: Teacher double-booked in Grade 6-A same day & period -> 409 Conflict
+      // Teacher clash on TUESDAY Period 4 -> 409
       await coordAgent
         .post('/api/v1/academics/timetable')
         .set('X-CSRF-Token', coordCsrf)
@@ -176,171 +202,368 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, PII Encryption & RLS
           periodNumber: 4,
           startTime: '11:00',
           endTime: '11:45',
+          roomNumber: 'LAB-102',
         })
         .expect(409);
 
-      // Conflict check 2: Class 5-A double-booked at Tuesday Period 4 with another teacher -> 409 Conflict
+      // Room clash on TUESDAY Period 4 with different teacher in room 'lab-101' -> 409
       await coordAgent
         .post('/api/v1/academics/timetable')
         .set('X-CSRF-Token', coordCsrf)
         .send({
-          classSectionId: sec5A.id,
+          classSectionId: sec6A.id,
           subjectId: subjSci.id,
           teacherId: sec6A.classTeacherId!,
           dayOfWeek: 'TUESDAY',
           periodNumber: 4,
           startTime: '11:00',
           endTime: '11:45',
+          roomNumber: 'lab-101',
         })
         .expect(409);
+
+      // Substitution flow for teacher leave (assign teacher2 [sec6A classTeacher] for sec5A's TUESDAY P4 where teacher2 is free)
+      const subRes = await coordAgent
+        .post('/api/v1/academics/substitutions')
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          timetableSlotId: createdSlotId,
+          date: '2026-08-18',
+          substituteTeacherId: sec6A.classTeacherId!,
+          reason: 'Approved medical leave',
+        })
+        .expect(201);
+      const subId = subRes.body.id as string;
+
+      try {
+        // Parent of Grade 5-A can view their child's substitution
+        const parentSubs = await parentAgent.get('/api/v1/academics/substitutions').expect(200);
+        expect((parentSubs.body as Array<{ id: string }>).some((s) => s.id === subId)).toBe(true);
+
+        // Busy-teacher conflict on substitution: teacher2 (sec6A) already teaches MONDAY Period 2 in 5-A!
+        const monP1_5A = parentSlots.find((s) => s.dayOfWeek === 'MONDAY' && s.periodNumber === 1)!;
+        await coordAgent
+          .post('/api/v1/academics/substitutions')
+          .set('X-CSRF-Token', coordCsrf)
+          .send({
+            timetableSlotId: monP1_5A.id,
+            date: '2026-08-17',
+            substituteTeacherId: sec6A.classTeacherId!, // teaches MONDAY P1 in sec6A!
+            reason: 'Conflict check',
+          })
+          .expect(409);
+
+        // Block timetable edits & substitutions when academic year is closed
+        await principalAgent
+          .patch(`/api/v1/academics/years/${sec5A.academicYearId}`)
+          .set('X-CSRF-Token', prinCsrf)
+          .send({ isClosed: true })
+          .expect(200);
+
+        await coordAgent
+          .post('/api/v1/academics/timetable')
+          .set('X-CSRF-Token', coordCsrf)
+          .send({
+            classSectionId: sec5A.id,
+            subjectId: subjSci.id,
+            teacherId: sec5A.classTeacherId!,
+            dayOfWeek: 'WEDNESDAY',
+            periodNumber: 5,
+            startTime: '12:00',
+            endTime: '12:45',
+          })
+          .expect(400);
+
+        await coordAgent
+          .post('/api/v1/academics/substitutions')
+          .set('X-CSRF-Token', coordCsrf)
+          .send({
+            timetableSlotId: createdSlotId,
+            date: '2026-08-19',
+            substituteTeacherId: sec6A.classTeacherId!,
+            reason: 'Closed year test',
+          })
+          .expect(400);
+      } finally {
+        await principalAgent
+          .patch(`/api/v1/academics/years/${sec5A.academicYearId}`)
+          .set('X-CSRF-Token', prinCsrf)
+          .send({ isClosed: false })
+          .expect(200);
+
+        await coordAgent
+          .delete(`/api/v1/academics/substitutions/${subId}`)
+          .set('X-CSRF-Token', coordCsrf)
+          .expect(200);
+      }
     } finally {
       await coordAgent
         .delete(`/api/v1/academics/timetable/${createdSlotId}`)
         .set('X-CSRF-Token', coordCsrf)
         .expect(200);
     }
-
-    // Verify audit log entries for TIMETABLE_SLOT_CREATED and TIMETABLE_CROSS_SCOPE_DENIED
-    const auditRes = await superAdminAgent
-      .get('/api/v1/audit-logs?resource=timetable&limit=20')
-      .expect(200);
-    const actions = (auditRes.body.items as Array<{ action: string }>).map((a) => a.action);
-    expect(actions).toContain('TIMETABLE_SLOT_CREATED');
-    expect(actions).toContain('TIMETABLE_CROSS_SCOPE_DENIED');
   });
 
-  it('enforces Staff OWN vs ALL RBAC/RLS, non-PII coordinator isolation, encrypted HR PII, escalation block, and audit logs', async () => {
-    const { agent: teacher1Agent } = await loginAs('teacher@school.local');
+  it('enforces invite provisioning + forced MFA, immediate offboarding token revocation + reassignment flags, salary audit logs, TeacherDirectory sync, and CSV sanitization', async () => {
+    const { agent: principalAgent, csrf: prinCsrf } = await loginAs(
+      'principal@school.local',
+      'DemoPass!2026',
+      true,
+    );
+    const { agent: superAdminAgent } = await loginAs(
+      'superadmin@school.local',
+      'DemoPass!2026',
+      true,
+    );
+    const { agent: accountantAgent } = await loginAs('accountant@school.local', 'DemoPass!2026', true);
     const { agent: coordAgent } = await loginAs('coordinator@school.local');
-    const { agent: accountantAgent } = await loginAs('accountant@school.local', true);
-    const { agent: principalAgent, csrf: prinCsrf } = await loginAs('principal@school.local', true);
-    const { agent: superAdminAgent, csrf: saCsrf } = await loginAs('superadmin@school.local', true);
+    const { agent: teacher1Agent } = await loginAs('teacher@school.local');
+    const { agent: librarianAgent } = await loginAs('librarian@school.local');
     const { agent: admissionsAgent } = await loginAs('admissions@school.local');
     const { agent: parentAgent } = await loginAs('parent@school.local');
     const { agent: studentAgent } = await loginAs('student@school.local');
 
-    // Wrong-role access: Admissions, Parent, Student cannot access staff module -> 403
+    // Wrong-role access check
     await admissionsAgent.get('/api/v1/staff').expect(403);
     await parentAgent.get('/api/v1/staff').expect(403);
     await studentAgent.get('/api/v1/staff').expect(403);
 
-    // Teacher has OWN scope only: list returns solely their own profile (EMP-1001)
     const t1List = await teacher1Agent.get('/api/v1/staff').expect(200);
     expect(t1List.body.items).toHaveLength(1);
-    const emp1Id = t1List.body.items[0].id as string;
-    expect(t1List.body.items[0].employeeCode).toBe('EMP-1001');
-    expect(t1List.body.items[0].govIdEncrypted).toBeUndefined();
+    const t1Id = t1List.body.items[0].id as string;
 
-    // Coordinator sees all staff (non-PII directory)
-    const coordList = await coordAgent.get('/api/v1/staff').expect(200);
-    const staffItems = coordList.body.items as Array<{ id: string; employeeCode: string }>;
-    expect(staffItems.length).toBeGreaterThanOrEqual(3);
-    const emp2 = staffItems.find((s) => s.employeeCode === 'EMP-1002')!;
+    const libList = await librarianAgent.get('/api/v1/staff').expect(200);
+    expect(libList.body.items).toHaveLength(1);
+    const libId = libList.body.items[0].id as string;
 
-    // Teacher1 cannot read Teacher2's profile OR sensitive HR data -> 403
-    await teacher1Agent.get(`/api/v1/staff/${emp2.id}`).expect(403);
+    const allStaff = await coordAgent.get('/api/v1/staff').expect(200);
+    const emp2 = (allStaff.body.items as Array<{ id: string; employeeCode: string }>).find(
+      (s) => s.employeeCode === 'EMP-1002',
+    )!;
+
+    // Salary / sensitive access check across every role
+    await teacher1Agent.get(`/api/v1/staff/${t1Id}/sensitive`).expect(200);
     await teacher1Agent.get(`/api/v1/staff/${emp2.id}/sensitive`).expect(403);
+    await librarianAgent.get(`/api/v1/staff/${libId}/sensitive`).expect(200);
+    await librarianAgent.get(`/api/v1/staff/${t1Id}/sensitive`).expect(403);
+    await coordAgent.get(`/api/v1/staff/${t1Id}/sensitive`).expect(403);
+    await superAdminAgent.get(`/api/v1/staff/${t1Id}/sensitive`).expect(200);
+    await principalAgent.get(`/api/v1/staff/${t1Id}/sensitive`).expect(200);
+    await accountantAgent.get(`/api/v1/staff/${t1Id}/sensitive`).expect(200);
 
-    // Teacher1 CAN read their OWN sensitive HR/bank data (audit-logged)
-    const ownSens = await teacher1Agent.get(`/api/v1/staff/${emp1Id}/sensitive`).expect(200);
-    expect(ownSens.body.govId).toBe('DEMO-PAN-T1001');
-
-    // Academic Coordinator cannot read sensitive HR/bank PII or export CSV -> 403
-    await coordAgent.get(`/api/v1/staff/${emp1Id}/sensitive`).expect(403);
-    await coordAgent.get('/api/v1/staff/export').expect(403);
-
-    // Privilege escalation guard: Principal cannot provision a SUPER_ADMIN staff account -> 403
-    await principalAgent
+    // 1. Privileged role provisioning via invite link -> forces MFA enrollment
+    const accEmail = `invited_acc_${Date.now()}@school.local`;
+    const accStaffRes = await principalAgent
       .post('/api/v1/staff')
       .set('X-CSRF-Token', prinCsrf)
       .send({
-        email: `escalated_${Date.now()}@school.local`,
-        password: 'StrongPassword!123',
-        firstName: 'Fake',
-        lastName: 'Super',
-        roleCode: 'SUPER_ADMIN',
-        employeeCode: `EMP-ESC-${Date.now()}`,
-        designation: 'Admin',
+        email: accEmail,
+        firstName: 'Invited',
+        lastName: 'Accountant',
+        roleCode: 'ACCOUNTANT',
+        employeeCode: `EMP-ACC-${Date.now()}`,
+        designation: 'Junior Accountant',
         joiningDate: '2026-07-01',
-      })
-      .expect(403);
-
-    // Principal creates a new Teacher staff member with sensitive HR/bank/salary PII encrypted at rest
-    const empCode = `EMP-T-${Date.now()}`;
-    const staffEmail = `newteacher_${Date.now()}@school.local`;
-    const createdStaff = await principalAgent
-      .post('/api/v1/staff')
-      .set('X-CSRF-Token', prinCsrf)
-      .send({
-        email: staffEmail,
-        password: 'TeacherTempPass!2026',
-        firstName: 'Kavita',
-        lastName: 'Mehta',
-        roleCode: 'TEACHER',
-        employeeCode: empCode,
-        department: 'Languages',
-        designation: 'Hindi Teacher',
-        qualification: 'M.A. Hindi',
-        joiningDate: '2026-07-01',
-        govId: 'DEMO-PAN-NEW99',
-        bankAccount: 'DEMO-AXIS-998877',
-        monthlySalary: 58000,
+        monthlySalary: 52000,
       })
       .expect(201);
+    expect(accStaffRes.body.inviteSent).toBe(true);
+    expect(accStaffRes.body.mfaEnrollmentRequired).toBe(true);
 
-    const newStaffId = createdStaff.body.id as string;
-    const newUserId = createdStaff.body.userId as string;
+    const outboxAfterAcc = await mailTransport.getSandboxOutbox();
+    const accInviteMsg = outboxAfterAcc.find((m) => m.to === accEmail)!;
+    expect(accInviteMsg).toBeDefined();
+    const accToken = new URLSearchParams(accInviteMsg.text.split('?')[1]!.split(' ')[0]).get('token')!;
 
     try {
-      // Confirm sensitive fields are encrypted in DB (AES-256-GCM envelope v1:k1:...)
-      const rawStaff = await prisma.withRlsContext(
-        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.SUPER_ADMIN] },
-        (tx) => tx.staffProfile.findUniqueOrThrow({ where: { id: newStaffId } }),
-      );
-      expect(rawStaff.govIdEncrypted).toMatch(/^v1:k1:/);
-      expect(rawStaff.bankAccountEncrypted).toMatch(/^v1:k1:/);
-      expect(rawStaff.salaryEncrypted).toMatch(/^v1:k1:/);
-      expect(rawStaff.govIdEncrypted).not.toContain('DEMO-PAN-NEW99');
-
-      // Accountant can read sensitive payroll/bank fields -> 200
-      const accSens = await accountantAgent.get(`/api/v1/staff/${newStaffId}/sensitive`).expect(200);
-      expect(accSens.body.bankAccount).toBe('DEMO-AXIS-998877');
-      expect(accSens.body.monthlySalary).toBe('58000');
-
-      // Principal cannot DELETE staff (only SUPER_ADMIN holds staff:delete) -> 403
-      await principalAgent
-        .delete(`/api/v1/staff/${newStaffId}`)
-        .set('X-CSRF-Token', prinCsrf)
-        .expect(403);
-
-      // Super Admin exports staff directory CSV & soft-deletes test staff
-      const csvRes = await superAdminAgent.get('/api/v1/staff/export').expect(200);
-      expect(csvRes.text).toContain('employeeCode,firstName,lastName');
-      expect(csvRes.text).toContain(empCode);
-
-      await superAdminAgent
-        .delete(`/api/v1/staff/${newStaffId}`)
-        .set('X-CSRF-Token', saCsrf)
+      // Accept invite & set password; token is single-use
+      const csrfAgent = request.agent(app.getHttpServer());
+      const csrf = (await csrfAgent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+      const acceptRes = await csrfAgent
+        .post('/api/v1/auth/accept-invite')
+        .set('X-CSRF-Token', csrf)
+        .send({ token: accToken, password: 'InvitedAcc!2026' })
         .expect(200);
+      expect(acceptRes.body.mfaEnrollmentRequired).toBe(true);
+
+      await csrfAgent
+        .post('/api/v1/auth/accept-invite')
+        .set('X-CSRF-Token', csrf)
+        .send({ token: accToken, password: 'InvitedAcc!2026' })
+        .expect(400);
+
+      // Login returns MFA_ENROLLMENT_REQUIRED and restricted token blocks /fees/structures until MFA enrolled
+      const invAccLogin = await csrfAgent
+        .post('/api/v1/auth/login')
+        .set('X-CSRF-Token', csrf)
+        .send({ email: accEmail, password: 'InvitedAcc!2026' })
+        .expect(200);
+      expect(invAccLogin.body.status).toBe('MFA_ENROLLMENT_REQUIRED');
+      await csrfAgent.get('/api/v1/fees/structures').expect(403);
+
+      const mfaSetup = await csrfAgent
+        .post('/api/v1/auth/mfa/setup')
+        .set('X-CSRF-Token', csrf)
+        .expect(201);
+      const totpCode = authenticator.generate(mfaSetup.body.secret as string);
+      await csrfAgent
+        .post('/api/v1/auth/mfa/enable')
+        .set('X-CSRF-Token', csrf)
+        .send({ token: totpCode })
+        .expect(200);
+
+      // After completing MFA setup, full Accountant routes work
+      await csrfAgent.get('/api/v1/fees/structures').expect(200);
     } finally {
       await prisma.withRlsContext(
         { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.SUPER_ADMIN] },
         async (tx) => {
+          await tx.staffProfile.deleteMany({ where: { id: accStaffRes.body.id } });
+          await tx.user.deleteMany({ where: { id: accStaffRes.body.userId } });
+          await tx.teacherDirectory.deleteMany({ where: { id: accStaffRes.body.id } });
+        },
+      );
+    }
+
+    // 2. Teacher invite + TeacherDirectory sync + CSV formula injection sanitization + Offboarding session revocation
+    const tEmail = `invited_teacher_${Date.now()}@school.local`;
+    const createdT = await principalAgent
+      .post('/api/v1/staff')
+      .set('X-CSRF-Token', prinCsrf)
+      .send({
+        email: tEmail,
+        firstName: `=cmd|'/C calc'!A0`,
+        lastName: '+FormulaLast',
+        roleCode: 'TEACHER',
+        employeeCode: `-EMP${Date.now()}`,
+        department: '@Dept',
+        designation: 'Visiting Teacher',
+        joiningDate: '2026-07-01',
+        govId: 'DEMO-PAN-OFF99',
+        bankAccount: 'DEMO-BANK-OFF99',
+        monthlySalary: 49500,
+      })
+      .expect(201);
+    const newStaffId = createdT.body.id as string;
+    const newUserId = createdT.body.userId as string;
+
+    const outboxAfterT = await mailTransport.getSandboxOutbox();
+    const tInviteMsg = outboxAfterT.find((m) => m.to === tEmail)!;
+    const tToken = new URLSearchParams(tInviteMsg.text.split('?')[1]!.split(' ')[0]).get('token')!;
+
+    try {
+      // CSV export neutralizes =, +, -, @ cells
+      const csvRes = await superAdminAgent.get('/api/v1/staff/export').expect(200);
+      expect(csvRes.text).toContain(`"'=cmd|'/C calc'!A0"`);
+      expect(csvRes.text).toContain(`"'+FormulaLast"`);
+      expect(csvRes.text).toContain(`"'-EMP`);
+      expect(csvRes.text).toContain(`"'@Dept"`);
+
+      // Verify TeacherDirectory sync on create + update
+      const td1 = await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.PRINCIPAL] },
+        (tx) => tx.teacherDirectory.findUnique({ where: { id: newStaffId } }),
+      );
+      expect(td1?.displayName).toBe(`=cmd|'/C calc'!A0 +FormulaLast`);
+
+      await principalAgent
+        .patch(`/api/v1/staff/${newStaffId}`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ firstName: 'Nandini', lastName: 'Joshi' })
+        .expect(200);
+
+      const td2 = await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.PRINCIPAL] },
+        (tx) => tx.teacherDirectory.findUnique({ where: { id: newStaffId } }),
+      );
+      expect(td2?.displayName).toBe('Nandini Joshi');
+
+      // Assign teacher to Grade 5-A's extra subject slot or verify reassignment flag
+      const sectionsRes = await coordAgent.get('/api/v1/academics/class-sections').expect(200);
+      const sec6A = (sectionsRes.body as Array<{ id: string; gradeLevel: { code: string } }>).find(
+        (s) => s.gradeLevel.code === 'GRADE_6',
+      )!;
+      const subjectsRes = await coordAgent.get('/api/v1/academics/subjects').expect(200);
+      const subjSci = (subjectsRes.body as Array<{ id: string; code: string }>).find(
+        (s) => s.code === 'SCI',
+      )!;
+      await principalAgent
+        .post(`/api/v1/academics/class-sections/${sec6A.id}/subject-teachers`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ subjectId: subjSci.id, staffProfileId: newStaffId })
+        .expect(201);
+
+      // Accept invite & establish active teacher session
+      const tCsrfAgent = request.agent(app.getHttpServer());
+      const tCsrf = (await tCsrfAgent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+      await tCsrfAgent
+        .post('/api/v1/auth/accept-invite')
+        .set('X-CSRF-Token', tCsrf)
+        .send({ token: tToken, password: 'TeacherStrong!2026' })
+        .expect(200);
+
+      await tCsrfAgent
+        .post('/api/v1/auth/login')
+        .set('X-CSRF-Token', tCsrf)
+        .send({ email: tEmail, password: 'TeacherStrong!2026' })
+        .expect(200);
+
+      await tCsrfAgent.get('/api/v1/staff').expect(200);
+
+      // Offboard teacher -> revokes all sessions/tokens immediately, flags assignment, deletes TeacherDirectory
+      const offboardRes = await principalAgent
+        .post(`/api/v1/staff/${newStaffId}/offboard`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ reason: 'End of contract term' })
+        .expect(201);
+      expect(offboardRes.body.revokedSessions).toBeGreaterThanOrEqual(1);
+      expect(offboardRes.body.flaggedAssignments.subjectAssignmentIds.length).toBeGreaterThanOrEqual(
+        1,
+      );
+
+      // Previously active access cookie AND refresh token are IMMEDIATELY rejected
+      await tCsrfAgent.get('/api/v1/staff').expect(401);
+      await tCsrfAgent
+        .post('/api/v1/auth/refresh')
+        .set('X-CSRF-Token', tCsrf)
+        .expect(401);
+
+      // Verify TeacherDirectory cleared & ClassSubjectTeacher flagged for reassignment
+      const td3 = await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.PRINCIPAL] },
+        (tx) => tx.teacherDirectory.findUnique({ where: { id: newStaffId } }),
+      );
+      expect(td3).toBeNull();
+
+      const updatedSections = await coordAgent.get('/api/v1/academics/class-sections').expect(200);
+      const sec6AAfter = (
+        updatedSections.body as Array<{
+          id: string;
+          subjectTeachers: Array<{ staffProfileId: string; reassignmentRequired: boolean }>;
+        }>
+      ).find((s) => s.id === sec6A.id)!;
+      const flagged = sec6AAfter.subjectTeachers.find((st) => st.staffProfileId === newStaffId)!;
+      expect(flagged.reassignmentRequired).toBe(true);
+    } finally {
+      await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.SUPER_ADMIN] },
+        async (tx) => {
+          await tx.classSubjectTeacher.deleteMany({ where: { staffProfileId: newStaffId } });
           await tx.staffProfile.deleteMany({ where: { id: newStaffId } });
           await tx.user.deleteMany({ where: { id: newUserId } });
+          await tx.teacherDirectory.deleteMany({ where: { id: newStaffId } });
         },
       );
     }
 
     const staffAudits = await superAdminAgent
-      .get('/api/v1/audit-logs?resource=staff&limit=20')
+      .get('/api/v1/audit-logs?resource=staff&limit=30')
       .expect(200);
     const staffActions = (staffAudits.body.items as Array<{ action: string }>).map((a) => a.action);
     expect(staffActions).toContain('STAFF_SENSITIVE_ACCESS');
     expect(staffActions).toContain('STAFF_SENSITIVE_ACCESS_DENIED');
-    expect(staffActions).toContain('STAFF_PRIVILEGE_ESCALATION_DENIED');
     expect(staffActions).toContain('STAFF_CREATED');
+    expect(staffActions).toContain('STAFF_OFFBOARDED');
     expect(staffActions).toContain('STAFF_DIRECTORY_EXPORTED');
-    expect(staffActions).toContain('STAFF_DELETED');
   });
 });

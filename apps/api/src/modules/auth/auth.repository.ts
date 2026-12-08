@@ -135,4 +135,45 @@ export class AuthRepository {
       data: { mfaBackupCodesHash: mfaBackupCodesHash as Prisma.InputJsonValue },
     });
   }
+
+  async consumeInviteAndSetPassword(tokenHash: string, passwordHash: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const invite = await tx.userInviteToken.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            include: {
+              userRoles: { include: { role: true } },
+            },
+          },
+        },
+      });
+      if (!invite || invite.usedAt || invite.expiresAt <= new Date() || invite.user.deletedAt) {
+        return null;
+      }
+
+      const claimed = await tx.userInviteToken.updateMany({
+        where: { id: invite.id, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+      if (claimed.count === 0) return null;
+
+      await tx.user.update({
+        where: { id: invite.userId },
+        data: {
+          passwordHash,
+          status: 'ACTIVE',
+          failedLoginCount: 0,
+          lockedUntil: null,
+        },
+      });
+
+      const mfaRequired = invite.user.userRoles.some((ur) => !ur.role.deletedAt && ur.role.mfaRequired);
+      return {
+        userId: invite.userId,
+        email: invite.user.email,
+        mfaRequired,
+      };
+    });
+  }
 }

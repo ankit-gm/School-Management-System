@@ -2,7 +2,14 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from '@ne
 import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { loginSchema, mfaVerifySchema, type LoginInput, type MfaVerifyInput } from '@sms/shared';
+import {
+  acceptInviteSchema,
+  loginSchema,
+  mfaVerifySchema,
+  type AcceptInviteInput,
+  type LoginInput,
+  type MfaVerifyInput,
+} from '@sms/shared';
 import type { Request, Response } from 'express';
 import type { AppEnv } from '../../common/config/env.config';
 import {
@@ -104,6 +111,19 @@ export class AuthController {
     const result = await this.authService.verifyMfa(user, body.token, this.extractMeta(req));
     this.applyCookies(res, result.cookies);
     return { status: 'AUTHENTICATED' };
+  }
+
+  @Post('accept-invite')
+  @Public()
+  @SkipPolicyCheck()
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: process.env['NODE_ENV'] === 'test' ? 200 : 10, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Accept expiring staff invite link and set password' })
+  acceptInvite(
+    @Body(new ZodValidationPipe(acceptInviteSchema)) body: AcceptInviteInput,
+    @Req() req: Request,
+  ) {
+    return this.authService.acceptInvite(body, this.extractMeta(req));
   }
 
   @Post('refresh')

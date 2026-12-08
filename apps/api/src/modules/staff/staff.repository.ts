@@ -7,10 +7,7 @@ import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.
 export class StaffRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listStaff(
-    actor: RlsActorContext,
-    query: ListStaffQuery & { ownOnly?: boolean },
-  ) {
+  async listStaff(actor: RlsActorContext, query: ListStaffQuery & { ownOnly?: boolean }) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const where: Prisma.StaffProfileWhereInput = {
         deletedAt: null,
@@ -52,12 +49,18 @@ export class StaffRepository {
             },
             homeroomSections: {
               where: { deletedAt: null },
-              select: { id: true, name: true, gradeLevel: { select: { name: true } } },
+              select: {
+                id: true,
+                name: true,
+                reassignmentRequired: true,
+                gradeLevel: { select: { name: true } },
+              },
             },
             classSubjectAssignments: {
               where: { deletedAt: null },
               select: {
                 id: true,
+                reassignmentRequired: true,
                 subject: { select: { code: true, name: true } },
                 classSection: { select: { name: true, gradeLevel: { select: { name: true } } } },
               },
@@ -97,12 +100,18 @@ export class StaffRepository {
           },
           homeroomSections: {
             where: { deletedAt: null },
-            select: { id: true, name: true, gradeLevel: { select: { name: true } } },
+            select: {
+              id: true,
+              name: true,
+              reassignmentRequired: true,
+              gradeLevel: { select: { name: true } },
+            },
           },
           classSubjectAssignments: {
             where: { deletedAt: null },
             select: {
               id: true,
+              reassignmentRequired: true,
               subject: { select: { code: true, name: true } },
               classSection: { select: { name: true, gradeLevel: { select: { name: true } } } },
             },
@@ -114,8 +123,10 @@ export class StaffRepository {
 
   async createStaff(
     actor: RlsActorContext,
-    data: Omit<CreateStaffInput, 'password' | 'govId' | 'bankAccount' | 'monthlySalary'> & {
-      passwordHash: string;
+    data: Omit<CreateStaffInput, 'govId' | 'bankAccount' | 'monthlySalary'> & {
+      sentinelPasswordHash: string;
+      inviteTokenHash: string;
+      inviteExpiresAt: Date;
       govIdEncrypted?: string;
       bankAccountEncrypted?: string;
       salaryEncrypted?: string;
@@ -139,8 +150,9 @@ export class StaffRepository {
           firstName: data.firstName,
           lastName: data.lastName,
           phone: data.phone ?? null,
-          passwordHash: data.passwordHash,
+          passwordHash: data.sentinelPasswordHash,
           mfaEnabled: false,
+          status: 'ACTIVE',
         },
       });
 
@@ -149,6 +161,15 @@ export class StaffRepository {
           userId: user.id,
           roleId: role.id,
           assignedById: actor.userId,
+        },
+      });
+
+      await tx.userInviteToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: data.inviteTokenHash,
+          expiresAt: data.inviteExpiresAt,
+          createdById: actor.userId,
         },
       });
 
@@ -179,20 +200,14 @@ export class StaffRepository {
         },
       });
 
+      // TeacherDirectory stores displayName only
       await tx.teacherDirectory.upsert({
         where: { id: staff.id },
-        update: {
-          employeeCode: staff.employeeCode,
-          displayName: `${staff.user.firstName} ${staff.user.lastName}`,
-        },
-        create: {
-          id: staff.id,
-          employeeCode: staff.employeeCode,
-          displayName: `${staff.user.firstName} ${staff.user.lastName}`,
-        },
+        update: { displayName: `${staff.user.firstName} ${staff.user.lastName}` },
+        create: { id: staff.id, displayName: `${staff.user.firstName} ${staff.user.lastName}` },
       });
 
-      return { staff };
+      return { staff, mfaRequired: role.mfaRequired };
     });
   }
 
@@ -205,6 +220,12 @@ export class StaffRepository {
       salaryEncrypted?: string;
     },
   ) {
+    if (data.status === 'RESIGNED') {
+      const offboard = await this.offboardStaffTx(actor, id, false);
+      if (!offboard) return null;
+      return offboard;
+    }
+
     return this.prisma.withRlsContext(actor, async (tx) => {
       const existing = await tx.staffProfile.findFirst({
         where: { id, deletedAt: null },
@@ -223,13 +244,6 @@ export class StaffRepository {
             ...(data.lastName !== undefined ? { lastName: data.lastName } : {}),
             ...(data.phone !== undefined ? { phone: data.phone } : {}),
           },
-        });
-      }
-
-      if (data.status === 'RESIGNED') {
-        await tx.userSession.updateMany({
-          where: { userId: existing.userId, revokedAt: null },
-          data: { revokedAt: new Date() },
         });
       }
 
@@ -263,43 +277,104 @@ export class StaffRepository {
 
       await tx.teacherDirectory.upsert({
         where: { id: updated.id },
-        update: {
-          employeeCode: updated.employeeCode,
-          displayName: `${updated.user.firstName} ${updated.user.lastName}`,
-        },
-        create: {
-          id: updated.id,
-          employeeCode: updated.employeeCode,
-          displayName: `${updated.user.firstName} ${updated.user.lastName}`,
-        },
+        update: { displayName: `${updated.user.firstName} ${updated.user.lastName}` },
+        create: { id: updated.id, displayName: `${updated.user.firstName} ${updated.user.lastName}` },
       });
 
-      return updated;
+      return { staff: updated, revokedSessionIds: [] as string[], flaggedAssignments: null };
     });
   }
 
-  async softDeleteStaff(actor: RlsActorContext, id: string) {
+  async offboardStaff(actor: RlsActorContext, id: string, softDelete: boolean) {
+    return this.offboardStaffTx(actor, id, softDelete);
+  }
+
+  private async offboardStaffTx(actor: RlsActorContext, id: string, softDelete: boolean) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const existing = await tx.staffProfile.findFirst({
         where: { id, deletedAt: null },
       });
       if (!existing) return null;
 
-      await tx.user.update({
-        where: { id: existing.userId },
-        data: { status: 'SUSPENDED' },
+      // 1. Revoke all active DB sessions and collect session IDs for Redis immediate revocation
+      const activeSessions = await tx.userSession.findMany({
+        where: { userId: existing.userId, revokedAt: null },
+        select: { id: true },
       });
+      const revokedSessionIds = activeSessions.map((s) => s.id);
+
       await tx.userSession.updateMany({
         where: { userId: existing.userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
 
+      await tx.userInviteToken.updateMany({
+        where: { userId: existing.userId, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { status: 'SUSPENDED' },
+      });
+
+      // 2. Flag active homeroom & subject-teacher assignments for reassignment
+      const [homerooms, subjects] = await Promise.all([
+        tx.classSection.findMany({
+          where: { classTeacherId: id, deletedAt: null },
+          select: { id: true, name: true },
+        }),
+        tx.classSubjectTeacher.findMany({
+          where: { staffProfileId: id, deletedAt: null },
+          select: { id: true, classSectionId: true, subjectId: true },
+        }),
+      ]);
+
+      if (homerooms.length > 0) {
+        await tx.classSection.updateMany({
+          where: { id: { in: homerooms.map((h) => h.id) } },
+          data: { reassignmentRequired: true },
+        });
+      }
+      if (subjects.length > 0) {
+        await tx.classSubjectTeacher.updateMany({
+          where: { id: { in: subjects.map((s) => s.id) } },
+          data: { reassignmentRequired: true },
+        });
+      }
+
+      // 3. Remove from TeacherDirectory so inactive/offboarded staff disappear immediately
       await tx.teacherDirectory.deleteMany({ where: { id } });
 
-      return tx.staffProfile.update({
+      const updated = await tx.staffProfile.update({
         where: { id },
-        data: { deletedAt: new Date(), status: 'RESIGNED' },
+        data: {
+          status: 'RESIGNED',
+          ...(softDelete ? { deletedAt: new Date() } : {}),
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+              phone: true,
+              status: true,
+              userRoles: { include: { role: { select: { code: true, name: true } } } },
+            },
+          },
+        },
       });
+
+      return {
+        staff: updated,
+        revokedSessionIds,
+        flaggedAssignments: {
+          homeroomSectionIds: homerooms.map((h) => h.id),
+          subjectAssignmentIds: subjects.map((s) => s.id),
+        },
+      };
     });
   }
 }

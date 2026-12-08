@@ -40,6 +40,11 @@ const envSchema = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().default('test_razorpay_webhook_secret_change_me'),
   MAKER_CHECKER_THRESHOLD_INR: z.coerce.number().min(0).default(1000),
 
+  SMTP_HOST: z.string().min(1).default('localhost'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+  SMTP_FROM: z.string().email().default('no-reply@school.local'),
+  CAPTCHA_SECRET: z.string().min(16).default('dev-captcha-hmac-secret-change-me'),
+
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 

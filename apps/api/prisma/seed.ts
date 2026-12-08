@@ -90,8 +90,8 @@ async function main(): Promise<void> {
   const encryptedTotp = encryptSeedField(DEMO_DEV_TOTP_SECRET);
 
   const demoUsers = [
-    { email: 'superadmin@school.local', firstName: 'Aarav', lastName: 'Admin', role: ROLE_CODES.SUPER_ADMIN, mfa: false },
-    { email: 'principal@school.local', firstName: 'Meera', lastName: 'Principal', role: ROLE_CODES.PRINCIPAL, mfa: false },
+    { email: 'superadmin@school.local', firstName: 'Aarav', lastName: 'Admin', role: ROLE_CODES.SUPER_ADMIN, mfa: true },
+    { email: 'principal@school.local', firstName: 'Meera', lastName: 'Principal', role: ROLE_CODES.PRINCIPAL, mfa: true },
     { email: 'coordinator@school.local', firstName: 'Rohan', lastName: 'Coordinator', role: ROLE_CODES.ACADEMIC_COORDINATOR, mfa: false },
     { email: 'teacher@school.local', firstName: 'Priya', lastName: 'Sharma', role: ROLE_CODES.TEACHER, mfa: false },
     { email: 'teacher2@school.local', firstName: 'Vikram', lastName: 'Verma', role: ROLE_CODES.TEACHER, mfa: false },
@@ -199,8 +199,8 @@ async function main(): Promise<void> {
     ] as const) {
       await tx.teacherDirectory.upsert({
         where: { id: profile.id },
-        update: { employeeCode: profile.employeeCode, displayName: label },
-        create: { id: profile.id, employeeCode: profile.employeeCode, displayName: label },
+        update: { displayName: label },
+        create: { id: profile.id, displayName: label },
       });
     }
 

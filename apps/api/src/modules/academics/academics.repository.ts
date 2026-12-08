@@ -5,6 +5,7 @@ import type {
   CreateClassSectionInput,
   CreateGradeLevelInput,
   CreateSubjectInput,
+  CreateSubstitutionInput,
   CreateTermInput,
   CreateTimetableSlotInput,
   ListTimetableQuery,
@@ -20,14 +21,14 @@ export class AcademicsRepository {
   private async resolveTeacherDisplayMap(
     tx: Prisma.TransactionClient,
     profileIds: string[],
-  ): Promise<Map<string, { id: string; employeeCode: string; displayName: string }>> {
+  ): Promise<Map<string, { id: string; displayName: string }>> {
     const unique = Array.from(new Set(profileIds.filter(Boolean)));
-    const map = new Map<string, { id: string; employeeCode: string; displayName: string }>();
+    const map = new Map<string, { id: string; displayName: string }>();
     if (unique.length === 0) return map;
 
     const rows = await tx.teacherDirectory.findMany({
       where: { id: { in: unique } },
-      select: { id: true, employeeCode: true, displayName: true },
+      select: { id: true, displayName: true },
     });
     for (const row of rows) {
       map.set(row.id, row);
@@ -78,6 +79,7 @@ export class AcademicsRepository {
           ...(input.startDate !== undefined ? { startDate: new Date(input.startDate) } : {}),
           ...(input.endDate !== undefined ? { endDate: new Date(input.endDate) } : {}),
           ...(input.isCurrent !== undefined ? { isCurrent: input.isCurrent } : {}),
+          ...(input.isClosed !== undefined ? { isClosed: input.isClosed } : {}),
         },
       });
     });
@@ -149,7 +151,7 @@ export class AcademicsRepository {
       const sections = await tx.classSection.findMany({
         where: { deletedAt: null },
         include: {
-          academicYear: { select: { id: true, name: true, isCurrent: true } },
+          academicYear: { select: { id: true, name: true, isCurrent: true, isClosed: true } },
           gradeLevel: { select: { id: true, code: true, name: true, sortOrder: true } },
           subjectTeachers: {
             where: { deletedAt: null },
@@ -174,6 +176,7 @@ export class AcademicsRepository {
         capacity: s.capacity,
         roomNumber: s.roomNumber,
         classTeacherId: s.classTeacherId,
+        reassignmentRequired: s.reassignmentRequired,
         classTeacher: s.classTeacherId ? (namesMap.get(s.classTeacherId) ?? null) : null,
         academicYear: s.academicYear,
         gradeLevel: s.gradeLevel,
@@ -181,6 +184,7 @@ export class AcademicsRepository {
           id: st.id,
           subjectId: st.subjectId,
           staffProfileId: st.staffProfileId,
+          reassignmentRequired: st.reassignmentRequired,
           subject: st.subject,
           teacher: namesMap.get(st.staffProfileId) ?? null,
         })),
@@ -223,7 +227,7 @@ export class AcademicsRepository {
       }
       const updated = await tx.classSection.update({
         where: { id: classSectionId },
-        data: { classTeacherId },
+        data: { classTeacherId, reassignmentRequired: false },
       });
       return { updated };
     });
@@ -248,8 +252,8 @@ export class AcademicsRepository {
 
       const assignment = await tx.classSubjectTeacher.upsert({
         where: { classSectionId_subjectId: { classSectionId, subjectId } },
-        update: { staffProfileId, deletedAt: null },
-        create: { classSectionId, subjectId, staffProfileId },
+        update: { staffProfileId, deletedAt: null, reassignmentRequired: false },
+        create: { classSectionId, subjectId, staffProfileId, reassignmentRequired: false },
         include: { subject: { select: { id: true, code: true, name: true } } },
       });
       return { assignment };
@@ -320,7 +324,7 @@ export class AcademicsRepository {
       const slots = await tx.timetableSlot.findMany({
         where,
         include: {
-          academicYear: { select: { id: true, name: true } },
+          academicYear: { select: { id: true, name: true, isClosed: true } },
           classSection: {
             select: {
               id: true,
@@ -359,8 +363,15 @@ export class AcademicsRepository {
           return { invalidReference: true as const };
         }
         const academicYearId = input.academicYearId ?? cs.academicYearId;
+        const academicYear = await tx.academicYear.findFirst({
+          where: { id: academicYearId, deletedAt: null },
+        });
+        if (!academicYear) return { invalidReference: true as const };
+        if (academicYear.isClosed) return { yearClosed: true as const };
 
-        const [classClash, teacherClash] = await Promise.all([
+        const effectiveRoom = (input.roomNumber ?? cs.roomNumber ?? '').trim() || null;
+
+        const [classClash, teacherClash, roomClash] = await Promise.all([
           tx.timetableSlot.findFirst({
             where: {
               academicYearId,
@@ -379,14 +390,22 @@ export class AcademicsRepository {
               deletedAt: null,
             },
           }),
+          effectiveRoom
+            ? tx.timetableSlot.findFirst({
+                where: {
+                  academicYearId,
+                  dayOfWeek: input.dayOfWeek,
+                  periodNumber: input.periodNumber,
+                  roomNumber: { equals: effectiveRoom, mode: 'insensitive' },
+                  deletedAt: null,
+                },
+              })
+            : Promise.resolve(null),
         ]);
 
-        if (classClash) {
-          return { conflict: 'CLASS_SECTION_CLASH' as const };
-        }
-        if (teacherClash) {
-          return { conflict: 'TEACHER_CLASH' as const };
-        }
+        if (classClash) return { conflict: 'CLASS_SECTION_CLASH' as const };
+        if (teacherClash) return { conflict: 'TEACHER_CLASH' as const };
+        if (roomClash) return { conflict: 'ROOM_CLASH' as const };
 
         const slot = await tx.timetableSlot.create({
           data: {
@@ -398,7 +417,7 @@ export class AcademicsRepository {
             periodNumber: input.periodNumber,
             startTime: input.startTime,
             endTime: input.endTime,
-            roomNumber: input.roomNumber ?? cs.roomNumber ?? null,
+            roomNumber: effectiveRoom,
           },
           include: {
             subject: { select: { id: true, code: true, name: true } },
@@ -421,14 +440,23 @@ export class AcademicsRepository {
   async updateTimetableSlot(actor: RlsActorContext, id: string, input: UpdateTimetableSlotInput) {
     try {
       return await this.prisma.withRlsContext(actor, async (tx) => {
-        const existing = await tx.timetableSlot.findFirst({ where: { id, deletedAt: null } });
+        const existing = await tx.timetableSlot.findFirst({
+          where: { id, deletedAt: null },
+          include: { academicYear: { select: { isClosed: true } } },
+        });
         if (!existing) return null;
+        if (existing.academicYear.isClosed) return { yearClosed: true as const };
 
         const nextTeacherId = input.teacherId ?? existing.teacherId;
         const nextDay = input.dayOfWeek ?? existing.dayOfWeek;
         const nextPeriod = input.periodNumber ?? existing.periodNumber;
         const nextStart = input.startTime ?? existing.startTime;
         const nextEnd = input.endTime ?? existing.endTime;
+        const nextRoom =
+          input.roomNumber !== undefined
+            ? (input.roomNumber?.trim() || null)
+            : (existing.roomNumber?.trim() || null);
+
         if (nextEnd <= nextStart) {
           return { invalidTimeRange: true as const };
         }
@@ -440,7 +468,7 @@ export class AcademicsRepository {
           if (!teacher) return { invalidReference: true as const };
         }
 
-        const [classClash, teacherClash] = await Promise.all([
+        const [classClash, teacherClash, roomClash] = await Promise.all([
           tx.timetableSlot.findFirst({
             where: {
               id: { not: id },
@@ -461,9 +489,22 @@ export class AcademicsRepository {
               deletedAt: null,
             },
           }),
+          nextRoom
+            ? tx.timetableSlot.findFirst({
+                where: {
+                  id: { not: id },
+                  academicYearId: existing.academicYearId,
+                  dayOfWeek: nextDay,
+                  periodNumber: nextPeriod,
+                  roomNumber: { equals: nextRoom, mode: 'insensitive' },
+                  deletedAt: null,
+                },
+              })
+            : Promise.resolve(null),
         ]);
         if (classClash) return { conflict: 'CLASS_SECTION_CLASH' as const };
         if (teacherClash) return { conflict: 'TEACHER_CLASH' as const };
+        if (roomClash) return { conflict: 'ROOM_CLASH' as const };
 
         const slot = await tx.timetableSlot.update({
           where: { id },
@@ -474,7 +515,7 @@ export class AcademicsRepository {
             ...(input.periodNumber !== undefined ? { periodNumber: input.periodNumber } : {}),
             ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
             ...(input.endTime !== undefined ? { endTime: input.endTime } : {}),
-            ...(input.roomNumber !== undefined ? { roomNumber: input.roomNumber } : {}),
+            ...(input.roomNumber !== undefined ? { roomNumber: nextRoom } : {}),
           },
           include: {
             subject: { select: { id: true, code: true, name: true } },
@@ -496,12 +537,138 @@ export class AcademicsRepository {
 
   async softDeleteTimetableSlot(actor: RlsActorContext, id: string) {
     return this.prisma.withRlsContext(actor, async (tx) => {
-      const existing = await tx.timetableSlot.findFirst({ where: { id, deletedAt: null } });
+      const existing = await tx.timetableSlot.findFirst({
+        where: { id, deletedAt: null },
+        include: { academicYear: { select: { isClosed: true } } },
+      });
       if (!existing) return null;
-      return tx.timetableSlot.update({
+      if (existing.academicYear.isClosed) return { yearClosed: true as const };
+
+      const deleted = await tx.timetableSlot.update({
         where: { id },
         data: { deletedAt: new Date() },
       });
+      return { deleted };
+    });
+  }
+
+  async listSubstitutions(
+    actor: RlsActorContext,
+    filters: { date?: string; allowedClassSectionIds?: string[] },
+  ) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const rows = await tx.timetableSubstitution.findMany({
+        where: {
+          ...(filters.date ? { date: new Date(filters.date) } : {}),
+          ...(filters.allowedClassSectionIds
+            ? { timetableSlot: { classSectionId: { in: filters.allowedClassSectionIds } } }
+            : {}),
+        },
+        include: {
+          timetableSlot: {
+            include: {
+              subject: { select: { code: true, name: true } },
+              classSection: {
+                select: { id: true, name: true, gradeLevel: { select: { name: true } } },
+              },
+            },
+          },
+        },
+        orderBy: { date: 'desc' },
+      });
+
+      const teacherIds = rows.flatMap((r) => [r.originalTeacherId, r.substituteTeacherId]);
+      const namesMap = await this.resolveTeacherDisplayMap(tx, teacherIds);
+
+      return rows.map((r) => ({
+        ...r,
+        originalTeacher: namesMap.get(r.originalTeacherId) ?? null,
+        substituteTeacher: namesMap.get(r.substituteTeacherId) ?? null,
+      }));
+    });
+  }
+
+  async createSubstitution(actor: RlsActorContext, input: CreateSubstitutionInput) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const [slot, substitute] = await Promise.all([
+        tx.timetableSlot.findFirst({
+          where: { id: input.timetableSlotId, deletedAt: null },
+          include: { academicYear: { select: { isClosed: true } } },
+        }),
+        tx.staffProfile.findFirst({
+          where: { id: input.substituteTeacherId, deletedAt: null, status: 'ACTIVE' },
+        }),
+      ]);
+      if (!slot || !substitute) return { invalidReference: true as const };
+      if (slot.academicYear.isClosed) return { yearClosed: true as const };
+      if (slot.teacherId === input.substituteTeacherId) return { sameTeacher: true as const };
+
+      const subDate = new Date(input.date);
+
+      const [existingSlotSub, busyRegular, busyOtherSub] = await Promise.all([
+        tx.timetableSubstitution.findFirst({
+          where: { timetableSlotId: slot.id, date: subDate, status: 'ASSIGNED' },
+        }),
+        tx.timetableSlot.findFirst({
+          where: {
+            academicYearId: slot.academicYearId,
+            teacherId: input.substituteTeacherId,
+            dayOfWeek: slot.dayOfWeek,
+            periodNumber: slot.periodNumber,
+            deletedAt: null,
+          },
+        }),
+        tx.timetableSubstitution.findFirst({
+          where: {
+            substituteTeacherId: input.substituteTeacherId,
+            date: subDate,
+            status: 'ASSIGNED',
+            timetableSlot: { periodNumber: slot.periodNumber },
+          },
+        }),
+      ]);
+
+      if (existingSlotSub) return { conflict: 'ALREADY_SUBSTITUTED' as const };
+      if (busyRegular || busyOtherSub) return { conflict: 'SUBSTITUTE_TEACHER_BUSY' as const };
+
+      const created = await tx.timetableSubstitution.create({
+        data: {
+          timetableSlotId: slot.id,
+          date: subDate,
+          originalTeacherId: slot.teacherId,
+          substituteTeacherId: input.substituteTeacherId,
+          reason: input.reason,
+          status: 'ASSIGNED',
+          assignedById: actor.userId,
+        },
+      });
+      const namesMap = await this.resolveTeacherDisplayMap(tx, [
+        created.originalTeacherId,
+        created.substituteTeacherId,
+      ]);
+      return {
+        substitution: {
+          ...created,
+          originalTeacher: namesMap.get(created.originalTeacherId) ?? null,
+          substituteTeacher: namesMap.get(created.substituteTeacherId) ?? null,
+        },
+      };
+    });
+  }
+
+  async cancelSubstitution(actor: RlsActorContext, id: string) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const existing = await tx.timetableSubstitution.findUnique({
+        where: { id },
+        include: { timetableSlot: { include: { academicYear: { select: { isClosed: true } } } } },
+      });
+      if (!existing) return null;
+      if (existing.timetableSlot.academicYear.isClosed) return { yearClosed: true as const };
+      const updated = await tx.timetableSubstitution.update({
+        where: { id },
+        data: { status: 'CANCELLED' },
+      });
+      return { updated };
     });
   }
 }

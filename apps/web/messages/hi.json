@@ -8,6 +8,8 @@
   "nav": {
     "dashboard": "डैशबोर्ड",
     "academics": "अकादमिक और समय-सारणी",
+    "admissions": "प्रवेश",
+    "communications": "सूचनाएँ और संदेश",
     "staff": "कर्मचारी",
     "students": "छात्र",
     "attendance": "उपस्थिति",
@@ -91,6 +93,21 @@
     "status": "स्थिति",
     "revealHrPii": "HR/बैंक विवरण देखें (ऑडिट लॉग्ड)",
     "exportCsv": "निर्देशिका निर्यात करें (CSV)",
-    "addStaff": "नया कर्मचारी जोड़ें"
+    "addStaff": "कर्मचारी आमंत्रण भेजें"
+  },
+  "admissions": {
+    "title": "प्रवेश पूछताछ और आवेदन",
+    "enquiries": "पूछताछ सूची",
+    "applications": "आवेदन पाइपलाइन",
+    "approve": "स्वीकृत करें",
+    "convert": "छात्र नामांकित करें"
+  },
+  "communications": {
+    "title": "संचार, प्रसारण और इनबॉक्स",
+    "createMessage": "सूचना / संदेश भेजें",
+    "pendingApproval": "प्रसारण अनुमोदन लंबित",
+    "approveBroadcast": "अनुमोदित करें और भेजें",
+    "notifications": "मेरी इन-ऐप सूचनाएँ",
+    "markRead": "पठित चिह्नित करें"
   }
 }

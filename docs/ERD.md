@@ -95,7 +95,8 @@ erDiagram
 - **`class_sections`**: `id`, `academicYearId`, `gradeLevelId`, `name` (`A`, `B`), `capacity`, `classTeacherId` (FK `staff_profiles`), `roomNumber`, `deletedAt`.
 - **`subjects`**: `id`, `code` (unique), `name`, `department`, `isElective`, `deletedAt`.
 - **`class_subject_teachers`**: `id`, `classSectionId`, `subjectId`, `staffProfileId`, `deletedAt`. Unique `(classSectionId, subjectId)`.
-- **`timetable_slots`**: `id`, `academicYearId`, `classSectionId`, `subjectId`, `teacherId` (FK `staff_profiles`), `dayOfWeek` (`MONDAY`..`SATURDAY`), `periodNumber` (`1..12`), `startTime`, `endTime`, `roomNumber`, `deletedAt` with partial unique conflict indexes. *(RLS enabled)*
+- **`timetable_slots`**: `id`, `academicYearId`, `classSectionId`, `subjectId`, `teacherId` (FK `staff_profiles`), `dayOfWeek` (`MONDAY`..`SATURDAY`), `periodNumber` (`1..12`), `startTime`, `endTime`, `roomNumber`, `deletedAt` with partial unique class, teacher, and room conflict indexes; blocked when `academic_years.isClosed = true`. *(RLS enabled)*
+- **`timetable_substitutions`**: `id`, `timetableSlotId`, `date`, `originalTeacherId`, `substituteTeacherId`, `reason`, `status` (`ASSIGNED` | `CANCELLED`). *(RLS enabled)*
 
 ### C. Students, Guardians & Staff
 - **`students`**: `id`, `admissionNumber` (unique), `userId` (optional FK `users`), `firstName`, `lastName`, `dob`, `gender`, `bloodGroup`, `healthAlert` (limited non-diagnostic emergency safety notice readable by Teachers), `govIdEncrypted`, `govIdHmac` (blind index), `medicalNotesEncrypted`, `address`, `photoKey`, `status` (`ACTIVE` | `GRADUATED` | `TRANSFERRED` | `WITHDRAWN`), `deletedAt`. *(RLS enabled)*
@@ -105,11 +106,13 @@ erDiagram
 - **`student_enrollments`**: `id`, `studentId`, `academicYearId`, `classSectionId`, `rollNumber`, `enrolledAt`, `status` (`ACTIVE` | `PROMOTED` | `TRANSFERRED`), `deletedAt`.
 - **`student_documents`**: `id`, `studentId`, `type` (`BIRTH_CERT` | `TRANSFER_CERT` | `ID_PROOF` | `MEDICAL` | `OTHER`), `fileName`, `mimeType`, `sizeBytes`, `objectKey`, `uploadedById`, `deletedAt`. *(RLS enabled)*
 - **`staff_profiles`**: `id`, `employeeCode` (unique), `userId` (unique FK `users`), `department`, `designation`, `joiningDate`, `qualification`, `govIdEncrypted`, `bankAccountEncrypted`, `salaryEncrypted`, `status` (`ACTIVE` | `ON_LEAVE` | `RESIGNED`), `deletedAt`. *(RLS enabled)*
-- **`teacher_directory`**: `id` (`StaffProfile.id`), `employeeCode` (unique), `displayName` — non-PII teaching display names for timetable/class views. *(RLS enabled)*
+- **`teacher_directory`**: `id` (`StaffProfile.id`), `displayName` — strictly display-name-only teaching directory for timetable/class views, synchronized on staff create/update/offboard. *(RLS enabled)*
+- **`user_invite_tokens`**: `id`, `userId`, `tokenHash` (unique), `expiresAt`, `usedAt`, `createdById` — expiring single-use onboarding tokens (no default passwords). *(RLS enabled)*
 
 ### D. Admissions
-- **`admission_enquiries`**: `id`, `enquiryNumber` (unique), `applicantName`, `guardianName`, `guardianPhone`, `guardianEmail`, `targetGradeId`, `academicYearId`, `source`, `status` (`NEW` | `CONTACTED` | `CONVERTED` | `CLOSED`), `assignedToId`, `notes`, `deletedAt`.
-- **`admission_applications`**: `id`, `applicationNumber` (unique), `enquiryId`, `academicYearId`, `targetGradeId`, `applicantData` (JSONB), `status` (`DRAFT` | `SUBMITTED` | `UNDER_REVIEW` | `APPROVED` | `REJECTED` | `ENROLLED`), `reviewedById`, `reviewedAt`, `decisionNotes`, `onboardedStudentId`, `deletedAt`.
+- **`admission_enquiries`**: `id`, `enquiryNumber` (unique), `applicantName`, `guardianName`, `guardianPhone`, `guardianEmail`, `targetGradeId`, `academicYearId`, `source`, `status` (`NEW` | `CONTACTED` | `CONVERTED` | `CLOSED`), `consentGranted`, `consentVersion`, `consentIpAddress`, `consentRecordedAt`, `deletedAt`. *(RLS enabled — `PUBLIC_ADMISSIONS_INTAKE` insert-only)*
+- **`admission_applications`**: `id`, `applicationNumber` (unique), `enquiryId`, `academicYearId`, `targetGradeId`, `applicantFirstName`, `applicantLastName`, `dob`, `gender`, `guardianFirstName`, `guardianLastName`, `guardianPhone`, `guardianEmail`, `guardianRelationship`, `govIdEncrypted`, `govIdHmac`, `dedupKey` (unique), `status` (`DRAFT` | `SUBMITTED` | `UNDER_REVIEW` | `APPROVED` | `REJECTED` | `ENROLLED`), `reviewedById`, `reviewedAt`, `decisionNotes`, `onboardedStudentId` (unique), `deletedAt`. *(RLS enabled)*
+- **`admission_documents`**: `id`, `applicationId`, `type`, `fileName`, `mimeType`, `sizeBytes`, `objectKey`, `sha256`, `uploadedByIp`, `deletedAt`. *(RLS enabled)*
 
 ### E. Attendance
 - **`attendance_sessions`**: `id`, `classSectionId`, `date`, `periodNumber` (nullable — `null` = daily attendance), `takenById` (FK `users`), `finalizedAt`, `createdAt`. Unique `(classSectionId, date, periodNumber)`.
@@ -137,6 +140,6 @@ erDiagram
 - **`library_fines`**: `id`, `bookLoanId` (unique), `amount`, `status` (`UNPAID` | `PAID` | `WAIVED`), `paidAt`, `collectedById`.
 
 ### I. Communications & Privacy
-- **`announcements`**: `id`, `title`, `body`, `audienceRoles` (JSONB array), `targetClassSectionId`, `channels` (`IN_APP` | `EMAIL` | `SMS`), `publishedById`, `publishedAt`, `expiresAt`, `deletedAt`.
-- **`notifications`**: `id`, `userId`, `channel`, `title`, `body`, `link`, `readAt`, `deliveryStatus` (`QUEUED` | `SENT` | `FAILED`), `createdAt`.
+- **`announcements`**: `id`, `title`, `body` (HTML-escaped), `audienceRoles` (JSONB array), `targetClassSectionId`, `channels` (JSONB array), `status` (`PENDING_APPROVAL` | `PUBLISHED` | `REJECTED`), `isBroadcast`, `createdById`, `approvedById`, `approvedAt`, `rejectionReason`, `publishedAt`, `deletedAt`. *(RLS enabled)*
+- **`notifications`**: `id`, `announcementId`, `recipientUserId`, `channel` (`IN_APP` | `EMAIL` | `SMS`), `title`, `body`, `readAt`, `deliveryStatus` (`QUEUED` | `SENT` | `FAILED`), `providerMessageId`, `createdAt`. *(RLS enabled)*
 - **`data_privacy_requests`**: `id`, `targetUserId`, `requestedById`, `type` (`EXPORT` | `ERASURE`), `status` (`PENDING` | `PROCESSING` | `COMPLETED` | `REJECTED`), `exportObjectKey`, `completedAt`, `createdAt`.

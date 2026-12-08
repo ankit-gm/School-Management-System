@@ -352,7 +352,9 @@ describe('Vertical Slice Security, RBAC, MFA & PostgreSQL RLS (e2e)', () => {
         .send({ roleIds: [superRole.id] })
         .expect(403);
 
-      const auditRes = await superAgent.get('/api/v1/audit-logs?page=1&limit=20').expect(200);
+      const auditRes = await superAgent
+        .get('/api/v1/audit-logs?resource=roles_permissions&page=1&limit=50')
+        .expect(200);
       const blockedLogs = (
         auditRes.body.items as Array<{ action: string; status: string }>
       ).filter((l) => l.action === 'PRIVILEGE_ESCALATION_BLOCKED' && l.status === 'DENIED');

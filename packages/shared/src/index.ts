@@ -8,4 +8,8 @@ export * from './schemas/exams.schema';
 export * from './schemas/fees.schema';
 export * from './schemas/academics.schema';
 export * from './schemas/staff.schema';
+export * from './schemas/admissions.schema';
+export * from './schemas/communications.schema';
+export * from './utils/csv.util';
+export * from './utils/template.util';
 export * from './errors/error-codes';

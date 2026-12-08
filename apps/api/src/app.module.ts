@@ -13,9 +13,11 @@ import { PoliciesGuard } from './common/guards/policies.guard';
 import { RedisModule } from './common/redis/redis.module';
 import { RedisThrottlerStorage } from './common/redis/redis-throttler.storage';
 import { AcademicsModule } from './modules/academics/academics.module';
+import { AdmissionsModule } from './modules/admissions/admissions.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CommunicationsModule } from './modules/communications/communications.module';
 import { ExamsModule } from './modules/exams/exams.module';
 import { FeesModule } from './modules/fees/fees.module';
 import { HealthModule } from './modules/health/health.module';
@@ -59,6 +61,11 @@ import { StudentsModule } from './modules/students/students.module';
               'req.body.medicalNotes',
               'req.body.card',
               'req.body.payload',
+              'req.body.body',
+              'req.body.bodyTemplate',
+              'req.body.templateVariables',
+              'req.body.phone',
+              'req.body.guardianPhone',
             ],
             censor: '[REDACTED]',
           },
@@ -86,6 +93,8 @@ import { StudentsModule } from './modules/students/students.module';
     AuthModule,
     StudentsModule,
     AcademicsModule,
+    AdmissionsModule,
+    CommunicationsModule,
     StaffModule,
     AttendanceModule,
     ExamsModule,
