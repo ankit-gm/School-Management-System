@@ -12,7 +12,7 @@
     "test:coverage": "vitest run"
   },
   "dependencies": {
-    "@hookform/resolvers": "^5.0.1",
+    "@hookform/resolvers": "^7.0.12",
     "@sms/shared": "workspace:*",
     "@tanstack/react-query": "^5.71.10",
     "clsx": "^2.1.1",
