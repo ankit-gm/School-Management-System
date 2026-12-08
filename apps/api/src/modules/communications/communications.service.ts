@@ -3,24 +3,32 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   ACTIONS,
+  containsCrLfOrNull,
   ERROR_CODES,
-  escapeHtml,
   renderSafeTemplate,
   RESOURCES,
+  ROLE_CODES,
   SCOPES,
+  type AnnouncementCategoryValue,
   type ApproveAnnouncementInput,
   type CreateAnnouncementInput,
   type Scope,
   type SendParentMessageInput,
+  type UpdateNotificationPreferencesInput,
 } from '@sms/shared';
 import type { Queue } from 'bullmq';
+import type { AppEnv } from '../../common/config/env.config';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { MailTransportService } from '../../common/mail/mail-transport.service';
+import { RedisService } from '../../common/redis/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { CommunicationsRepository } from './communications.repository';
 
@@ -30,14 +38,28 @@ export interface CommunicationsRequestMeta {
   requestId?: string;
 }
 
+const MANDATORY_CATEGORIES: ReadonlySet<AnnouncementCategoryValue> = new Set([
+  'FEE_MANDATORY',
+  'SAFETY_MANDATORY',
+  'EMERGENCY',
+]);
+
+const SENDER_RATE_LIMIT_PER_MINUTE = 10;
+
 @Injectable()
 export class CommunicationsService {
+  private readonly retentionDays: number;
+
   constructor(
     private readonly repo: CommunicationsRepository,
     private readonly audit: AuditService,
     private readonly mail: MailTransportService,
+    private readonly redis: RedisService,
+    config: ConfigService<AppEnv, true>,
     @InjectQueue('notifications') private readonly notificationsQueue: Queue,
-  ) {}
+  ) {
+    this.retentionDays = config.get('MESSAGE_RETENTION_DAYS', { infer: true });
+  }
 
   listAnnouncements(actor: AuthenticatedUser) {
     return this.repo.listAnnouncements({ userId: actor.userId, roleCodes: actor.roleCodes });
@@ -51,8 +73,61 @@ export class CommunicationsService {
     const scope = this.resolveAnnouncementScope(actor, ACTIONS.CREATE);
     const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
 
+    // Reject CR/LF/NUL both in raw subject and after template variable substitution
+    const rawInterpolatedTitle = input.title.replace(
+      /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g,
+      (_match, key: string) => {
+        const val = input.templateVariables?.[key];
+        return val === undefined || val === null ? '' : String(val);
+      },
+    );
+    if (containsCrLfOrNull(input.title) || containsCrLfOrNull(rawInterpolatedTitle)) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'COMMUNICATIONS_HEADER_INJECTION_BLOCKED',
+        resource: RESOURCES.ANNOUNCEMENTS,
+        status: 'DENIED',
+        ...meta,
+      });
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Subject header cannot contain CR, LF, or NUL characters',
+      });
+    }
+
+    if (input.isEmergency) {
+      if (!actor.roleCodes.includes(ROLE_CODES.PRINCIPAL)) {
+        await this.audit.log({
+          actorUserId: actor.userId,
+          actorEmail: actor.email,
+          actorRole: actor.roleCodes.join(','),
+          action: 'COMMUNICATIONS_EMERGENCY_FORBIDDEN',
+          resource: RESOURCES.ANNOUNCEMENTS,
+          status: 'DENIED',
+          ...meta,
+        });
+        throw new ForbiddenException({
+          code: ERROR_CODES.FORBIDDEN,
+          message: 'Only Principal is authorized to send emergency broadcasts',
+        });
+      }
+      if (!input.emergencyReason || input.emergencyReason.trim().length < 5) {
+        throw new BadRequestException({
+          code: ERROR_CODES.VALIDATION_ERROR,
+          message: 'Emergency broadcast requires an emergencyReason',
+        });
+      }
+    } else {
+      await this.enforceSenderRateLimit(actor, meta);
+    }
+
+    let effectiveAudienceRoles = [...input.audienceRoles];
+    let routedStudentAudienceToGuardians = false;
+
     if (scope === SCOPES.OWN_CLASSES) {
-      if (input.isBroadcast || !input.targetClassSectionId) {
+      if (input.isBroadcast || input.isEmergency || !input.targetClassSectionId) {
         await this.audit.log({
           actorUserId: actor.userId,
           actorEmail: actor.email,
@@ -64,7 +139,7 @@ export class CommunicationsService {
         });
         throw new ForbiddenException({
           code: ERROR_CODES.FORBIDDEN,
-          message: 'Teachers may only message parents/students of their own assigned classes',
+          message: 'Teachers may only message parents/guardians of their own assigned classes',
         });
       }
 
@@ -97,7 +172,7 @@ export class CommunicationsService {
         });
       }
 
-      const disallowedRoles = input.audienceRoles.filter(
+      const disallowedRoles = effectiveAudienceRoles.filter(
         (r) => r !== 'PARENT' && r !== 'STUDENT',
       );
       if (disallowedRoles.length > 0) {
@@ -106,20 +181,39 @@ export class CommunicationsService {
           message: 'Teachers may only address PARENT or STUDENT audiences in assigned classes',
         });
       }
+
+      if (effectiveAudienceRoles.includes('STUDENT')) {
+        const directAllowed = await this.repo.isTeacherDirectStudentMessagingEnabled(rlsActor);
+        if (!directAllowed) {
+          effectiveAudienceRoles = Array.from(
+            new Set(effectiveAudienceRoles.filter((r) => r !== 'STUDENT').concat('PARENT')),
+          );
+          routedStudentAudienceToGuardians = true;
+        }
+      }
     }
 
-    const safeTitle = escapeHtml(input.title);
+    const safeTitle = renderSafeTemplate(input.title, input.templateVariables);
     const safeBody = renderSafeTemplate(input.bodyTemplate, input.templateVariables);
-    const requiresApproval = input.isBroadcast || !input.targetClassSectionId;
+    const category: AnnouncementCategoryValue = input.isEmergency
+      ? 'EMERGENCY'
+      : input.category ?? 'GENERAL';
+    const isEmergency = Boolean(input.isEmergency);
+    const requiresApproval = !isEmergency && (input.isBroadcast || !input.targetClassSectionId);
+    const expiresAt = new Date(Date.now() + this.retentionDays * 86_400_000);
 
     const announcement = await this.repo.createAnnouncement(rlsActor, {
       title: safeTitle,
       body: safeBody,
-      audienceRoles: input.audienceRoles,
+      audienceRoles: effectiveAudienceRoles,
       targetClassSectionId: input.targetClassSectionId,
       channels: input.channels,
+      category,
       status: requiresApproval ? 'PENDING_APPROVAL' : 'PUBLISHED',
-      isBroadcast: requiresApproval,
+      isBroadcast: requiresApproval || isEmergency,
+      isEmergency,
+      emergencyReason: input.emergencyReason,
+      expiresAt,
     });
 
     let dispatchedCount = 0;
@@ -129,9 +223,11 @@ export class CommunicationsService {
         announcement.id,
         safeTitle,
         safeBody,
-        input.audienceRoles,
+        effectiveAudienceRoles,
         input.targetClassSectionId ?? null,
         input.channels,
+        category,
+        expiresAt,
       );
     }
 
@@ -139,13 +235,21 @@ export class CommunicationsService {
       actorUserId: actor.userId,
       actorEmail: actor.email,
       actorRole: actor.roleCodes.join(','),
-      action: requiresApproval ? 'ANNOUNCEMENT_SUBMITTED_FOR_APPROVAL' : 'ANNOUNCEMENT_PUBLISHED',
+      action: isEmergency
+        ? 'COMMUNICATIONS_EMERGENCY_BROADCAST'
+        : requiresApproval
+          ? 'ANNOUNCEMENT_SUBMITTED_FOR_APPROVAL'
+          : 'ANNOUNCEMENT_PUBLISHED',
       resource: RESOURCES.ANNOUNCEMENTS,
       resourceId: announcement.id,
       status: 'SUCCESS',
       ...meta,
       metadata: {
-        isBroadcast: requiresApproval,
+        isBroadcast: requiresApproval || isEmergency,
+        isEmergency,
+        emergencyReason: input.emergencyReason,
+        category,
+        routedStudentAudienceToGuardians,
         channelCount: input.channels.length,
         recipientCount: dispatchedCount,
       },
@@ -153,6 +257,7 @@ export class CommunicationsService {
 
     return {
       ...announcement,
+      routedStudentAudienceToGuardians,
       dispatchedCount,
     };
   }
@@ -171,7 +276,9 @@ export class CommunicationsService {
         audienceRoles: ['PARENT'],
         targetClassSectionId: input.classSectionId,
         channels: input.channels,
+        category: input.category ?? 'ACADEMIC',
         isBroadcast: false,
+        isEmergency: false,
       },
       meta,
     );
@@ -233,6 +340,8 @@ export class CommunicationsService {
     if (input.decision === 'APPROVE') {
       const roles = res.updated.audienceRoles as string[];
       const channels = res.updated.channels as ('IN_APP' | 'EMAIL' | 'SMS')[];
+      const expiresAt =
+        res.updated.expiresAt ?? new Date(Date.now() + this.retentionDays * 86_400_000);
       dispatchedCount = await this.dispatchAnnouncementNotifications(
         rlsActor,
         res.updated.id,
@@ -241,6 +350,8 @@ export class CommunicationsService {
         roles,
         res.updated.targetClassSectionId,
         channels,
+        res.updated.category as AnnouncementCategoryValue,
+        expiresAt,
       );
     }
 
@@ -280,6 +391,66 @@ export class CommunicationsService {
     return updated;
   }
 
+  getMyPreferences(actor: AuthenticatedUser) {
+    return this.repo.getMyPreferences({ userId: actor.userId, roleCodes: actor.roleCodes });
+  }
+
+  async updateMyPreferences(
+    actor: AuthenticatedUser,
+    input: UpdateNotificationPreferencesInput,
+    meta: CommunicationsRequestMeta,
+  ) {
+    const pref = await this.repo.upsertMyPreferences(
+      { userId: actor.userId, roleCodes: actor.roleCodes },
+      input,
+    );
+    await this.audit.log({
+      actorUserId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.roleCodes.join(','),
+      action: 'COMMUNICATIONS_PREFERENCES_UPDATED',
+      resource: RESOURCES.ANNOUNCEMENTS,
+      resourceId: actor.userId,
+      status: 'SUCCESS',
+      ...meta,
+      metadata: {
+        allowNonEssentialEmail: pref.allowNonEssentialEmail,
+        allowNonEssentialSms: pref.allowNonEssentialSms,
+      },
+    });
+    return pref;
+  }
+
+  private async enforceSenderRateLimit(
+    actor: AuthenticatedUser,
+    meta: CommunicationsRequestMeta,
+  ): Promise<void> {
+    const key = `comm:sender-rate:${actor.userId}`;
+    const client = this.redis.getClient();
+    const count = await client.incr(key);
+    if (count === 1) {
+      await client.expire(key, 60);
+    }
+    if (count > SENDER_RATE_LIMIT_PER_MINUTE) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'COMMUNICATIONS_SENDER_RATE_LIMITED',
+        resource: RESOURCES.ANNOUNCEMENTS,
+        status: 'DENIED',
+        ...meta,
+      });
+      throw new HttpException(
+        {
+          code: ERROR_CODES.RATE_LIMITED,
+          message: 'Per-sender messaging rate limit exceeded; please retry later',
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
   private async dispatchAnnouncementNotifications(
     actor: { userId: string; roleCodes: string[] },
     announcementId: string,
@@ -288,12 +459,15 @@ export class CommunicationsService {
     audienceRoles: string[],
     targetClassSectionId: string | null,
     channels: ('IN_APP' | 'EMAIL' | 'SMS')[],
+    category: AnnouncementCategoryValue,
+    expiresAt: Date,
   ): Promise<number> {
     const recipients = await this.repo.resolveRecipients(
       actor,
       audienceRoles,
       targetClassSectionId,
     );
+    const isMandatory = MANDATORY_CATEGORIES.has(category);
 
     const notificationRows: Array<{
       announcementId: string;
@@ -302,10 +476,15 @@ export class CommunicationsService {
       title: string;
       body: string;
       deliveryStatus: 'QUEUED' | 'SENT';
+      expiresAt: Date;
     }> = [];
 
     for (const r of recipients) {
       for (const ch of channels) {
+        if (!isMandatory) {
+          if (ch === 'EMAIL' && !r.allowNonEssentialEmail) continue;
+          if (ch === 'SMS' && !r.allowNonEssentialSms) continue;
+        }
         notificationRows.push({
           announcementId,
           recipientUserId: r.userId,
@@ -313,6 +492,7 @@ export class CommunicationsService {
           title,
           body,
           deliveryStatus: ch === 'IN_APP' ? 'SENT' : 'QUEUED',
+          expiresAt,
         });
       }
     }

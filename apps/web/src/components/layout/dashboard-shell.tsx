@@ -83,6 +83,18 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       visible: hasPermission(me?.permissions, RESOURCES.INVOICES_PAYMENTS, ACTIONS.READ),
     },
     {
+      href: `/${locale}/library`,
+      label: t('nav.library'),
+      visible:
+        hasPermission(me?.permissions, RESOURCES.LIBRARY_CATALOG, ACTIONS.READ) ||
+        hasPermission(me?.permissions, RESOURCES.LIBRARY_CIRCULATION, ACTIONS.READ),
+    },
+    {
+      href: `/${locale}/privacy`,
+      label: t('nav.privacy'),
+      visible: hasPermission(me?.permissions, RESOURCES.PRIVACY_DSAR, ACTIONS.READ),
+    },
+    {
       href: `/${locale}/roles`,
       label: t('nav.roles'),
       visible: hasPermission(me?.permissions, RESOURCES.ROLES_PERMISSIONS, ACTIONS.READ),

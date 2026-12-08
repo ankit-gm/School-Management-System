@@ -130,7 +130,7 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleSeedDefinition[] = [
       ...allActions(RESOURCES.ROLES_PERMISSIONS, ['read']),
       ...allActions(RESOURCES.ACADEMIC_SETUP, ['create', 'read', 'update', 'delete', 'manage']),
       ...allActions(RESOURCES.TIMETABLE, ['create', 'read', 'update', 'delete', 'manage']),
-      ...allActions(RESOURCES.ADMISSIONS, ['read', 'update', 'manage']),
+      ...allActions(RESOURCES.ADMISSIONS, ['read', 'update', 'manage', 'approve']),
       ...allActions(RESOURCES.STUDENTS, ['create', 'read', 'update', 'delete', 'export', 'manage']),
       ...allActions(RESOURCES.STUDENTS_SENSITIVE, ['read', 'update']),
       ...allActions(RESOURCES.STAFF, ['create', 'read', 'update', 'export']),

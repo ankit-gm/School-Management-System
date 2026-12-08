@@ -15,6 +15,8 @@
     "attendance": "Attendance",
     "exams": "Exams & Grades",
     "fees": "Fees & Payments",
+    "library": "Library",
+    "privacy": "Privacy & DPDP",
     "roles": "Roles & Permissions",
     "audit": "Audit Logs"
   },
@@ -109,5 +111,21 @@
     "approveBroadcast": "Approve & Dispatch",
     "notifications": "My In-App Notifications",
     "markRead": "Mark Read"
+  },
+  "library": {
+    "title": "Library Catalog, Circulation & Fee-Routed Fines",
+    "catalog": "Book Catalog",
+    "loans": "Borrowed Books",
+    "fines": "Library Fines (Paid Strictly via Fees)",
+    "routeToInvoice": "Generate Fees Invoice"
+  },
+  "privacy": {
+    "title": "Privacy, Parental Consent & DPDP Rights",
+    "dsarTitle": "Data Subject Access & Erasure Requests",
+    "consentsTitle": "Parental Consent Status & Withdrawal",
+    "retentionTitle": "Data Retention Cleanup",
+    "submitDsar": "Submit DSAR Request",
+    "verifyIdentity": "Verify Identity",
+    "withdrawConsent": "Withdraw Consent"
   }
 }

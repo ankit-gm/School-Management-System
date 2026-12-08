@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import type { AnnouncementCategoryValue } from '@sms/shared';
 import { randomUUID } from 'crypto';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
 
@@ -28,6 +29,18 @@ export class CommunicationsRepository {
     });
   }
 
+  async isTeacherDirectStudentMessagingEnabled(actor: RlsActorContext): Promise<boolean> {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const row = await tx.schoolSetting.findUnique({
+        where: { key: 'TEACHER_DIRECT_STUDENT_MESSAGING_ENABLED' },
+      });
+      if (!row || typeof row.value !== 'object' || row.value === null) {
+        return false;
+      }
+      return (row.value as { enabled?: boolean }).enabled === true;
+    });
+  }
+
   listAnnouncements(actor: RlsActorContext) {
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.announcement.findMany({
@@ -51,8 +64,12 @@ export class CommunicationsRepository {
       audienceRoles: string[];
       targetClassSectionId?: string;
       channels: ('IN_APP' | 'EMAIL' | 'SMS')[];
+      category: AnnouncementCategoryValue;
       status: 'PENDING_APPROVAL' | 'PUBLISHED';
       isBroadcast: boolean;
+      isEmergency: boolean;
+      emergencyReason?: string;
+      expiresAt: Date;
     },
   ) {
     return this.prisma.withRlsContext(actor, (tx) =>
@@ -63,8 +80,12 @@ export class CommunicationsRepository {
           audienceRoles: data.audienceRoles as Prisma.InputJsonValue,
           targetClassSectionId: data.targetClassSectionId ?? null,
           channels: data.channels as Prisma.InputJsonValue,
+          category: data.category,
           status: data.status,
           isBroadcast: data.isBroadcast,
+          isEmergency: data.isEmergency,
+          emergencyReason: data.emergencyReason ?? null,
+          expiresAt: data.expiresAt,
           createdById: actor.userId,
           publishedAt: data.status === 'PUBLISHED' ? new Date() : null,
         },
@@ -108,7 +129,15 @@ export class CommunicationsRepository {
     actor: RlsActorContext,
     audienceRoles: string[],
     targetClassSectionId?: string | null,
-  ): Promise<Array<{ userId: string; email: string | null; phone: string | null }>> {
+  ): Promise<
+    Array<{
+      userId: string;
+      email: string | null;
+      phone: string | null;
+      allowNonEssentialEmail: boolean;
+      allowNonEssentialSms: boolean;
+    }>
+  > {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const recipientsMap = new Map<
         string,
@@ -175,21 +204,37 @@ export class CommunicationsRepository {
             }
           }
         }
-        return Array.from(recipientsMap.values());
+      } else {
+        const users = await tx.user.findMany({
+          where: {
+            deletedAt: null,
+            status: 'ACTIVE',
+            userRoles: { some: { role: { code: { in: audienceRoles }, deletedAt: null } } },
+          },
+          select: { id: true, email: true, phone: true },
+        });
+        for (const u of users) {
+          recipientsMap.set(u.id, { userId: u.id, email: u.email, phone: u.phone });
+        }
       }
 
-      const users = await tx.user.findMany({
-        where: {
-          deletedAt: null,
-          status: 'ACTIVE',
-          userRoles: { some: { role: { code: { in: audienceRoles }, deletedAt: null } } },
-        },
-        select: { id: true, email: true, phone: true },
+      const userIds = Array.from(recipientsMap.keys());
+      const prefs =
+        userIds.length > 0
+          ? await tx.notificationPreference.findMany({
+              where: { userId: { in: userIds } },
+            })
+          : [];
+      const prefMap = new Map(prefs.map((p) => [p.userId, p]));
+
+      return Array.from(recipientsMap.values()).map((r) => {
+        const pref = prefMap.get(r.userId);
+        return {
+          ...r,
+          allowNonEssentialEmail: pref ? pref.allowNonEssentialEmail : true,
+          allowNonEssentialSms: pref ? pref.allowNonEssentialSms : true,
+        };
       });
-      for (const u of users) {
-        recipientsMap.set(u.id, { userId: u.id, email: u.email, phone: u.phone });
-      }
-      return Array.from(recipientsMap.values());
     });
   }
 
@@ -202,6 +247,7 @@ export class CommunicationsRepository {
       title: string;
       body: string;
       deliveryStatus: 'QUEUED' | 'SENT';
+      expiresAt: Date;
     }>,
   ) {
     if (items.length === 0) return [];
@@ -213,9 +259,9 @@ export class CommunicationsRepository {
       title: item.title,
       body: item.body,
       deliveryStatus: item.deliveryStatus,
+      expiresAt: item.expiresAt,
     }));
     return this.prisma.withRlsContext(actor, async (tx) => {
-      // Use createMany (no RETURNING) so senders cannot SELECT other users' notifications under strict RLS
       await tx.notification.createMany({ data: rows });
       return rows;
     });
@@ -244,12 +290,51 @@ export class CommunicationsRepository {
 
   async markNotificationDelivered(notificationId: string, providerMessageId: string) {
     await this.prisma.withRlsContext(
-      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SUPER_ADMIN'] },
+      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_NOTIF_WORKER'] },
       (tx) =>
         tx.notification.updateMany({
           where: { id: notificationId },
           data: { deliveryStatus: 'SENT', providerMessageId },
         }),
+    );
+  }
+
+  async getMyPreferences(actor: RlsActorContext) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const pref = await tx.notificationPreference.findUnique({
+        where: { userId: actor.userId },
+      });
+      return (
+        pref ?? {
+          userId: actor.userId,
+          allowNonEssentialEmail: true,
+          allowNonEssentialSms: true,
+        }
+      );
+    });
+  }
+
+  async upsertMyPreferences(
+    actor: RlsActorContext,
+    input: { allowNonEssentialEmail?: boolean; allowNonEssentialSms?: boolean },
+  ) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.notificationPreference.upsert({
+        where: { userId: actor.userId },
+        update: {
+          ...(input.allowNonEssentialEmail !== undefined
+            ? { allowNonEssentialEmail: input.allowNonEssentialEmail }
+            : {}),
+          ...(input.allowNonEssentialSms !== undefined
+            ? { allowNonEssentialSms: input.allowNonEssentialSms }
+            : {}),
+        },
+        create: {
+          userId: actor.userId,
+          allowNonEssentialEmail: input.allowNonEssentialEmail ?? true,
+          allowNonEssentialSms: input.allowNonEssentialSms ?? true,
+        },
+      }),
     );
   }
 }

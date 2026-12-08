@@ -11,6 +11,10 @@ export function escapeHtml(raw: string): string {
   return raw.replace(/[&<>"'/]/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch);
 }
 
+export function containsCrLfOrNull(value: string): boolean {
+  return /[\r\n\0]/.test(value);
+}
+
 /**
  * Renders a message template safely by escaping every interpolated {{variable}} value
  * and neutralizing any raw HTML tags in the base template body.

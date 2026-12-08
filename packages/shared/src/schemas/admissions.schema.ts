@@ -5,10 +5,22 @@ export const applicationStatusEnum = z.enum([
   'DRAFT',
   'SUBMITTED',
   'UNDER_REVIEW',
+  'SHORTLISTED',
   'APPROVED',
   'REJECTED',
   'ENROLLED',
 ]);
+
+export const otpRequestSchema = z.object({
+  channel: z.enum(['PHONE', 'EMAIL']),
+  target: z.string().trim().min(5).max(160),
+});
+
+export const otpVerifySchema = z.object({
+  channel: z.enum(['PHONE', 'EMAIL']),
+  target: z.string().trim().min(5).max(160),
+  code: z.string().trim().regex(/^\d{6}$/, 'OTP must be 6 digits'),
+});
 
 export const publicEnquirySchema = z.object({
   applicantName: z.string().trim().min(2).max(120),
@@ -23,6 +35,15 @@ export const publicEnquirySchema = z.object({
     errorMap: () => ({ message: 'Verifiable parental consent is required under DPDP Act' }),
   }),
   consentVersion: z.string().trim().min(1).max(32).default('v1.0'),
+  otpVerificationToken: z.string().trim().min(16).max(128),
+  captchaChallengeId: z.string().trim().min(8).max(128),
+  captchaAnswer: z.string().trim().min(1).max(32),
+  captchaSignature: z.string().trim().min(16).max(128),
+});
+
+export const publicStatusLookupSchema = z.object({
+  referenceNumber: z.string().trim().min(8).max(64),
+  guardianContact: z.string().trim().min(5).max(160),
   captchaChallengeId: z.string().trim().min(8).max(128),
   captchaAnswer: z.string().trim().min(1).max(32),
   captchaSignature: z.string().trim().min(16).max(128),
@@ -41,16 +62,19 @@ export const createApplicationSchema = z.object({
   guardianPhone: z.string().trim().min(7).max(24),
   guardianEmail: z.string().trim().email().max(160).optional(),
   guardianRelationship: z.enum(['MOTHER', 'FATHER', 'GUARDIAN']),
-  govId: z.string().trim().min(4).max(64).optional(),
   healthAlert: z.string().trim().max(240).optional(),
   address: z.string().trim().max(300).optional(),
   consentAccepted: z.literal(true),
   consentVersion: z.string().trim().min(1).max(32).default('v1.0'),
-  verifiedMethod: z.enum(['SIGNED_FORM', 'OTP_VERIFIED', 'DIGILOCKER']).default('SIGNED_FORM'),
+  verifiedMethod: z.enum(['SIGNED_FORM', 'OTP_VERIFIED', 'DIGILOCKER']).default('OTP_VERIFIED'),
+});
+
+export const submitApplicationGovIdSchema = z.object({
+  govId: z.string().trim().min(4).max(64),
 });
 
 export const reviewApplicationSchema = z.object({
-  decision: z.enum(['UNDER_REVIEW', 'APPROVED', 'REJECTED']),
+  decision: z.enum(['UNDER_REVIEW', 'SHORTLISTED', 'APPROVED', 'REJECTED']),
   decisionNotes: z.string().trim().min(3).max(500),
 });
 
@@ -67,8 +91,12 @@ export const admissionUploadSchema = z.object({
   contentBase64: z.string().min(8).max(4_000_000),
 });
 
+export type OtpRequestInput = z.infer<typeof otpRequestSchema>;
+export type OtpVerifyInput = z.infer<typeof otpVerifySchema>;
 export type PublicEnquiryInput = z.infer<typeof publicEnquirySchema>;
+export type PublicStatusLookupInput = z.infer<typeof publicStatusLookupSchema>;
 export type CreateApplicationInput = z.infer<typeof createApplicationSchema>;
+export type SubmitApplicationGovIdInput = z.infer<typeof submitApplicationGovIdSchema>;
 export type ReviewApplicationInput = z.infer<typeof reviewApplicationSchema>;
 export type ConvertApplicationInput = z.infer<typeof convertApplicationSchema>;
 export type AdmissionUploadInput = z.infer<typeof admissionUploadSchema>;

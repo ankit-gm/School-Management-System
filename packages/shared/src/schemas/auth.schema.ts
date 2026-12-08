@@ -28,6 +28,7 @@ export const changePasswordSchema = z.object({
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 export const acceptInviteSchema = z.object({
+  email: z.string().trim().email().toLowerCase(),
   token: z.string().trim().min(20).max(256),
   password: z
     .string()

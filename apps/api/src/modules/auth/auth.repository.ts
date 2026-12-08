@@ -136,7 +136,7 @@ export class AuthRepository {
     });
   }
 
-  async consumeInviteAndSetPassword(tokenHash: string, passwordHash: string) {
+  async consumeInviteAndSetPassword(tokenHash: string, passwordHash: string, email: string) {
     return this.prisma.$transaction(async (tx) => {
       const invite = await tx.userInviteToken.findUnique({
         where: { tokenHash },
@@ -148,7 +148,13 @@ export class AuthRepository {
           },
         },
       });
-      if (!invite || invite.usedAt || invite.expiresAt <= new Date() || invite.user.deletedAt) {
+      if (
+        !invite ||
+        invite.usedAt ||
+        invite.expiresAt <= new Date() ||
+        invite.user.deletedAt ||
+        invite.user.email.toLowerCase() !== email.trim().toLowerCase()
+      ) {
         return null;
       }
 

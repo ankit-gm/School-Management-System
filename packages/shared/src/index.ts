@@ -10,6 +10,8 @@ export * from './schemas/academics.schema';
 export * from './schemas/staff.schema';
 export * from './schemas/admissions.schema';
 export * from './schemas/communications.schema';
+export * from './schemas/privacy.schema';
+export * from './schemas/library.schema';
 export * from './utils/csv.util';
 export * from './utils/template.util';
 export * from './errors/error-codes';

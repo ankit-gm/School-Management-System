@@ -181,9 +181,52 @@ enum ApplicationStatus {
   DRAFT
   SUBMITTED
   UNDER_REVIEW
+  SHORTLISTED
   APPROVED
   REJECTED
   ENROLLED
+}
+
+enum AnnouncementCategory {
+  GENERAL
+  ACADEMIC
+  FEE_MANDATORY
+  SAFETY_MANDATORY
+  EMERGENCY
+}
+
+enum DsarType {
+  EXPORT
+  ERASURE
+}
+
+enum DsarStatus {
+  PENDING
+  IDENTITY_VERIFIED
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+enum BookCopyCondition {
+  NEW
+  GOOD
+  FAIR
+  DAMAGED
+}
+
+enum BookCopyStatus {
+  AVAILABLE
+  LOANED
+  LOST
+  MAINTENANCE
+}
+
+enum LibraryFineStatus {
+  UNPAID
+  INVOICED
+  PAID
+  WAIVED
 }
 
 enum AnnouncementStatus {
@@ -234,8 +277,13 @@ model User {
   uploadedDocuments StudentDocument[]
   enteredResults    ExamResult[]
   recordedPayments  Payment[]
-  inviteTokens      UserInviteToken[]
-  notifications     Notification[]
+  inviteTokens           UserInviteToken[]
+  notifications          Notification[]
+  notificationPreference NotificationPreference?
+  dsarTargetRequests     DataPrivacyRequest[]   @relation("DsarTarget")
+  dsarRequestedRequests  DataPrivacyRequest[]   @relation("DsarRequester")
+  bookLoans              BookLoan[]             @relation("BookBorrower")
+  issuedLoans            BookLoan[]             @relation("LoanIssuer")
 
   @@map("users")
 }
@@ -1039,10 +1087,12 @@ model AdmissionEnquiry {
   status            EnquiryStatus @default(NEW)
   assignedToId      String?
   notes             String?
-  consentGranted    Boolean       @default(false)
-  consentVersion    String?
-  consentIpAddress  String?
-  consentRecordedAt DateTime?
+  consentGranted        Boolean                    @default(false)
+  consentVersion        String?
+  consentVerifiedMethod ConsentVerificationMethod?
+  consentVerifiedAt     DateTime?
+  consentIpAddress      String?
+  consentRecordedAt     DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   deletedAt         DateTime?
@@ -1117,21 +1167,25 @@ model AdmissionDocument {
 }
 
 model Announcement {
-  id                   String             @id @default(uuid())
+  id                   String               @id @default(uuid())
   title                String
   body                 String
   audienceRoles        Json
   targetClassSectionId String?
   channels             Json
-  status               AnnouncementStatus @default(PENDING_APPROVAL)
-  isBroadcast          Boolean            @default(false)
+  category             AnnouncementCategory @default(GENERAL)
+  status               AnnouncementStatus   @default(PENDING_APPROVAL)
+  isBroadcast          Boolean              @default(false)
+  isEmergency          Boolean              @default(false)
+  emergencyReason      String?
   createdById          String
   approvedById         String?
   approvedAt           DateTime?
   rejectionReason      String?
   publishedAt          DateTime?
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
+  expiresAt            DateTime?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
   deletedAt            DateTime?
 
   notifications Notification[]
@@ -1150,6 +1204,7 @@ model Notification {
   deliveryStatus    NotificationStatus  @default(QUEUED)
   providerMessageId String?
   readAt            DateTime?
+  expiresAt         DateTime?
   createdAt         DateTime            @default(now())
 
   announcement  Announcement? @relation(fields: [announcementId], references: [id], onDelete: SetNull)
@@ -1157,4 +1212,117 @@ model Notification {
 
   @@index([recipientUserId, readAt])
   @@map("notifications")
+}
+
+model NotificationPreference {
+  id                     String   @id @default(uuid())
+  userId                 String   @unique
+  allowNonEssentialEmail Boolean  @default(true)
+  allowNonEssentialSms   Boolean  @default(true)
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model DataPrivacyRequest {
+  id                  String     @id @default(uuid())
+  targetUserId        String
+  targetStudentId     String?
+  requestedById       String
+  type                DsarType
+  status              DsarStatus @default(PENDING)
+  reason              String
+  verificationMethod  String?
+  identityVerifiedAt  DateTime?
+  exportObjectKey     String?
+  exportExpiresAt     DateTime?
+  retentionExceptions Json?
+  processedById       String?
+  decisionNotes       String?
+  completedAt         DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  targetUser  User @relation("DsarTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  requestedBy User @relation("DsarRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+
+  @@index([requestedById])
+  @@index([targetUserId])
+  @@map("data_privacy_requests")
+}
+
+model Book {
+  id            String     @id @default(uuid())
+  isbn          String?
+  title         String
+  author        String
+  publisher     String?
+  category      String?
+  shelfLocation String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  deletedAt     DateTime?
+
+  copies BookCopy[]
+
+  @@map("books")
+}
+
+model BookCopy {
+  id        String            @id @default(uuid())
+  bookId    String
+  barcode   String            @unique
+  condition BookCopyCondition @default(GOOD)
+  status    BookCopyStatus    @default(AVAILABLE)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  deletedAt DateTime?
+
+  book  Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  loans BookLoan[]
+
+  @@index([bookId])
+  @@map("book_copies")
+}
+
+model BookLoan {
+  id             String    @id @default(uuid())
+  bookCopyId     String
+  borrowerUserId String
+  issuedById     String
+  issuedAt       DateTime  @default(now())
+  dueAt          DateTime
+  returnedAt     DateTime?
+  returnedToId   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  bookCopy     BookCopy     @relation(fields: [bookCopyId], references: [id], onDelete: Cascade)
+  borrowerUser User         @relation("BookBorrower", fields: [borrowerUserId], references: [id], onDelete: Cascade)
+  issuedBy     User         @relation("LoanIssuer", fields: [issuedById], references: [id], onDelete: Cascade)
+  fine         LibraryFine?
+
+  @@index([borrowerUserId])
+  @@index([bookCopyId])
+  @@map("book_loans")
+}
+
+model LibraryFine {
+  id           String            @id @default(uuid())
+  bookLoanId   String            @unique
+  studentId    String?
+  amount       Decimal           @db.Decimal(12, 2)
+  status       LibraryFineStatus @default(UNPAID)
+  invoiceId    String?           @unique
+  reason       String?
+  editedById   String?
+  waivedReason String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  bookLoan BookLoan @relation(fields: [bookLoanId], references: [id], onDelete: Cascade)
+
+  @@map("library_fines")
 }

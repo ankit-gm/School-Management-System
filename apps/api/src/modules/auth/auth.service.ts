@@ -384,10 +384,15 @@ export class AuthService {
   async acceptInvite(input: AcceptInviteInput, meta: RequestMeta) {
     const tokenHash = this.crypto.sha256(input.token);
     const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
-    const consumed = await this.authRepo.consumeInviteAndSetPassword(tokenHash, passwordHash);
+    const consumed = await this.authRepo.consumeInviteAndSetPassword(
+      tokenHash,
+      passwordHash,
+      input.email,
+    );
 
     if (!consumed) {
       await this.audit.log({
+        actorEmail: input.email,
         action: 'AUTH_INVITE_INVALID',
         resource: 'auth',
         status: 'DENIED',

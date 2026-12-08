@@ -32,11 +32,18 @@ export class StorageService {
     return getSignedUrl(this.s3, cmd, { expiresIn: 300 });
   }
 
-  async getPresignedDownloadUrl(key: string): Promise<string> {
+  async getPresignedDownloadUrl(
+    key: string,
+    options?: { downloadFileName?: string; expiresInSeconds?: number },
+  ): Promise<string> {
+    const safeName = (options?.downloadFileName || 'document')
+      .replace(/[^\w.-]/g, '_')
+      .slice(0, 120);
     const cmd = new GetObjectCommand({
       Bucket: this.documentsBucket,
       Key: key,
+      ResponseContentDisposition: `attachment; filename="${safeName}"`,
     });
-    return getSignedUrl(this.s3, cmd, { expiresIn: 60 });
+    return getSignedUrl(this.s3, cmd, { expiresIn: options?.expiresInSeconds ?? 60 });
   }
 }

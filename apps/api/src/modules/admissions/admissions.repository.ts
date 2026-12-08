@@ -18,6 +18,7 @@ export class AdmissionsRepository {
     input: PublicEnquiryInput;
     enquiryNumber: string;
     ipAddress?: string;
+    consentVerifiedAt: Date;
   }): Promise<{ ok: true; referenceNumber: string } | { invalidGradeOrYear: true }> {
     const publicActor: RlsActorContext = {
       userId: '00000000-0000-0000-0000-000000000000',
@@ -46,18 +47,48 @@ export class AdmissionsRepository {
         INSERT INTO "admission_enquiries" (
           "id", "enquiryNumber", "applicantName", "guardianName", "guardianPhone",
           "guardianEmail", "targetGradeId", "academicYearId", "source", "status",
-          "notes", "consentGranted", "consentVersion", "consentIpAddress", "consentRecordedAt",
+          "notes", "consentGranted", "consentVersion", "consentVerifiedMethod",
+          "consentVerifiedAt", "consentIpAddress", "consentRecordedAt",
           "createdAt", "updatedAt"
         ) VALUES (
           ${id}, ${params.enquiryNumber}, ${params.input.applicantName}, ${params.input.guardianName},
           ${params.input.guardianPhone}, ${params.input.guardianEmail ?? null},
           ${params.input.targetGradeId}, ${params.input.academicYearId}, ${params.input.source},
           'NEW'::"EnquiryStatus", ${params.input.notes ?? null}, true, ${params.input.consentVersion},
+          'OTP_VERIFIED'::"ConsentVerificationMethod", ${params.consentVerifiedAt},
           ${params.ipAddress ?? null}, ${now}, ${now}, ${now}
         )
       `;
 
       return { ok: true as const, referenceNumber: params.enquiryNumber };
+    });
+  }
+
+  async lookupPublicEnquiryStatus(referenceNumber: string, guardianContact: string) {
+    const lookupActor: RlsActorContext = {
+      userId: '00000000-0000-0000-0000-000000000000',
+      roleCodes: ['PUBLIC_STATUS_LOOKUP'],
+    };
+
+    return this.prisma.withRlsContext(lookupActor, async (tx) => {
+      const normalizedRef = referenceNumber.trim().toUpperCase();
+      const normalizedContact = guardianContact.trim().toLowerCase();
+      await tx.$executeRaw`SELECT set_config('app.lookup_ref', ${normalizedRef}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.lookup_contact', ${normalizedContact}, true)`;
+
+      const row = await tx.admissionEnquiry.findFirst({
+        where: {
+          enquiryNumber: normalizedRef,
+          deletedAt: null,
+        },
+        select: {
+          enquiryNumber: true,
+          status: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+      return row;
     });
   }
 
@@ -109,8 +140,6 @@ export class AdmissionsRepository {
       input: CreateApplicationInput;
       applicationNumber: string;
       dedupKey: string;
-      govIdEncrypted?: string;
-      govIdHmac?: string;
       ipAddress?: string;
     },
   ) {
@@ -129,21 +158,23 @@ export class AdmissionsRepository {
         const existingDup = await tx.admissionApplication.findFirst({
           where: {
             deletedAt: null,
-            OR: [
-              { dedupKey: params.dedupKey },
-              ...(params.govIdHmac ? [{ govIdHmac: params.govIdHmac }] : []),
-            ],
+            dedupKey: params.dedupKey,
           },
+          select: { id: true },
         });
         if (existingDup) return { duplicate: true as const };
 
-        if (params.govIdHmac) {
-          const existingStudent = await tx.student.findFirst({
-            where: { govIdHmac: params.govIdHmac, deletedAt: null },
-            select: { id: true },
-          });
-          if (existingStudent) return { duplicate: true as const };
-        }
+        const dobDate = new Date(params.input.dob);
+        const existingStudent = await tx.student.findFirst({
+          where: {
+            deletedAt: null,
+            firstName: { equals: params.input.applicantFirstName, mode: 'insensitive' },
+            lastName: { equals: params.input.applicantLastName, mode: 'insensitive' },
+            dob: dobDate,
+          },
+          select: { id: true },
+        });
+        if (existingStudent) return { duplicate: true as const };
 
         const app = await tx.admissionApplication.create({
           data: {
@@ -153,15 +184,13 @@ export class AdmissionsRepository {
             targetGradeId: params.input.targetGradeId,
             applicantFirstName: params.input.applicantFirstName,
             applicantLastName: params.input.applicantLastName,
-            dob: new Date(params.input.dob),
+            dob: dobDate,
             gender: params.input.gender,
             guardianFirstName: params.input.guardianFirstName,
             guardianLastName: params.input.guardianLastName,
             guardianPhone: params.input.guardianPhone,
             guardianEmail: params.input.guardianEmail ?? null,
             guardianRelationship: params.input.guardianRelationship,
-            govIdEncrypted: params.govIdEncrypted ?? null,
-            govIdHmac: params.govIdHmac ?? null,
             healthAlert: params.input.healthAlert ?? null,
             address: params.input.address ?? null,
             dedupKey: params.dedupKey,
@@ -182,6 +211,46 @@ export class AdmissionsRepository {
     }
   }
 
+  async attachGovIdPostShortlist(
+    actor: RlsActorContext,
+    applicationId: string,
+    govIdEncrypted: string,
+    govIdHmac: string,
+  ) {
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      const app = await tx.admissionApplication.findFirst({
+        where: { id: applicationId, deletedAt: null },
+      });
+      if (!app) return null;
+
+      if (app.status !== 'SHORTLISTED' && app.status !== 'APPROVED') {
+        return { invalidStage: true as const };
+      }
+
+      const [dupApp, dupStudent] = await Promise.all([
+        tx.admissionApplication.findFirst({
+          where: { govIdHmac, deletedAt: null, id: { not: applicationId } },
+          select: { id: true },
+        }),
+        tx.student.findFirst({
+          where: { govIdHmac, deletedAt: null },
+          select: { id: true },
+        }),
+      ]);
+
+      if (dupApp || dupStudent) {
+        return { duplicate: true as const };
+      }
+
+      const updated = await tx.admissionApplication.update({
+        where: { id: applicationId },
+        data: { govIdEncrypted, govIdHmac },
+        select: { id: true, applicationNumber: true, status: true },
+      });
+      return { updated };
+    });
+  }
+
   async addDocument(
     actor: RlsActorContext,
     applicationId: string,
@@ -191,6 +260,8 @@ export class AdmissionsRepository {
       sha256: string;
       objectKey: string;
       ipAddress?: string;
+      maxFilesPerApplication: number;
+      maxTotalBytesPerApplication: number;
     },
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
@@ -199,7 +270,22 @@ export class AdmissionsRepository {
       });
       if (!app) return null;
 
-      return tx.admissionDocument.create({
+      const existingStats = await tx.admissionDocument.aggregate({
+        where: { applicationId, deletedAt: null },
+        _count: { id: true },
+        _sum: { sizeBytes: true },
+      });
+      const currentCount = existingStats._count.id;
+      const currentBytes = existingStats._sum.sizeBytes ?? 0;
+
+      if (
+        currentCount >= params.maxFilesPerApplication ||
+        currentBytes + params.sizeBytes > params.maxTotalBytesPerApplication
+      ) {
+        return { capExceeded: true as const };
+      }
+
+      const doc = await tx.admissionDocument.create({
         data: {
           applicationId,
           type: params.input.type,
@@ -211,7 +297,16 @@ export class AdmissionsRepository {
           uploadedByIp: params.ipAddress ?? null,
         },
       });
+      return { doc };
     });
+  }
+
+  findDocumentForDownload(actor: RlsActorContext, applicationId: string, docId: string) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.admissionDocument.findFirst({
+        where: { id: docId, applicationId, deletedAt: null },
+      }),
+    );
   }
 
   async reviewApplication(
@@ -264,6 +359,13 @@ export class AdmissionsRepository {
           return { invalidClassSection: true as const };
         }
 
+        const activeEnrollments = await tx.studentEnrollment.count({
+          where: { classSectionId: input.classSectionId, status: 'ACTIVE', deletedAt: null },
+        });
+        if (activeEnrollments >= classSection.capacity) {
+          return { sectionFull: true as const };
+        }
+
         if (app.govIdHmac) {
           const dupStudent = await tx.student.findFirst({
             where: { govIdHmac: app.govIdHmac, deletedAt: null },
@@ -271,7 +373,17 @@ export class AdmissionsRepository {
           if (dupStudent) return { duplicateStudent: true as const };
         }
 
-        // Atomic claim prevents concurrent double-conversion of the same application
+        const dupIdentityStudent = await tx.student.findFirst({
+          where: {
+            deletedAt: null,
+            firstName: { equals: app.applicantFirstName, mode: 'insensitive' },
+            lastName: { equals: app.applicantLastName, mode: 'insensitive' },
+            dob: app.dob,
+          },
+          select: { id: true },
+        });
+        if (dupIdentityStudent) return { duplicateStudent: true as const };
+
         const claimed = await tx.admissionApplication.updateMany({
           where: { id: applicationId, status: 'APPROVED', onboardedStudentId: null },
           data: { status: 'ENROLLED' },

@@ -1,0 +1,590 @@
+import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
+
+@Injectable()
+export class PrivacyRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  listDsarRequests(actor: RlsActorContext) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.dataPrivacyRequest.findMany({
+        orderBy: { createdAt: 'desc' },
+        include: {
+          targetUser: { select: { id: true, email: true, firstName: true, lastName: true } },
+          requestedBy: { select: { id: true, email: true, firstName: true, lastName: true } },
+        },
+      }),
+    );
+  }
+
+  findDsarById(actor: RlsActorContext, id: string) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.dataPrivacyRequest.findFirst({
+        where: { id },
+        include: {
+          targetUser: { select: { id: true, email: true, firstName: true, lastName: true } },
+        },
+      }),
+    );
+  }
+
+  async resolveDsarTarget(
+    actor: RlsActorContext,
+    params: { targetUserId?: string; targetStudentId?: string },
+  ): Promise<
+    | { ok: true; targetUserId: string; targetStudentId: string | null }
+    | { forbidden: true }
+    | { notFound: true }
+  > {
+    const isAdmin =
+      actor.roleCodes.includes('SUPER_ADMIN') || actor.roleCodes.includes('PRINCIPAL');
+    const isParent = actor.roleCodes.includes('PARENT');
+
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      if (params.targetStudentId) {
+        if (isParent && !isAdmin) {
+          const link = await tx.studentGuardian.findFirst({
+            where: {
+              studentId: params.targetStudentId,
+              deletedAt: null,
+              guardian: { userId: actor.userId, deletedAt: null },
+            },
+            include: { student: { select: { id: true, userId: true } } },
+          });
+          if (!link) return { forbidden: true as const };
+          return {
+            ok: true as const,
+            targetUserId: link.student.userId ?? actor.userId,
+            targetStudentId: link.student.id,
+          };
+        }
+
+        if (!isAdmin) {
+          const ownStudent = await tx.student.findFirst({
+            where: { id: params.targetStudentId, userId: actor.userId, deletedAt: null },
+            select: { id: true, userId: true },
+          });
+          if (!ownStudent) return { forbidden: true as const };
+          return {
+            ok: true as const,
+            targetUserId: actor.userId,
+            targetStudentId: ownStudent.id,
+          };
+        }
+
+        const student = await tx.student.findFirst({
+          where: { id: params.targetStudentId },
+          select: {
+            id: true,
+            userId: true,
+            guardians: {
+              where: { deletedAt: null },
+              include: { guardian: { select: { userId: true } } },
+              take: 1,
+            },
+          },
+        });
+        if (!student) return { notFound: true as const };
+        const linkedUserId =
+          student.userId ?? student.guardians[0]?.guardian.userId ?? actor.userId;
+        return {
+          ok: true as const,
+          targetUserId: linkedUserId,
+          targetStudentId: student.id,
+        };
+      }
+
+      const desiredUserId = params.targetUserId ?? actor.userId;
+      if (!isAdmin && desiredUserId !== actor.userId) {
+        return { forbidden: true as const };
+      }
+
+      const user = await tx.user.findUnique({
+        where: { id: desiredUserId },
+        select: { id: true, student: { select: { id: true } } },
+      });
+      if (!user) return { notFound: true as const };
+
+      return {
+        ok: true as const,
+        targetUserId: user.id,
+        targetStudentId: user.student?.id ?? null,
+      };
+    });
+  }
+
+  createDsarRequest(
+    actor: RlsActorContext,
+    data: {
+      targetUserId: string;
+      targetStudentId: string | null;
+      type: 'EXPORT' | 'ERASURE';
+      reason: string;
+    },
+  ) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.dataPrivacyRequest.create({
+        data: {
+          targetUserId: data.targetUserId,
+          targetStudentId: data.targetStudentId,
+          requestedById: actor.userId,
+          type: data.type,
+          reason: data.reason,
+          status: 'PENDING',
+        },
+      }),
+    );
+  }
+
+  async getUserAuthSecrets(userId: string) {
+    return this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, passwordHash: true, mfaEnabled: true, totpSecretEncrypted: true },
+    });
+  }
+
+  async markDsarIdentityVerified(
+    actor: RlsActorContext,
+    id: string,
+    verificationMethod: string,
+  ) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.dataPrivacyRequest.update({
+        where: { id },
+        data: {
+          status: 'IDENTITY_VERIFIED',
+          verificationMethod,
+          identityVerifiedAt: new Date(),
+        },
+      }),
+    );
+  }
+
+  async rejectDsarRequest(actor: RlsActorContext, id: string, notes?: string) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.dataPrivacyRequest.update({
+        where: { id },
+        data: {
+          status: 'REJECTED',
+          processedById: actor.userId,
+          decisionNotes: notes ?? 'Rejected by privacy reviewer',
+          completedAt: new Date(),
+        },
+      }),
+    );
+  }
+
+  async buildDsarExportBundle(targetUserId: string, targetStudentId: string | null) {
+    const systemActor: RlsActorContext = {
+      userId: '00000000-0000-0000-0000-000000000000',
+      roleCodes: ['SYSTEM_PRIVACY'],
+    };
+
+    return this.prisma.withRlsContext(systemActor, async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: targetUserId },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          status: true,
+          createdAt: true,
+        },
+      });
+
+      const student = targetStudentId
+        ? await tx.student.findUnique({
+            where: { id: targetStudentId },
+            select: {
+              id: true,
+              admissionNumber: true,
+              firstName: true,
+              lastName: true,
+              dob: true,
+              gender: true,
+              address: true,
+              status: true,
+              parentalConsents: {
+                select: {
+                  purpose: true,
+                  consentVersion: true,
+                  status: true,
+                  verifiedMethod: true,
+                  grantedAt: true,
+                  withdrawnAt: true,
+                },
+              },
+              attendanceRecords: {
+                take: 100,
+                select: { status: true, remarks: true, createdAt: true },
+              },
+              invoices: {
+                select: {
+                  invoiceNumber: true,
+                  status: true,
+                  totalAmount: true,
+                  dueDate: true,
+                },
+              },
+            },
+          })
+        : null;
+
+      const loans = await tx.bookLoan.findMany({
+        where: { borrowerUserId: targetUserId },
+        select: {
+          id: true,
+          issuedAt: true,
+          dueAt: true,
+          returnedAt: true,
+          bookCopy: { select: { barcode: true, book: { select: { title: true, author: true } } } },
+        },
+      });
+
+      return {
+        generatedAt: new Date().toISOString(),
+        schemaVersion: 'dpdp-dsar-v1',
+        user,
+        student,
+        libraryLoans: loans,
+      };
+    });
+  }
+
+  async markDsarExportCompleted(
+    actor: RlsActorContext,
+    id: string,
+    exportObjectKey: string,
+    exportExpiresAt: Date,
+    notes?: string,
+  ) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.dataPrivacyRequest.update({
+        where: { id },
+        data: {
+          status: 'COMPLETED',
+          exportObjectKey,
+          exportExpiresAt,
+          processedById: actor.userId,
+          decisionNotes: notes ?? 'DSAR data export generated',
+          completedAt: new Date(),
+        },
+      }),
+    );
+  }
+
+  async executeDsarErasureTx(
+    actor: RlsActorContext,
+    dsar: { id: string; targetUserId: string; targetStudentId: string | null },
+    notes?: string,
+  ) {
+    const now = new Date();
+    const privacyActor: RlsActorContext = {
+      userId: actor.userId,
+      roleCodes: [...actor.roleCodes, 'SYSTEM_PRIVACY'],
+    };
+
+    return this.prisma.withRlsContext(privacyActor, async (tx) => {
+      let preservedInvoices = 0;
+      let preservedPayments = 0;
+      let preservedReceipts = 0;
+
+      if (dsar.targetStudentId) {
+        const invoiceIds = await tx.invoice.findMany({
+          where: { studentId: dsar.targetStudentId },
+          select: { id: true },
+        });
+        preservedInvoices = invoiceIds.length;
+        if (invoiceIds.length > 0) {
+          const idList = invoiceIds.map((i) => i.id);
+          preservedPayments = await tx.payment.count({
+            where: { invoiceId: { in: idList } },
+          });
+          preservedReceipts = await tx.receipt.count({
+            where: { payment: { invoiceId: { in: idList } } },
+          });
+        }
+
+        // Anonymize student PII while keeping row referenced by statutory invoices/receipts
+        await tx.student.updateMany({
+          where: { id: dsar.targetStudentId },
+          data: {
+            firstName: 'Anonymized',
+            lastName: `Student-${dsar.targetStudentId.slice(0, 6)}`,
+            govIdEncrypted: null,
+            govIdHmac: null,
+            healthAlert: null,
+            medicalNotesEncrypted: null,
+            address: null,
+            status: 'WITHDRAWN',
+            deletedAt: now,
+          },
+        });
+
+        await tx.studentDocument.updateMany({
+          where: { studentId: dsar.targetStudentId, deletedAt: null },
+          data: { deletedAt: now },
+        });
+
+        await tx.admissionApplication.updateMany({
+          where: { onboardedStudentId: dsar.targetStudentId },
+          data: {
+            applicantFirstName: 'Anonymized',
+            applicantLastName: 'Applicant',
+            guardianFirstName: 'Anonymized',
+            guardianLastName: 'Guardian',
+            guardianPhone: '0000000000',
+            guardianEmail: null,
+            govIdEncrypted: null,
+            govIdHmac: null,
+            healthAlert: null,
+            address: null,
+          },
+        });
+      }
+
+      const targetUser = await tx.user.findUnique({
+        where: { id: dsar.targetUserId },
+        select: { id: true, student: { select: { id: true } } },
+      });
+
+      const isAlsoGuardian = await tx.guardian.findFirst({
+        where: { userId: dsar.targetUserId },
+        select: { id: true },
+      });
+      if (isAlsoGuardian) {
+        await tx.guardian.updateMany({
+          where: { userId: dsar.targetUserId },
+          data: {
+            firstName: 'Anonymized',
+            lastName: 'Guardian',
+            phone: '0000000000',
+            email: null,
+            address: null,
+            deletedAt: now,
+          },
+        });
+      }
+
+      // Only anonymize User account if DSAR directly targeted the user or user is the erased student's own login
+      const shouldAnonymizeUser =
+        !dsar.targetStudentId || targetUser?.student?.id === dsar.targetStudentId;
+      if (shouldAnonymizeUser && targetUser) {
+        await tx.user.update({
+          where: { id: dsar.targetUserId },
+          data: {
+            email: `erased-${dsar.targetUserId}@anonymized.local`,
+            firstName: 'Anonymized',
+            lastName: 'User',
+            phone: null,
+            status: 'SUSPENDED',
+            deletedAt: now,
+          },
+        });
+        await tx.userSession.updateMany({
+          where: { userId: dsar.targetUserId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        await tx.notification.updateMany({
+          where: { recipientUserId: dsar.targetUserId },
+          data: { title: '[Erased]', body: '[Erased under DPDP DSAR]' },
+        });
+      }
+
+      const preservedAuditLogs = await tx.auditLog.count({
+        where: {
+          OR: [
+            { actorUserId: dsar.targetUserId },
+            ...(dsar.targetStudentId ? [{ resourceId: dsar.targetStudentId }] : []),
+          ],
+        },
+      });
+
+      const retentionExceptions = {
+        statutoryBasis: 'DPDP Act Sec 17 / Income Tax & GST Act statutory financial & audit retention',
+        preservedInvoices,
+        preservedPayments,
+        preservedReceipts,
+        preservedAuditLogs,
+        anonymizedAt: now.toISOString(),
+      };
+
+      return tx.dataPrivacyRequest.update({
+        where: { id: dsar.id },
+        data: {
+          status: 'COMPLETED',
+          processedById: actor.userId,
+          decisionNotes: notes ?? 'Completed PII anonymization with statutory retention exceptions',
+          retentionExceptions: retentionExceptions as Prisma.InputJsonValue,
+          completedAt: now,
+        },
+      });
+    });
+  }
+
+  listConsents(actor: RlsActorContext) {
+    return this.prisma.withRlsContext(actor, (tx) =>
+      tx.parentalConsent.findMany({
+        orderBy: { grantedAt: 'desc' },
+        include: {
+          student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
+          guardian: { select: { id: true, firstName: true, lastName: true, userId: true } },
+        },
+      }),
+    );
+  }
+
+  async withdrawConsentTx(
+    actor: RlsActorContext,
+    params: {
+      studentId: string;
+      purpose: 'CORE_EDUCATION' | 'HEALTH_EMERGENCY' | 'MEDIA_COMMUNICATION';
+      reason: string;
+    },
+  ) {
+    const isAdmin =
+      actor.roleCodes.includes('SUPER_ADMIN') || actor.roleCodes.includes('PRINCIPAL');
+    const isParent = actor.roleCodes.includes('PARENT');
+
+    return this.prisma.withRlsContext(actor, async (tx) => {
+      if (!isAdmin && !isParent) {
+        return { forbidden: true as const };
+      }
+
+      const links = await tx.studentGuardian.findMany({
+        where: { studentId: params.studentId, deletedAt: null },
+        include: { guardian: { select: { id: true, userId: true } } },
+      });
+      if (links.length === 0) return { notFound: true as const };
+
+      if (isParent && !isAdmin) {
+        const owns = links.some((l) => l.guardian.userId === actor.userId);
+        if (!owns) return { forbidden: true as const };
+      }
+
+      const targetLink =
+        links.find((l) => l.guardian.userId === actor.userId) ?? links[0]!;
+
+      const now = new Date();
+      await tx.parentalConsent.updateMany({
+        where: {
+          studentId: params.studentId,
+          purpose: params.purpose,
+          status: 'GRANTED',
+        },
+        data: {
+          status: 'WITHDRAWN',
+          withdrawnAt: now,
+        },
+      });
+
+      const withdrawnRecord = await tx.parentalConsent.create({
+        data: {
+          studentId: params.studentId,
+          guardianId: targetLink.guardianId,
+          purpose: params.purpose,
+          consentVersion: 'withdrawal-v1',
+          status: 'WITHDRAWN',
+          verifiedMethod: 'OTP_VERIFIED',
+          withdrawnAt: now,
+        },
+      });
+
+      let disabledNonEssentialCommsForGuardians = 0;
+      if (params.purpose === 'MEDIA_COMMUNICATION') {
+        const guardianUserIds = links
+          .map((l) => l.guardian.userId)
+          .filter((id): id is string => Boolean(id));
+        for (const gUserId of guardianUserIds) {
+          if (isAdmin || gUserId === actor.userId) {
+            await tx.notificationPreference.upsert({
+              where: { userId: gUserId },
+              update: { allowNonEssentialEmail: false, allowNonEssentialSms: false },
+              create: {
+                userId: gUserId,
+                allowNonEssentialEmail: false,
+                allowNonEssentialSms: false,
+              },
+            });
+            disabledNonEssentialCommsForGuardians++;
+          }
+        }
+      }
+
+      return {
+        withdrawnRecord,
+        disabledNonEssentialCommsForGuardians,
+      };
+    });
+  }
+
+  async runRetentionCleanup(params: {
+    dryRun: boolean;
+    rejectedApplicationDays: number;
+    messageRetentionDays: number;
+  }) {
+    const retentionActor: RlsActorContext = {
+      userId: '00000000-0000-0000-0000-000000000000',
+      roleCodes: ['SYSTEM_RETENTION'],
+    };
+
+    const now = new Date();
+    const appCutoff = new Date(
+      now.getTime() - params.rejectedApplicationDays * 86_400_000,
+    );
+    const notifFallbackCutoff = new Date(
+      now.getTime() - params.messageRetentionDays * 86_400_000,
+    );
+
+    return this.prisma.withRlsContext(retentionActor, async (tx) => {
+      const appWhere: Prisma.AdmissionApplicationWhereInput = {
+        status: { in: ['REJECTED', 'DRAFT'] },
+        updatedAt: { lt: appCutoff },
+        onboardedStudentId: null,
+      };
+      const notifWhere: Prisma.NotificationWhereInput = {
+        OR: [
+          { expiresAt: { lte: now } },
+          { expiresAt: null, createdAt: { lt: notifFallbackCutoff } },
+        ],
+      };
+      const annWhere: Prisma.AnnouncementWhereInput = {
+        expiresAt: { lte: now },
+      };
+
+      if (params.dryRun) {
+        const [
+          abandonedApplicationsCount,
+          expiredNotificationsCount,
+          expiredAnnouncementsCount,
+        ] = await Promise.all([
+          tx.admissionApplication.count({ where: appWhere }),
+          tx.notification.count({ where: notifWhere }),
+          tx.announcement.count({ where: annWhere }),
+        ]);
+        return {
+          dryRun: true,
+          deletedApplications: abandonedApplicationsCount,
+          deletedNotifications: expiredNotificationsCount,
+          deletedAnnouncements: expiredAnnouncementsCount,
+        };
+      }
+
+      const [appsRes, notifRes, annRes] = await Promise.all([
+        tx.admissionApplication.deleteMany({ where: appWhere }),
+        tx.notification.deleteMany({ where: notifWhere }),
+        tx.announcement.deleteMany({ where: annWhere }),
+      ]);
+
+      return {
+        dryRun: false,
+        deletedApplications: appsRes.count,
+        deletedNotifications: notifRes.count,
+        deletedAnnouncements: annRes.count,
+      };
+    });
+  }
+}

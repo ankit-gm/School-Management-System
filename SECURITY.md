@@ -94,3 +94,30 @@ Before switching any environment to production or enabling live Razorpay payment
 ## 4. Responsible Vulnerability Reporting
 
 Do not open public issues for security vulnerabilities. Report issues privately to the system administrator / security contact configured for your deployment with reproduction steps and impact scope.
+
+---
+
+## 5. Email Authentication (SPF / DKIM / DMARC) & Communications Hardening
+
+- **SPF (Sender Policy Framework):** Publish an explicit `v=spf1` TXT record authorizing only the production transactional mail relay IP/provider (e.g., `-all` hard fail in production) so spoofed school-domain emails are rejected.
+- **DKIM (DomainKeys Identified Mail):** Configure 2048-bit RSA DKIM signing (`s=sms2026._domainkey`) on the transactional MTA for all outgoing notifications, fee receipts, and invite links, rotating keys annually.
+- **DMARC:** Enforce `v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@school.example` moving to `p=reject` once mail stream alignment (`SPF` + `DKIM` `adkim=s`) is verified in staging.
+- **Header Injection & Template Safety:** All subject lines and recipient addresses reject `\r`, `\n`, and `\0` (`containsCrLfOrNull` + `MailTransportService`), and template variables are HTML-escaped in both subjects and bodies (`renderSafeTemplate`).
+- **Recipient Opt-Out & Teacher-to-Guardian Default:** Non-essential `GENERAL`/`ACADEMIC` emails/SMS honor `notification_preferences`; `FEE_MANDATORY`, `SAFETY_MANDATORY`, and `PRINCIPAL`-only audited `EMERGENCY` broadcasts always deliver. Teachers addressing `STUDENT` audiences route to linked Guardians by default unless `TEACHER_DIRECT_STUDENT_MESSAGING_ENABLED` is explicitly enabled.
+
+---
+
+## 6. Data Retention & Breach-Response Runbook (DPDP Act, India)
+
+- **Automated Retention (`BullMQ` `privacy-retention` + `POST /privacy/retention/run`):**
+  - `REJECTED` and `DRAFT` abandoned admission applications are automatically purged after `REJECTED_APPLICATION_RETENTION_DAYS` (default `90` days) under `SYSTEM_RETENTION`.
+  - Expired `announcements` and `notifications` (`expiresAt <= now()`, default `MESSAGE_RETENTION_DAYS=180`) are purged automatically.
+- **DSAR Export & Anonymization (`PRIVACY_DSAR`):**
+  - All DSAR requests require password/TOTP identity re-verification (`POST /privacy/dsar/:id/verify-identity`) before execution.
+  - Exports deliver via short-lived (`300s`) pre-signed `Content-Disposition: attachment` S3 URLs.
+  - Erasure anonymizes personal identifiers (`students`, `guardians`, `users`, documents, notifications) while preserving statutory financial (`invoices`, `payments`, `receipts`, `credit_notes`) and `audit_logs` records documented in `retentionExceptions`.
+- **Breach-Response Runbook:**
+  1. **Contain (0–1h):** Rotate compromised secrets (`JWT_ACCESS_SECRET`, `COOKIE_SIGNING_SECRET`, `WEBHOOK_SECRET`), revoke all active sessions in `user_sessions` and Redis, and pause outbound queues if messaging abuse is suspected.
+  2. **Preserve & Investigate (1–6h):** Export tamper-evident `audit_logs`, inspect PostgreSQL RLS access logs and `reconciliation_exceptions`, and identify affected data principals and categories.
+  3. **Notify (<= 72h per DPDP Act / Cert-In):** Notify the Data Protection Board of India and affected parents/guardians/staff with clear factual scope, mitigation taken, and protective guidance; log notification completion in the incident record.
+  4. **Remediate & Close:** Patch root cause, add regression E2E test, and require `PRINCIPAL` + `SUPER_ADMIN` sign-off before lifting incident lock.

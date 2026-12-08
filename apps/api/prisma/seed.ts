@@ -492,6 +492,15 @@ async function main(): Promise<void> {
         updatedById: userMap.get('superadmin@school.local')!,
       },
     });
+    await tx.schoolSetting.upsert({
+      where: { key: 'TEACHER_DIRECT_STUDENT_MESSAGING_ENABLED' },
+      update: {},
+      create: {
+        key: 'TEACHER_DIRECT_STUDENT_MESSAGING_ENABLED',
+        value: { enabled: false },
+        updatedById: userMap.get('superadmin@school.local')!,
+      },
+    });
     await tx.$executeRaw`SELECT set_config('app.user_id', ${principalId}, true)`;
     await tx.$executeRaw`SELECT set_config('app.role_codes', 'PRINCIPAL', true)`;
 
@@ -712,6 +721,51 @@ async function main(): Promise<void> {
           ],
         },
       },
+    });
+  });
+
+  // Sample Library Catalog & Book Copies seeded under LIBRARIAN RLS context
+  const librarianId = userMap.get('librarian@school.local')!;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${librarianId}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'LIBRARIAN', true)`;
+
+    let book1 = await tx.book.findFirst({ where: { isbn: '978-0262046305' } });
+    if (!book1) {
+      book1 = await tx.book.create({
+        data: {
+          isbn: '978-0262046305',
+          title: 'Introduction to Algorithms',
+          author: 'Thomas H. Cormen',
+          publisher: 'MIT Press',
+          category: 'Computer Science',
+          shelfLocation: 'CS-A1',
+        },
+      });
+    }
+    await tx.bookCopy.upsert({
+      where: { barcode: 'LIB-2026-001' },
+      update: {},
+      create: { bookId: book1.id, barcode: 'LIB-2026-001', condition: 'GOOD', status: 'AVAILABLE' },
+    });
+
+    let book2 = await tx.book.findFirst({ where: { isbn: '978-8173711466' } });
+    if (!book2) {
+      book2 = await tx.book.create({
+        data: {
+          isbn: '978-8173711466',
+          title: 'Wings of Fire',
+          author: 'A.P.J. Abdul Kalam',
+          publisher: 'Universities Press',
+          category: 'Biography',
+          shelfLocation: 'GEN-B2',
+        },
+      });
+    }
+    await tx.bookCopy.upsert({
+      where: { barcode: 'LIB-2026-002' },
+      update: {},
+      create: { bookId: book2.id, barcode: 'LIB-2026-002', condition: 'NEW', status: 'AVAILABLE' },
     });
   });
 

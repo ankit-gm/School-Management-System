@@ -40,6 +40,9 @@ export class MailTransportService {
     providerMessageId: string;
     transport: 'smtp-mailpit' | 'sandbox-buffer';
   }> {
+    if (/[\r\n\0]/.test(params.to) || /[\r\n\0]/.test(params.subject)) {
+      throw new Error('Mail header injection rejected: CR/LF/NUL not allowed in recipient or subject');
+    }
     let deliveredViaSmtp = false;
     if (this.nodeEnv !== 'test') {
       deliveredViaSmtp = await this.trySendSmtpMailpit(params).catch(() => false);

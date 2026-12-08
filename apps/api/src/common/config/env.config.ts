@@ -44,6 +44,11 @@ const envSchema = z.object({
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
   SMTP_FROM: z.string().email().default('no-reply@school.local'),
   CAPTCHA_SECRET: z.string().min(16).default('dev-captcha-hmac-secret-change-me'),
+  CAPTCHA_PROVIDER: z.enum(['builtin_hmac', 'turnstile', 'hcaptcha']).default('builtin_hmac'),
+  CLAMAV_HOST: z.string().optional(),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+  MESSAGE_RETENTION_DAYS: z.coerce.number().int().min(1).default(180),
+  REJECTED_APPLICATION_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });

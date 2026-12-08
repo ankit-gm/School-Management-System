@@ -134,12 +134,13 @@ erDiagram
 - **`receipts`**: `id`, `receiptNumber` (unique), `paymentId` (unique), `pdfObjectKey`, `issuedAt`.
 
 ### H. Library
-- **`books`**: `id`, `isbn`, `title`, `author`, `publisher`, `category`, `shelfLocation`, `deletedAt`.
-- **`book_copies`**: `id`, `bookId`, `barcode` (unique), `condition` (`NEW` | `GOOD` | `FAIR` | `DAMAGED`), `status` (`AVAILABLE` | `LOANED` | `LOST` | `MAINTENANCE`), `deletedAt`.
-- **`book_loans`**: `id`, `bookCopyId`, `borrowerUserId`, `issuedById`, `issuedAt`, `dueAt`, `returnedAt`, `returnedToId`.
-- **`library_fines`**: `id`, `bookLoanId` (unique), `amount`, `status` (`UNPAID` | `PAID` | `WAIVED`), `paidAt`, `collectedById`.
+- **`books`**: `id`, `isbn`, `title`, `author`, `publisher`, `category`, `shelfLocation`, `deletedAt`. *(FORCE RLS enabled)*
+- **`book_copies`**: `id`, `bookId`, `barcode` (unique), `condition` (`NEW` | `GOOD` | `FAIR` | `DAMAGED`), `status` (`AVAILABLE` | `LOANED` | `LOST` | `MAINTENANCE`), `deletedAt`. *(FORCE RLS enabled)*
+- **`book_loans`**: `id`, `bookCopyId`, `borrowerUserId`, `issuedById`, `issuedAt`, `dueAt`, `returnedAt`, `returnedToId`. *(FORCE RLS enabled: `LIBRARIAN`/`PRINCIPAL`/`ACCOUNTANT` read all, `STUDENT` `OWN`, `PARENT` `OWN_CHILDREN`)*
+- **`library_fines`**: `id`, `bookLoanId` (unique), `studentId`, `amount`, `status` (`UNPAID` | `INVOICED` | `PAID` | `WAIVED`), `invoiceId` (unique — all fine payments route strictly via Fees `invoices`), `reason`, `editedById`, `waivedReason`. *(FORCE RLS enabled)*
 
-### I. Communications & Privacy
-- **`announcements`**: `id`, `title`, `body` (HTML-escaped), `audienceRoles` (JSONB array), `targetClassSectionId`, `channels` (JSONB array), `status` (`PENDING_APPROVAL` | `PUBLISHED` | `REJECTED`), `isBroadcast`, `createdById`, `approvedById`, `approvedAt`, `rejectionReason`, `publishedAt`, `deletedAt`. *(RLS enabled)*
-- **`notifications`**: `id`, `announcementId`, `recipientUserId`, `channel` (`IN_APP` | `EMAIL` | `SMS`), `title`, `body`, `readAt`, `deliveryStatus` (`QUEUED` | `SENT` | `FAILED`), `providerMessageId`, `createdAt`. *(RLS enabled)*
-- **`data_privacy_requests`**: `id`, `targetUserId`, `requestedById`, `type` (`EXPORT` | `ERASURE`), `status` (`PENDING` | `PROCESSING` | `COMPLETED` | `REJECTED`), `exportObjectKey`, `completedAt`, `createdAt`.
+### I. Communications, Admissions & Privacy
+- **`announcements`**: `id`, `title`, `body` (HTML-escaped), `audienceRoles` (JSONB array), `targetClassSectionId`, `channels` (JSONB array), `category` (`GENERAL` | `ACADEMIC` | `FEE_MANDATORY` | `SAFETY_MANDATORY` | `EMERGENCY`), `status` (`PENDING_APPROVAL` | `PUBLISHED` | `REJECTED`), `isBroadcast`, `isEmergency`, `emergencyReason`, `expiresAt`, `createdById`, `approvedById`, `approvedAt`, `rejectionReason`, `publishedAt`, `deletedAt`. *(FORCE RLS enabled)*
+- **`notifications`**: `id`, `announcementId`, `recipientUserId`, `channel` (`IN_APP` | `EMAIL` | `SMS`), `title`, `body`, `readAt`, `deliveryStatus` (`QUEUED` | `SENT` | `FAILED`), `providerMessageId`, `expiresAt`, `createdAt`. *(Strict recipient-only `FORCE RLS`: `"recipientUserId" = sms_current_user_id()`; `SYSTEM_NOTIF_WORKER` update-only)*
+- **`notification_preferences`**: `id`, `userId` (unique), `allowNonEssentialEmail`, `allowNonEssentialSms`, `updatedAt`. *(FORCE RLS enabled)*
+- **`data_privacy_requests`**: `id`, `targetUserId`, `targetStudentId`, `requestedById`, `type` (`EXPORT` | `ERASURE`), `status` (`PENDING` | `IDENTITY_VERIFIED` | `PROCESSING` | `COMPLETED` | `REJECTED`), `reason`, `verificationMethod`, `identityVerifiedAt`, `exportObjectKey`, `exportExpiresAt`, `retentionExceptions`, `processedById`, `decisionNotes`, `completedAt`, `createdAt`. *(FORCE RLS enabled)*

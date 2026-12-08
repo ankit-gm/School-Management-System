@@ -6,6 +6,8 @@ import { CsrfGuard } from './guards/csrf.guard';
 import { MailTransportService } from './mail/mail-transport.service';
 import { PrismaService } from './prisma/prisma.service';
 import { StorageService } from './storage/storage.service';
+import { CaptchaProviderService } from './security/captcha-provider.service';
+import { MalwareScannerService } from './security/malware-scanner.service';
 
 @Global()
 @Module({
@@ -15,12 +17,22 @@ import { StorageService } from './storage/storage.service';
     MailTransportService,
     PrismaService,
     StorageService,
+    CaptchaProviderService,
+    MalwareScannerService,
     {
       provide: 'APP_ENV_CONFIG',
       useFactory: (config: ConfigService<AppEnv, true>) => config,
       inject: [ConfigService],
     },
   ],
-  exports: [CryptoService, CsrfGuard, MailTransportService, PrismaService, StorageService],
+  exports: [
+    CryptoService,
+    CsrfGuard,
+    MailTransportService,
+    PrismaService,
+    StorageService,
+    CaptchaProviderService,
+    MalwareScannerService,
+  ],
 })
 export class CommonModule {}

@@ -17,9 +17,11 @@ import {
   createAnnouncementSchema,
   RESOURCES,
   sendParentMessageSchema,
+  updateNotificationPreferencesSchema,
   type ApproveAnnouncementInput,
   type CreateAnnouncementInput,
   type SendParentMessageInput,
+  type UpdateNotificationPreferencesInput,
 } from '@sms/shared';
 import type { Request } from 'express';
 import {
@@ -47,7 +49,7 @@ export class CommunicationsController {
   @CheckPolicies({ resource: RESOURCES.ANNOUNCEMENTS, action: ACTIONS.CREATE })
   @ApiOperation({
     summary:
-      'Create announcement (school-wide broadcasts require approval; teachers scoped strictly to OWN_CLASSES)',
+      'Create announcement (school-wide broadcasts require approval; emergency bypass Principal-only & audited)',
   })
   createAnnouncement(
     @CurrentUser() actor: AuthenticatedUser,
@@ -95,7 +97,7 @@ export class CommunicationsController {
 
   @Get('notifications')
   @SkipPolicyCheck()
-  @ApiOperation({ summary: 'List own in-app notifications' })
+  @ApiOperation({ summary: 'List own in-app notifications (strict recipient-only RLS)' })
   listMyNotifications(@CurrentUser() actor: AuthenticatedUser) {
     return this.commService.listMyNotifications(actor);
   }
@@ -108,5 +110,30 @@ export class CommunicationsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.commService.markRead(actor, id);
+  }
+
+  @Get('preferences')
+  @SkipPolicyCheck()
+  @ApiOperation({ summary: 'Get caller non-essential notification opt-in/out preferences' })
+  getMyPreferences(@CurrentUser() actor: AuthenticatedUser) {
+    return this.commService.getMyPreferences(actor);
+  }
+
+  @Patch('preferences')
+  @SkipPolicyCheck()
+  @ApiOperation({
+    summary: 'Update caller non-essential Email/SMS opt-out preferences (mandatory fee/safety/emergency still deliver)',
+  })
+  updateMyPreferences(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new ZodValidationPipe(updateNotificationPreferencesSchema))
+    body: UpdateNotificationPreferencesInput,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.commService.updateMyPreferences(actor, body, {
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      requestId: req.requestId,
+    });
   }
 }

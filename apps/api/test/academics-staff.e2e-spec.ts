@@ -376,20 +376,38 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, Offboarding, Invites
     const accToken = new URLSearchParams(accInviteMsg.text.split('?')[1]!.split(' ')[0]).get('token')!;
 
     try {
-      // Accept invite & set password; token is single-use
+      // Wrong email cannot consume an email-bound invite token (400), and token remains valid for right email
       const csrfAgent = request.agent(app.getHttpServer());
       const csrf = (await csrfAgent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+      await csrfAgent
+        .post('/api/v1/auth/accept-invite')
+        .set('X-CSRF-Token', csrf)
+        .send({ email: 'other@school.local', token: accToken, password: 'InvitedAcc!2026' })
+        .expect(400);
+
+      // Accept invite & set password with matching email; token is single-use
       const acceptRes = await csrfAgent
         .post('/api/v1/auth/accept-invite')
         .set('X-CSRF-Token', csrf)
-        .send({ token: accToken, password: 'InvitedAcc!2026' })
+        .send({ email: accEmail, token: accToken, password: 'InvitedAcc!2026' })
         .expect(200);
       expect(acceptRes.body.mfaEnrollmentRequired).toBe(true);
 
       await csrfAgent
         .post('/api/v1/auth/accept-invite')
         .set('X-CSRF-Token', csrf)
-        .send({ token: accToken, password: 'InvitedAcc!2026' })
+        .send({ email: accEmail, token: accToken, password: 'InvitedAcc!2026' })
+        .expect(400);
+
+      // Expired invite token is rejected (400)
+      await prisma.userInviteToken.updateMany({
+        where: { userId: accStaffRes.body.userId },
+        data: { usedAt: null, expiresAt: new Date(Date.now() - 60_000) },
+      });
+      await csrfAgent
+        .post('/api/v1/auth/accept-invite')
+        .set('X-CSRF-Token', csrf)
+        .send({ email: accEmail, token: accToken, password: 'InvitedAcc!2026' })
         .expect(400);
 
       // Login returns MFA_ENROLLMENT_REQUIRED and restricted token blocks /fees/structures until MFA enrolled
@@ -499,7 +517,7 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, Offboarding, Invites
       await tCsrfAgent
         .post('/api/v1/auth/accept-invite')
         .set('X-CSRF-Token', tCsrf)
-        .send({ token: tToken, password: 'TeacherStrong!2026' })
+        .send({ email: tEmail, token: tToken, password: 'TeacherStrong!2026' })
         .expect(200);
 
       await tCsrfAgent

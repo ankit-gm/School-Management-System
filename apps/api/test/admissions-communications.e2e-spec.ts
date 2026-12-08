@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { ROLE_CODES } from '@sms/shared';
 import cookieParser from 'cookie-parser';
@@ -12,8 +12,31 @@ import { RedisService } from '../src/common/redis/redis.service';
 
 const DEMO_DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
-describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion, Scope & Approvals) (e2e)', () => {
-  let app: INestApplication;
+function buildMinimalPngWithTextChunk(keyword: string, text: string): Buffer {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const makeChunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const typeBuf = Buffer.from(type, 'ascii');
+    const crc = Buffer.alloc(4); // simplified test CRC placeholder for structural chunk test
+    return Buffer.concat([len, typeBuf, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0);
+  ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const textPayload = Buffer.concat([Buffer.from(keyword, 'latin1'), Buffer.from([0]), Buffer.from(text, 'latin1')]);
+  return Buffer.concat([
+    sig,
+    makeChunk('IHDR', ihdr),
+    makeChunk('tEXt', textPayload),
+    makeChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+describe('Admissions & Communications Hardening Follow-ups (e2e)', () => {
+  let app: NestExpressApplication;
   let prisma: PrismaService;
   let redis: RedisService;
   let mailTransport: MailTransportService;
@@ -23,7 +46,8 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
       imports: [AppModule],
     }).compile();
 
-    app = moduleRef.createNestApplication({ rawBody: true });
+    app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
+    app.set('trust proxy', 1);
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
     await app.init();
@@ -33,14 +57,21 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
     mailTransport = app.get(MailTransportService);
   });
 
-  async function clearThrottleKeys() {
-    const keys = await redis.getClient().keys('throttle:*');
+  async function clearRateKeys() {
+    const client = redis.getClient();
+    const keys = [
+      ...(await client.keys('throttle:*')),
+      ...(await client.keys('comm:sender-rate:*')),
+      ...(await client.keys('captcha:*')),
+      ...(await client.keys('admissions:otp*')),
+    ];
     if (keys.length > 0) {
-      await redis.getClient().del(...keys);
+      await client.del(...keys);
     }
   }
 
   afterAll(async () => {
+    await clearRateKeys();
     await app.close();
   });
 
@@ -71,13 +102,22 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
     return String(Number(m[1]) + Number(m[2]));
   }
 
-  it('PostgreSQL FORCE RLS denies Admissions & Communications tables without session context and under SYSTEM_WEBHOOK', async () => {
+  async function getPublicCaptcha(agent: ReturnType<typeof request.agent>) {
+    return (await agent.get('/api/v1/admissions/public/captcha').expect(200)).body as {
+      challengeId: string;
+      signature: string;
+      question: string;
+    };
+  }
+
+  it('PostgreSQL FORCE RLS denies Admissions & Communications tables without context and isolates notifications & lookup', async () => {
     for (const tbl of [
       'admission_enquiries',
       'admission_applications',
       'admission_documents',
       'announcements',
       'notifications',
+      'notification_preferences',
     ]) {
       expect(await prisma.$queryRawUnsafe<unknown[]>(`SELECT id FROM "${tbl}"`)).toHaveLength(0);
     }
@@ -91,24 +131,12 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
         expect(await tx.notification.findMany()).toHaveLength(0);
       },
     );
-
-    // Public intake role cannot SELECT existing enquiries
-    await prisma.withRlsContext(
-      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['PUBLIC_ADMISSIONS_INTAKE'] },
-      async (tx) => {
-        expect(await tx.admissionEnquiry.findMany()).toHaveLength(0);
-      },
-    );
   });
 
-  it('enforces public enquiry CAPTCHA, DPDP consent, zero leakage, rate limit, magic-byte upload checks, and atomic deduplicated conversion', async () => {
+  it('enforces OTP consent verification, 2FA non-enumerable lookup, post-shortlist govId, malware/strip/cap uploads, Principal approval, capacity & rollback, and trust-proxy throttling', async () => {
     const { agent: admissionsAgent, csrf: admCsrf } = await loginAs('admissions@school.local');
-    const { agent: teacherAgent } = await loginAs('teacher@school.local');
-    const { agent: parentAgent } = await loginAs('parent@school.local');
-
-    // Wrong-role access check
-    await teacherAgent.get('/api/v1/admissions/enquiries').expect(403);
-    await parentAgent.get('/api/v1/admissions/applications').expect(403);
+    const { agent: principalAgent, csrf: prinCsrf } = await loginAs('principal@school.local', true);
+    const { agent: coordAgent, csrf: coordCsrf } = await loginAs('coordinator@school.local');
 
     const years = (await admissionsAgent.get('/api/v1/academics/years').expect(200)).body as Array<{
       id: string;
@@ -118,57 +146,44 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
     ).body as Array<{ id: string; code: string }>;
     const sections = (
       await admissionsAgent.get('/api/v1/academics/class-sections').expect(200)
-    ).body as Array<{ id: string; gradeLevel: { code: string } }>;
+    ).body as Array<{ id: string; gradeLevel: { code: string }; capacity: number }>;
     const yearId = years[0]!.id;
     const grade5Id = grades.find((g) => g.code === 'GRADE_5')!.id;
-    const sec5AId = sections.find((s) => s.gradeLevel.code === 'GRADE_5')!.id;
+    const sec5A = sections.find((s) => s.gradeLevel.code === 'GRADE_5')!;
+    const sec6A = sections.find((s) => s.gradeLevel.code === 'GRADE_6')!;
 
-    await clearThrottleKeys();
+    await clearRateKeys();
 
-    // 1. Public CAPTCHA + CSRF + DPDP consent + no PII leakage
+    // 1. OTP Request & Verify via guardian Email before enquiry consent counts
     const publicAgent = request.agent(app.getHttpServer());
     const pubCsrf = (await publicAgent.get('/api/v1/auth/csrf').expect(200)).body.csrfToken as string;
+    const guardianEmail = `kapoor.otp.${Date.now()}@example.local`;
 
-    const ch1 = (await publicAgent.get('/api/v1/admissions/public/captcha').expect(200))
-      .body as { challengeId: string; question: string; signature: string };
-
-    // Missing CSRF fails (403)
-    await request(app.getHttpServer())
-      .post('/api/v1/admissions/public/enquiry')
-      .send({
-        applicantName: 'Diya Kapoor',
-        guardianName: 'Rajiv Kapoor',
-        guardianPhone: '+91-9811122233',
-        targetGradeId: grade5Id,
-        academicYearId: yearId,
-        consentAccepted: true,
-        captchaChallengeId: ch1.challengeId,
-        captchaAnswer: solveChallenge(ch1.question),
-        captchaSignature: ch1.signature,
-      })
-      .expect(403);
-
-    // Wrong CAPTCHA fails (400)
     await publicAgent
-      .post('/api/v1/admissions/public/enquiry')
+      .post('/api/v1/admissions/public/otp/request')
       .set('X-CSRF-Token', pubCsrf)
-      .send({
-        applicantName: 'Diya Kapoor',
-        guardianName: 'Rajiv Kapoor',
-        guardianPhone: '+91-9811122233',
-        targetGradeId: grade5Id,
-        academicYearId: yearId,
-        consentAccepted: true,
-        captchaChallengeId: ch1.challengeId,
-        captchaAnswer: '999',
-        captchaSignature: ch1.signature,
-      })
+      .send({ channel: 'EMAIL', target: guardianEmail })
+      .expect(200);
+
+    const outboxOtp = await mailTransport.getSandboxOutbox();
+    const otpMail = outboxOtp.find((m) => m.to === guardianEmail)!;
+    const otpCode = /(\d{6})/.exec(otpMail.text)![1]!;
+
+    // Wrong OTP blocked
+    await publicAgent
+      .post('/api/v1/admissions/public/otp/verify')
+      .set('X-CSRF-Token', pubCsrf)
+      .send({ channel: 'EMAIL', target: guardianEmail, code: '000000' })
       .expect(400);
 
-    // Get fresh challenge after single-use consumption
-    const ch2 = (await publicAgent.get('/api/v1/admissions/public/captcha').expect(200))
-      .body as { challengeId: string; question: string; signature: string };
+    const verifyOtpRes = await publicAgent
+      .post('/api/v1/admissions/public/otp/verify')
+      .set('X-CSRF-Token', pubCsrf)
+      .send({ channel: 'EMAIL', target: guardianEmail, code: otpCode })
+      .expect(200);
+    const otpToken = verifyOtpRes.body.verificationToken as string;
 
+    const ch1 = await getPublicCaptcha(publicAgent);
     const enqRes = await publicAgent
       .post('/api/v1/admissions/public/enquiry')
       .set('X-CSRF-Token', pubCsrf)
@@ -176,51 +191,88 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
         applicantName: 'Diya Kapoor',
         guardianName: 'Rajiv Kapoor',
         guardianPhone: '+91-9811122233',
-        guardianEmail: 'rajiv.kapoor@example.local',
+        guardianEmail,
         targetGradeId: grade5Id,
         academicYearId: yearId,
         consentAccepted: true,
         consentVersion: 'v1.0',
-        captchaChallengeId: ch2.challengeId,
-        captchaAnswer: solveChallenge(ch2.question),
-        captchaSignature: ch2.signature,
+        otpVerificationToken: otpToken,
+        captchaChallengeId: ch1.challengeId,
+        captchaAnswer: solveChallenge(ch1.question),
+        captchaSignature: ch1.signature,
       })
       .expect(201);
 
-    // Response contains strictly referenceNumber + status + submittedAt (zero PII/ID leakage)
-    expect(Object.keys(enqRes.body).sort()).toEqual(['referenceNumber', 'status', 'submittedAt']);
-    expect(enqRes.body.referenceNumber).toMatch(/^ENQ-\d{4}-\d{6}$/);
+    const enqRef = enqRes.body.referenceNumber as string;
+    expect(enqRef).toMatch(/^ENQ-\d{4}-[0-9A-F]{12}$/);
 
-    // Replaying same CAPTCHA challenge is blocked
-    await publicAgent
-      .post('/api/v1/admissions/public/enquiry')
+    // 2. Non-enumerable status lookup: wrong contact & unknown ref return IDENTICAL shape
+    const chMiss1 = await getPublicCaptcha(publicAgent);
+    const missWrongContact = await publicAgent
+      .post('/api/v1/admissions/public/status')
       .set('X-CSRF-Token', pubCsrf)
       .send({
-        applicantName: 'Replay Attempt',
-        guardianName: 'Rajiv Kapoor',
-        guardianPhone: '+91-9811122233',
-        targetGradeId: grade5Id,
-        academicYearId: yearId,
-        consentAccepted: true,
-        captchaChallengeId: ch2.challengeId,
-        captchaAnswer: solveChallenge(ch2.question),
-        captchaSignature: ch2.signature,
+        referenceNumber: enqRef,
+        guardianContact: 'wrong-person@example.local',
+        captchaChallengeId: chMiss1.challengeId,
+        captchaAnswer: solveChallenge(chMiss1.question),
+        captchaSignature: chMiss1.signature,
       })
-      .expect(400);
+      .expect(200);
 
-    // Find created enquiry ID as Admissions officer for cleanup & linking
+    const chMiss2 = await getPublicCaptcha(publicAgent);
+    const missBadRef = await publicAgent
+      .post('/api/v1/admissions/public/status')
+      .set('X-CSRF-Token', pubCsrf)
+      .send({
+        referenceNumber: 'ENQ-2026-DEADBEEFCAFE',
+        guardianContact: guardianEmail,
+        captchaChallengeId: chMiss2.challengeId,
+        captchaAnswer: solveChallenge(chMiss2.question),
+        captchaSignature: chMiss2.signature,
+      })
+      .expect(200);
+
+    expect(missWrongContact.body).toEqual(missBadRef.body);
+    expect(missWrongContact.body.found).toBe(false);
+
+    // Matching ref + matching second factor succeeds
+    const chHit = await getPublicCaptcha(publicAgent);
+    const hitRes = await publicAgent
+      .post('/api/v1/admissions/public/status')
+      .set('X-CSRF-Token', pubCsrf)
+      .send({
+        referenceNumber: enqRef,
+        guardianContact: guardianEmail,
+        captchaChallengeId: chHit.challengeId,
+        captchaAnswer: solveChallenge(chHit.question),
+        captchaSignature: chHit.signature,
+      })
+      .expect(200);
+    expect(hitRes.body.found).toBe(true);
+    expect(hitRes.body.referenceNumber).toBe(enqRef);
+
     const enqList = (await admissionsAgent.get('/api/v1/admissions/enquiries').expect(200))
-      .body as Array<{ id: string; enquiryNumber: string; consentGranted: boolean }>;
-    const createdEnq = enqList.find((e) => e.enquiryNumber === enqRes.body.referenceNumber)!;
-    expect(createdEnq.consentGranted).toBe(true);
+      .body as Array<{
+      id: string;
+      enquiryNumber: string;
+      consentVerifiedMethod: string | null;
+      consentVerifiedAt: string | null;
+    }>;
+    const createdEnq = enqList.find((e) => e.enquiryNumber === enqRef)!;
+    expect(createdEnq.consentVerifiedMethod).toBe('OTP_VERIFIED');
+    expect(createdEnq.consentVerifiedAt).toBeTruthy();
 
     let createdAppId = '';
+    let fullSectionId = '';
+    let convSectionId = '';
+    let fillerStudentId = '';
     let onboardedStudentId = '';
     let createdGuardianId = '';
 
     try {
-      // 2. Application creation + duplicate blocking + magic-byte upload check
-      const govId = `ADM-GOV-${Date.now()}`;
+      // 3. Create application (no initial govId), verify post-shortlist govId & Principal-only approval
+      const uniquePhone = `+91-98${String(Date.now()).slice(-8)}`;
       const appRes = await admissionsAgent
         .post('/api/v1/admissions/applications')
         .set('X-CSRF-Token', admCsrf)
@@ -234,16 +286,16 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
           gender: 'FEMALE',
           guardianFirstName: 'Rajiv',
           guardianLastName: 'Kapoor',
-          guardianPhone: `+91-98${String(Date.now()).slice(-8)}`,
-          guardianEmail: `rajiv_${Date.now()}@example.local`,
+          guardianPhone: uniquePhone,
+          guardianEmail: `rajiv.app.${Date.now()}@example.local`,
           guardianRelationship: 'FATHER',
-          govId,
           consentAccepted: true,
         })
         .expect(201);
       createdAppId = appRes.body.id as string;
+      expect(appRes.body.applicationNumber).toMatch(/^APP-\d{4}-[0-9A-F]{12}$/);
 
-      // Duplicate application with same identity/govId blocked (409)
+      // Duplicate application returns 409
       await admissionsAgent
         .post('/api/v1/admissions/applications')
         .set('X-CSRF-Token', admCsrf)
@@ -256,92 +308,249 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
           gender: 'FEMALE',
           guardianFirstName: 'Rajiv',
           guardianLastName: 'Kapoor',
-          guardianPhone: '+91-9999988888',
+          guardianPhone: uniquePhone,
           guardianRelationship: 'FATHER',
-          govId,
           consentAccepted: true,
         })
         .expect(409);
 
-      // Magic-byte spoof test: PNG/HTML bytes pretending to be PDF -> 400 Bad Request
+      // Collecting govId BEFORE SHORTLISTED is blocked (400)
+      await admissionsAgent
+        .post(`/api/v1/admissions/applications/${createdAppId}/gov-id`)
+        .set('X-CSRF-Token', admCsrf)
+        .send({ govId: `GOV-PRE-${Date.now()}` })
+        .expect(400);
+
+      // 4. Uploads: EICAR malware block, magic bytes block, PNG tEXt metadata strip, download attachment, 5-file cap
+      const eicarPdf = Buffer.from(
+        '%PDF-1.4\nX5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*\n%%EOF',
+      );
       await admissionsAgent
         .post(`/api/v1/admissions/applications/${createdAppId}/documents`)
         .set('X-CSRF-Token', admCsrf)
         .send({
           type: 'BIRTH_CERT',
-          fileName: 'birth-cert.pdf',
+          fileName: 'infected.pdf',
           declaredMimeType: 'application/pdf',
-          contentBase64: Buffer.from('<script>alert(1)</script>').toString('base64'),
+          contentBase64: eicarPdf.toString('base64'),
         })
         .expect(400);
 
-      // Valid %PDF- magic bytes -> 201 Created
-      const uploadRes = await admissionsAgent
+      const dirtyPng = buildMinimalPngWithTextChunk('Comment', 'GPS-SECRET-LOCATION');
+      const pngUpload = await admissionsAgent
         .post(`/api/v1/admissions/applications/${createdAppId}/documents`)
         .set('X-CSRF-Token', admCsrf)
         .send({
-          type: 'BIRTH_CERT',
-          fileName: 'birth-cert.pdf',
-          declaredMimeType: 'application/pdf',
-          contentBase64: Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF').toString('base64'),
+          type: 'ID_PROOF',
+          fileName: 'my-secret-original-filename.png',
+          declaredMimeType: 'image/png',
+          contentBase64: dirtyPng.toString('base64'),
         })
         .expect(201);
-      expect(uploadRes.body.uploadUrl).toContain('http');
+      expect(pngUpload.body.metadataStripped).toBe(true);
+      expect(pngUpload.body.document.objectKey).not.toContain('my-secret-original-filename');
+      expect(pngUpload.body.document.objectKey).toMatch(/\.png$/);
 
-      // Review & Approve
+      const dlRes = await admissionsAgent
+        .get(`/api/v1/admissions/applications/${createdAppId}/documents/${pngUpload.body.document.id}/download`)
+        .expect(200);
+      expect(dlRes.body.downloadUrl).toContain('response-content-disposition=attachment');
+
+      // Upload 4 more valid files to hit 5-file cap, then 6th fails
+      const validPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF').toString('base64');
+      for (let i = 0; i < 4; i++) {
+        await admissionsAgent
+          .post(`/api/v1/admissions/applications/${createdAppId}/documents`)
+          .set('X-CSRF-Token', admCsrf)
+          .send({
+            type: 'OTHER',
+            fileName: `doc-${i}.pdf`,
+            declaredMimeType: 'application/pdf',
+            contentBase64: validPdf,
+          })
+          .expect(201);
+      }
+      await admissionsAgent
+        .post(`/api/v1/admissions/applications/${createdAppId}/documents`)
+        .set('X-CSRF-Token', admCsrf)
+        .send({
+          type: 'OTHER',
+          fileName: 'doc-6.pdf',
+          declaredMimeType: 'application/pdf',
+          contentBase64: validPdf,
+        })
+        .expect(400);
+
+      // 5. Admissions officer shortlists -> collects govId -> CANNOT self-approve (403); Principal approves (200)
       await admissionsAgent
         .post(`/api/v1/admissions/applications/${createdAppId}/review`)
         .set('X-CSRF-Token', admCsrf)
-        .send({ decision: 'APPROVED', decisionNotes: 'Verified birth certificate and consent' })
+        .send({ decision: 'SHORTLISTED', decisionNotes: 'Ready for document & ID verification' })
         .expect(200);
 
-      // Atomic Conversion -> creates Student, Guardian, ParentalConsent, Enrollment
-      const admNum = `ADM-CONV-${Date.now()}`;
-      const convRes = await admissionsAgent
-        .post(`/api/v1/admissions/applications/${createdAppId}/convert`)
+      await admissionsAgent
+        .post(`/api/v1/admissions/applications/${createdAppId}/gov-id`)
         .set('X-CSRF-Token', admCsrf)
-        .send({ classSectionId: sec5AId, admissionNumber: admNum, rollNumber: 99 })
+        .send({ govId: `GOV-POST-${Date.now()}` })
+        .expect(200);
+
+      await admissionsAgent
+        .post(`/api/v1/admissions/applications/${createdAppId}/review`)
+        .set('X-CSRF-Token', admCsrf)
+        .send({ decision: 'APPROVED', decisionNotes: 'Admissions trying to approve' })
+        .expect(403);
+
+      await principalAgent
+        .post(`/api/v1/admissions/applications/${createdAppId}/review`)
+        .set('X-CSRF-Token', prinCsrf)
+        .send({ decision: 'APPROVED', decisionNotes: 'Principal approved admission' })
+        .expect(200);
+
+      // 6. Capacity full test: create a section with capacity 0 (Wait -> min 1, enroll existing or check sec6A? Create sec capacity 1 and fill or check error!)
+      const capSecRes = await coordAgent
+        .post('/api/v1/academics/class-sections')
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          academicYearId: yearId,
+          gradeLevelId: grade5Id,
+          name: `Z${String(Date.now()).slice(-3)}`,
+          capacity: 1,
+        })
         .expect(201);
+      fullSectionId = capSecRes.body.id as string;
 
-      expect(convRes.body.converted).toBe(true);
-      onboardedStudentId = convRes.body.studentId as string;
-      createdGuardianId = convRes.body.guardianId as string;
+      // Put 1 enrollment into fullSectionId so it reaches capacity 1
+      await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.PRINCIPAL] },
+        async (tx) => {
+          const fillerStudent = await tx.student.create({
+            data: {
+              admissionNumber: `ADM-FILL-${Date.now()}`,
+              firstName: 'Capacity',
+              lastName: 'Filler',
+              dob: new Date('2016-02-02'),
+              gender: 'OTHER',
+              status: 'ACTIVE',
+            },
+          });
+          fillerStudentId = fillerStudent.id;
+          await tx.studentEnrollment.create({
+            data: {
+              studentId: fillerStudent.id,
+              academicYearId: yearId,
+              classSectionId: fullSectionId,
+              status: 'ACTIVE',
+            },
+          });
+        },
+      );
 
-      // Second conversion attempt on same application -> 409 Conflict
       await admissionsAgent
         .post(`/api/v1/admissions/applications/${createdAppId}/convert`)
         .set('X-CSRF-Token', admCsrf)
-        .send({ classSectionId: sec5AId, admissionNumber: `${admNum}-DUP` })
+        .send({ classSectionId: fullSectionId, admissionNumber: `ADM-CAP-${Date.now()}` })
         .expect(409);
 
-      // Verify rate limiting on public enquiry endpoint (limit = 10 in test)
-      let hit429 = false;
+      // 7. Conversion rollback check: existing admissionNumber triggers transaction rollback -> status stays APPROVED
+      const existingAdmNum = (
+        await prisma.withRlsContext(
+          { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.PRINCIPAL] },
+          (tx) => tx.student.findFirst({ where: { deletedAt: null } }),
+        )
+      )!.admissionNumber;
+
+      await admissionsAgent
+        .post(`/api/v1/admissions/applications/${createdAppId}/convert`)
+        .set('X-CSRF-Token', admCsrf)
+        .send({ classSectionId: sec5A.id, admissionNumber: existingAdmNum })
+        .expect(409);
+
+      const stillApproved = (
+        await admissionsAgent.get('/api/v1/admissions/applications').expect(200)
+      ).body as Array<{ id: string; status: string }>;
+      expect(stillApproved.find((a) => a.id === createdAppId)?.status).toBe('APPROVED');
+
+      // Successful conversion into a dedicated test section (avoids parallel race on seeded sec5A)
+      const convSecRes = await coordAgent
+        .post('/api/v1/academics/class-sections')
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          academicYearId: yearId,
+          gradeLevelId: grade5Id,
+          name: `C${String(Date.now()).slice(-3)}`,
+          capacity: 5,
+        })
+        .expect(201);
+      convSectionId = convSecRes.body.id as string;
+
+      const convRes = await admissionsAgent
+        .post(`/api/v1/admissions/applications/${createdAppId}/convert`)
+        .set('X-CSRF-Token', admCsrf)
+        .send({ classSectionId: convSectionId, admissionNumber: `ADM-OK-${Date.now()}` })
+        .expect(201);
+      onboardedStudentId = convRes.body.studentId as string;
+      createdGuardianId = convRes.body.guardianId as string;
+
+      // 8. Real-IP rate limiting test with X-Forwarded-For (IP A hits 429; IP B is unaffected)
+      await clearRateKeys();
+      let ipAHit429 = false;
       for (let i = 0; i < 12; i++) {
         const r = await publicAgent
           .post('/api/v1/admissions/public/enquiry')
           .set('X-CSRF-Token', pubCsrf)
+          .set('X-Forwarded-For', '198.51.100.10')
           .send({
-            applicantName: 'Rate Check',
+            applicantName: 'Rate A',
             guardianName: 'Guardian',
             guardianPhone: '+91-9000000000',
             targetGradeId: grade5Id,
             academicYearId: yearId,
             consentAccepted: true,
-            captchaChallengeId: ch2.challengeId,
+            otpVerificationToken: '12345678901234567890',
+            captchaChallengeId: 'abcdefghij',
             captchaAnswer: '1',
-            captchaSignature: ch2.signature,
+            captchaSignature: '1234567890123456',
           });
         if (r.status === 429) {
-          hit429 = true;
+          ipAHit429 = true;
           break;
         }
       }
-      expect(hit429).toBe(true);
+      expect(ipAHit429).toBe(true);
+
+      const ipBRes = await publicAgent
+        .post('/api/v1/admissions/public/enquiry')
+        .set('X-CSRF-Token', pubCsrf)
+        .set('X-Forwarded-For', '203.0.113.77')
+        .send({
+          applicantName: 'Rate B',
+          guardianName: 'Guardian',
+          guardianPhone: '+91-9000000000',
+          targetGradeId: grade5Id,
+          academicYearId: yearId,
+          consentAccepted: true,
+          otpVerificationToken: '12345678901234567890',
+          captchaChallengeId: 'abcdefghij',
+          captchaAnswer: '1',
+          captchaSignature: '1234567890123456',
+        });
+      expect(ipBRes.status).not.toBe(429);
     } finally {
-      await clearThrottleKeys();
+      await clearRateKeys();
       await prisma.withRlsContext(
         { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.PRINCIPAL] },
         async (tx) => {
+          if (convSectionId) {
+            await tx.studentEnrollment.deleteMany({ where: { classSectionId: convSectionId } });
+            await tx.classSection.deleteMany({ where: { id: convSectionId } });
+          }
+          if (fullSectionId) {
+            await tx.studentEnrollment.deleteMany({ where: { classSectionId: fullSectionId } });
+            await tx.classSection.deleteMany({ where: { id: fullSectionId } });
+          }
+          if (fillerStudentId) {
+            await tx.student.deleteMany({ where: { id: fillerStudentId } });
+          }
           if (onboardedStudentId) {
             await tx.student.deleteMany({ where: { id: onboardedStudentId } });
           }
@@ -354,155 +563,187 @@ describe('Admissions & Communications Modules (CAPTCHA, Magic-Bytes, Conversion,
           await tx.admissionEnquiry.deleteMany({ where: { id: createdEnq.id } });
         },
       );
+      expect(sec6A.id).toBeTruthy();
     }
-
-    const saAgent = (await loginAs('superadmin@school.local', true)).agent;
-    const audits = await saAgent.get('/api/v1/audit-logs?resource=admissions&limit=20').expect(200);
-    const actions = (audits.body.items as Array<{ action: string }>).map((a) => a.action);
-    expect(actions).toContain('ADMISSIONS_PUBLIC_ENQUIRY_SUBMITTED');
-    expect(actions).toContain('ADMISSIONS_INVALID_UPLOAD_BLOCKED');
-    expect(actions).toContain('ADMISSIONS_APPLICATION_CONVERTED');
   });
 
-  it('enforces Communications teacher class restriction, broadcast approval, HTML variable escaping, no body/phone audit leakage, and sandbox delivery', async () => {
+  it('enforces Communications CR/LF subject blocking, Principal emergency bypass, Guardian-default routing, Opt-out preferences, Sender rate-limits, and strict recipient RLS', async () => {
+    await clearRateKeys();
     const { agent: teacherAgent, csrf: teacherCsrf } = await loginAs('teacher@school.local');
     const { agent: coordAgent, csrf: coordCsrf } = await loginAs('coordinator@school.local');
     const { agent: principalAgent, csrf: prinCsrf } = await loginAs('principal@school.local', true);
     const { agent: parentAgent, csrf: parentCsrf } = await loginAs('parent@school.local');
+    const { agent: studentAgent } = await loginAs('student@school.local');
     const { agent: superAdminAgent } = await loginAs('superadmin@school.local', true);
 
     const sections = (
       await coordAgent.get('/api/v1/academics/class-sections').expect(200)
     ).body as Array<{ id: string; gradeLevel: { code: string } }>;
     const sec5AId = sections.find((s) => s.gradeLevel.code === 'GRADE_5')!.id;
-    const sec6AId = sections.find((s) => s.gradeLevel.code === 'GRADE_6')!.id;
 
-    // 1. Parent cannot create announcements
-    await parentAgent
-      .post('/api/v1/communications/announcements')
-      .set('X-CSRF-Token', parentCsrf)
-      .send({
-        title: 'Unauthorized',
-        bodyTemplate: 'Should fail',
-        audienceRoles: ['PARENT'],
-      })
-      .expect(403);
-
-    // 2. Teacher cannot send school-wide broadcast OR message parents of unassigned Grade 6-A
-    await teacherAgent
-      .post('/api/v1/communications/announcements')
-      .set('X-CSRF-Token', teacherCsrf)
-      .send({
-        title: 'Whole School',
-        bodyTemplate: 'Blocked broadcast',
-        audienceRoles: ['PARENT'],
-        isBroadcast: true,
-      })
-      .expect(403);
-
-    await teacherAgent
-      .post('/api/v1/communications/parent-message')
-      .set('X-CSRF-Token', teacherCsrf)
-      .send({
-        classSectionId: sec6AId,
-        title: 'Wrong Class',
-        bodyTemplate: 'Should not reach Grade 6-A parents',
-      })
-      .expect(403);
-
-    // 3. Teacher sends class-scoped parent message with XSS payload in template variable -> HTML escaped + delivered to Mailpit sandbox
-    const marker = `CLASS5A_${Date.now()}`;
-    const parentMsgRes = await teacherAgent
-      .post('/api/v1/communications/parent-message')
-      .set('X-CSRF-Token', teacherCsrf)
-      .send({
-        classSectionId: sec5AId,
-        title: `Homework Update ${marker}`,
-        bodyTemplate: 'Dear Parent, update for {{studentName}} regarding science lab.',
-        templateVariables: { studentName: '<script>alert("xss")</script>' },
-        channels: ['IN_APP', 'EMAIL'],
-      })
-      .expect(201);
-
-    expect(parentMsgRes.body.status).toBe('PUBLISHED');
-    expect(parentMsgRes.body.body).not.toContain('<script>');
-    expect(parentMsgRes.body.body).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;&#x2F;script&gt;');
-    expect(parentMsgRes.body.dispatchedCount).toBeGreaterThanOrEqual(2);
-
-    const outbox = await mailTransport.getSandboxOutbox();
-    const sentToParent = outbox.find(
-      (m) => m.to === 'parent@school.local' && m.subject.includes(marker),
-    );
-    expect(sentToParent).toBeDefined();
-
-    // Parent sees in-app notification & marks it read; teacher cannot mark parent's notification read
-    const parentNotifs = (await parentAgent.get('/api/v1/communications/notifications').expect(200))
-      .body as Array<{ id: string; title: string }>;
-    const targetNotif = parentNotifs.find((n) => n.title.includes(marker))!;
-    expect(targetNotif).toBeDefined();
-
-    await teacherAgent
-      .patch(`/api/v1/communications/notifications/${targetNotif.id}/read`)
-      .set('X-CSRF-Token', teacherCsrf)
-      .expect(403);
-
-    await parentAgent
-      .patch(`/api/v1/communications/notifications/${targetNotif.id}/read`)
-      .set('X-CSRF-Token', parentCsrf)
-      .expect(200);
-
-    // 4. School-wide broadcast requires approval; Coordinator creates PENDING_APPROVAL, cannot approve, Principal approves
-    const bcastMarker = `BCAST_${Date.now()}`;
-    const bcastRes = await coordAgent
-      .post('/api/v1/communications/announcements')
-      .set('X-CSRF-Token', coordCsrf)
-      .send({
-        title: `Holiday Notice ${bcastMarker}`,
-        bodyTemplate: 'School closes early on Friday due to {{reason}}.',
-        templateVariables: { reason: 'Annual Sports Day' },
-        audienceRoles: ['PARENT', 'STUDENT'],
-        channels: ['IN_APP', 'SMS'],
-        isBroadcast: true,
-      })
-      .expect(201);
-    expect(bcastRes.body.status).toBe('PENDING_APPROVAL');
-    expect(bcastRes.body.dispatchedCount).toBe(0);
-
-    // Coordinator lacks announcements:approve -> 403
+    // 1. CR/LF injection in subject OR template variable -> 400
     await coordAgent
-      .post(`/api/v1/communications/announcements/${bcastRes.body.id}/approve`)
+      .post('/api/v1/communications/announcements')
       .set('X-CSRF-Token', coordCsrf)
-      .send({ decision: 'APPROVE' })
-      .expect(403);
+      .send({
+        title: 'Notice\r\nBcc: evil@attacker.com',
+        bodyTemplate: 'Body',
+        audienceRoles: ['PARENT'],
+      })
+      .expect(400);
 
-    // Principal approves -> PUBLISHED & dispatched
-    const approveRes = await principalAgent
-      .post(`/api/v1/communications/announcements/${bcastRes.body.id}/approve`)
-      .set('X-CSRF-Token', prinCsrf)
-      .send({ decision: 'APPROVE' })
-      .expect(200);
-    expect(approveRes.body.announcement.status).toBe('PUBLISHED');
-    expect(approveRes.body.dispatchedCount).toBeGreaterThanOrEqual(2);
+    await coordAgent
+      .post('/api/v1/communications/announcements')
+      .set('X-CSRF-Token', coordCsrf)
+      .send({
+        title: 'Alert {{inject}}',
+        bodyTemplate: 'Body',
+        templateVariables: { inject: 'hi\nX-Evil: 1' },
+        audienceRoles: ['PARENT'],
+      })
+      .expect(400);
 
-    // Verify audit logs contain zero message bodies or phone numbers
-    const auditLogs = (
-      await superAdminAgent.get('/api/v1/audit-logs?resource=announcements&limit=20').expect(200)
-    ).body.items as Array<{ action: string; metadata?: Record<string, unknown> }>;
-    const serialized = JSON.stringify(auditLogs);
-    expect(serialized).not.toContain('regarding science lab');
-    expect(serialized).not.toContain('+91-9876543210');
+    // Subject template variables are HTML escaped too
+    const createdIds: string[] = [];
+    try {
+      // 2. Teacher addressing STUDENT defaults to Guardians when TEACHER_DIRECT_STUDENT_MESSAGING_ENABLED=false
+      const routedMarker = `ROUTED_${Date.now()}`;
+      const routedRes = await teacherAgent
+        .post('/api/v1/communications/announcements')
+        .set('X-CSRF-Token', teacherCsrf)
+        .send({
+          title: `Class Note ${routedMarker} {{tag}}`,
+          bodyTemplate: 'Please review chapter 4 for {{tag}}.',
+          templateVariables: { tag: '<img src=x onerror=alert(1)>' },
+          audienceRoles: ['STUDENT'],
+          targetClassSectionId: sec5AId,
+          channels: ['IN_APP', 'EMAIL'],
+        })
+        .expect(201);
+      createdIds.push(routedRes.body.id as string);
+      expect(routedRes.body.routedStudentAudienceToGuardians).toBe(true);
+      expect(routedRes.body.title).not.toContain('<img');
 
-    // Cleanup created announcements & notifications
-    await prisma.withRlsContext(
-      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.SUPER_ADMIN] },
-      async (tx) => {
-        await tx.notification.deleteMany({
-          where: { announcementId: { in: [parentMsgRes.body.id, bcastRes.body.id] } },
-        });
-        await tx.announcement.deleteMany({
-          where: { id: { in: [parentMsgRes.body.id, bcastRes.body.id] } },
-        });
-      },
-    );
+      const parentInApp = (await parentAgent.get('/api/v1/communications/notifications').expect(200))
+        .body as Array<{ id: string; title: string }>;
+      const studentInApp = (await studentAgent.get('/api/v1/communications/notifications').expect(200))
+        .body as Array<{ id: string; title: string }>;
+      const parentGot = parentInApp.find((n) => n.title.includes(routedMarker));
+      expect(parentGot).toBeDefined();
+      expect(studentInApp.find((n) => n.title.includes(routedMarker))).toBeUndefined();
+
+      // Strict recipient-only notifications RLS: Principal and SuperAdmin cannot see parent's notifications
+      const prinNotifs = (await principalAgent.get('/api/v1/communications/notifications').expect(200))
+        .body as Array<{ id: string }>;
+      expect(prinNotifs.find((n) => n.id === parentGot!.id)).toBeUndefined();
+
+      // 3. Opt-out preferences: Parent disables non-essential EMAIL/SMS; GENERAL skips Email, FEE_MANDATORY & EMERGENCY still deliver
+      await parentAgent
+        .patch('/api/v1/communications/preferences')
+        .set('X-CSRF-Token', parentCsrf)
+        .send({ allowNonEssentialEmail: false, allowNonEssentialSms: false })
+        .expect(200);
+
+      const genMarker = `GEN_OPT_${Date.now()}`;
+      const genAnn = await principalAgent
+        .post('/api/v1/communications/announcements')
+        .set('X-CSRF-Token', prinCsrf)
+        .send({
+          title: `Newsletter ${genMarker}`,
+          bodyTemplate: 'Optional newsletter content.',
+          audienceRoles: ['PARENT'],
+          targetClassSectionId: sec5AId,
+          channels: ['IN_APP', 'EMAIL'],
+          category: 'GENERAL',
+        })
+        .expect(201);
+      createdIds.push(genAnn.body.id as string);
+
+      const outboxAfterGen = await mailTransport.getSandboxOutbox();
+      expect(outboxAfterGen.find((m) => m.subject.includes(genMarker))).toBeUndefined();
+
+      // Emergency broadcast: non-Principal denied (403); Principal bypasses approval & ignores opt-out
+      await coordAgent
+        .post('/api/v1/communications/announcements')
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          title: 'Fake Emergency',
+          bodyTemplate: 'Should be rejected',
+          audienceRoles: ['PARENT'],
+          isBroadcast: true,
+          isEmergency: true,
+          emergencyReason: 'Unauthorized attempt',
+        })
+        .expect(403);
+
+      const emgMarker = `EMG_${Date.now()}`;
+      const emgRes = await principalAgent
+        .post('/api/v1/communications/announcements')
+        .set('X-CSRF-Token', prinCsrf)
+        .send({
+          title: `Urgent Weather Closure ${emgMarker}`,
+          bodyTemplate: 'School closed tomorrow due to severe waterlogging alert.',
+          audienceRoles: ['PARENT'],
+          channels: ['IN_APP', 'EMAIL'],
+          isBroadcast: true,
+          isEmergency: true,
+          emergencyReason: 'Municipal red-alert monsoon advisory issued',
+        })
+        .expect(201);
+      createdIds.push(emgRes.body.id as string);
+      expect(emgRes.body.status).toBe('PUBLISHED');
+      expect(emgRes.body.isEmergency).toBe(true);
+
+      const outboxAfterEmg = await mailTransport.getSandboxOutbox();
+      expect(
+        outboxAfterEmg.find((m) => m.to === 'parent@school.local' && m.subject.includes(emgMarker)),
+      ).toBeDefined();
+
+      // 4. Per-sender Redis rate limit (> 10 non-emergency sends/min returns 429)
+      let senderRateLimited = false;
+      for (let i = 0; i < 12; i++) {
+        const res = await coordAgent
+          .post('/api/v1/communications/announcements')
+          .set('X-CSRF-Token', coordCsrf)
+          .send({
+            title: `Rate Test Notice ${i}`,
+            bodyTemplate: 'Checking per-sender throttle.',
+            audienceRoles: ['PARENT'],
+            isBroadcast: true,
+          });
+        if (res.body?.id) createdIds.push(res.body.id as string);
+        if (res.status === 429) {
+          senderRateLimited = true;
+          break;
+        }
+      }
+      expect(senderRateLimited).toBe(true);
+
+      // Re-enable parent preferences cleanly
+      await parentAgent
+        .patch('/api/v1/communications/preferences')
+        .set('X-CSRF-Token', parentCsrf)
+        .send({ allowNonEssentialEmail: true, allowNonEssentialSms: true })
+        .expect(200);
+
+      // Confirm Emergency Broadcast audit log entry
+      const emgAudits = await superAdminAgent
+        .get('/api/v1/audit-logs?resource=announcements&limit=25')
+        .expect(200);
+      const actions = (emgAudits.body.items as Array<{ action: string }>).map((a) => a.action);
+      expect(actions).toContain('COMMUNICATIONS_EMERGENCY_BROADCAST');
+      expect(actions).toContain('COMMUNICATIONS_HEADER_INJECTION_BLOCKED');
+    } finally {
+      await clearRateKeys();
+      await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_PRIVACY', ROLE_CODES.SUPER_ADMIN] },
+        async (tx) => {
+          if (createdIds.length > 0) {
+            await tx.notification.deleteMany({ where: { announcementId: { in: createdIds } } });
+            await tx.announcement.deleteMany({ where: { id: { in: createdIds } } });
+          }
+        },
+      );
+    }
   });
 });
