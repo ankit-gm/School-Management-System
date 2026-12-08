@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { ROLE_CODES } from '@sms/shared';
 import * as argon2 from 'argon2';
 import type { Job } from 'bullmq';
-import { authenticator } from 'otplib';
+import { generateSecret, generateSync } from 'otplib';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -160,7 +160,7 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
     ).rejects.toThrow(UnauthorizedException);
 
     const passwordHash = await argon2.hash('ParentPass123!');
-    const totpSecret = authenticator.generateSecret();
+    const totpSecret = generateSecret();
     repo.getUserAuthSecrets.mockResolvedValue({
       passwordHash,
       mfaEnabled: true,
@@ -175,7 +175,7 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
     await service.verifyDsarIdentity(
       parentActor,
       'dsar-1',
-      { totpCode: authenticator.generate(totpSecret) },
+      { totpCode: generateSync({ secret: totpSecret }) },
       {},
     );
     expect(repo.markDsarIdentityVerified).toHaveBeenCalledWith(expect.any(Object), 'dsar-1', 'TOTP_REAUTH');

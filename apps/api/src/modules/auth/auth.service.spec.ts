@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { ROLE_CODES } from '@sms/shared';
 import * as argon2 from 'argon2';
-import { authenticator } from 'otplib';
+import { generateSync } from 'otplib';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -180,7 +180,7 @@ describe('AuthService Unit Tests', () => {
 
     await expect(service.enableMfa(actor, '000000', {})).rejects.toThrow(UnauthorizedException);
 
-    const validTotp = authenticator.generate(setup.secret);
+    const validTotp = generateSync({ secret: setup.secret });
     const enabled = await service.enableMfa(actor, validTotp, {});
     expect(enabled.backupCodes).toHaveLength(10);
     expect(authRepo.enableMfa).toHaveBeenCalledTimes(1);

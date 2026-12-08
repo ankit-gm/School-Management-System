@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ROLE_CODES } from '@sms/shared';
 import cookieParser from 'cookie-parser';
-import { authenticator } from 'otplib';
+import { createGuardrails, generateSync } from 'otplib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
@@ -51,7 +51,10 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, Offboarding, Invites
       .expect(200);
 
     if (withTotp && loginRes.body.status === 'MFA_REQUIRED') {
-      const code = authenticator.generate(DEMO_DEV_TOTP_SECRET);
+      const code = generateSync({
+        secret: DEMO_DEV_TOTP_SECRET,
+        guardrails: createGuardrails({ MIN_SECRET_BYTES: 10 }),
+      });
       await agent
         .post('/api/v1/auth/mfa/verify')
         .set('X-CSRF-Token', csrf)
@@ -423,7 +426,7 @@ describe('Academics, Timetable & Staff Modules (RBAC, ABAC, Offboarding, Invites
         .post('/api/v1/auth/mfa/setup')
         .set('X-CSRF-Token', csrf)
         .expect(201);
-      const totpCode = authenticator.generate(mfaSetup.body.secret as string);
+      const totpCode = generateSync({ secret: mfaSetup.body.secret as string });
       await csrfAgent
         .post('/api/v1/auth/mfa/enable')
         .set('X-CSRF-Token', csrf)

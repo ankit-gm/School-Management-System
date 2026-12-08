@@ -21,7 +21,7 @@ import {
 } from '@sms/shared';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
-import { authenticator } from 'otplib';
+import { createGuardrails, verifySync } from 'otplib';
 import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
@@ -188,8 +188,15 @@ export class PrivacyService {
       if (ok) verifiedMethod = 'PASSWORD_REAUTH';
     } else if (input.totpCode && secrets.mfaEnabled && secrets.totpSecretEncrypted) {
       const totpSecret = this.crypto.decryptField(secrets.totpSecretEncrypted);
-      authenticator.options = { window: 1 };
-      if (authenticator.verify({ token: input.totpCode, secret: totpSecret })) {
+      if (
+        /^\d{6}$/.test(input.totpCode) &&
+        verifySync({
+          token: input.totpCode,
+          secret: totpSecret,
+          epochTolerance: 30,
+          guardrails: createGuardrails({ MIN_SECRET_BYTES: 10 }),
+        }).valid
+      ) {
         verifiedMethod = 'TOTP_REAUTH';
       }
     }

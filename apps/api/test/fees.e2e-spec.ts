@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { ROLE_CODES } from '@sms/shared';
 import cookieParser from 'cookie-parser';
 import { createHmac } from 'crypto';
-import { authenticator } from 'otplib';
+import { createGuardrails, generateSync } from 'otplib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
@@ -49,7 +49,10 @@ describe('Fees, Razorpay Hardening, Maker-Checker, Credit Notes & RLS (e2e)', ()
       .expect(200);
 
     if (withTotp && loginRes.body.status === 'MFA_REQUIRED') {
-      const code = authenticator.generate(DEMO_DEV_TOTP_SECRET);
+      const code = generateSync({
+        secret: DEMO_DEV_TOTP_SECRET,
+        guardrails: createGuardrails({ MIN_SECRET_BYTES: 10 }),
+      });
       await agent
         .post('/api/v1/auth/mfa/verify')
         .set('X-CSRF-Token', csrf)

@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { ACTIONS, RESOURCES, ROLE_CODES, SCOPES } from '@sms/shared';
 import * as argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
-import { authenticator } from 'otplib';
+import { createGuardrails, generateSync } from 'otplib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
@@ -47,7 +47,10 @@ describe('Vertical Slice Security, RBAC, MFA & PostgreSQL RLS (e2e)', () => {
       .expect(200);
 
     if (withTotp && loginRes.body.status === 'MFA_REQUIRED') {
-      const code = authenticator.generate(DEMO_DEV_TOTP_SECRET);
+      const code = generateSync({
+        secret: DEMO_DEV_TOTP_SECRET,
+        guardrails: createGuardrails({ MIN_SECRET_BYTES: 10 }),
+      });
       await agent
         .post('/api/v1/auth/mfa/verify')
         .set('X-CSRF-Token', csrf)
@@ -132,7 +135,7 @@ describe('Vertical Slice Security, RBAC, MFA & PostgreSQL RLS (e2e)', () => {
         .post('/api/v1/auth/mfa/setup')
         .set('X-CSRF-Token', csrf)
         .expect(201);
-      const code = authenticator.generate(setupRes.body.secret as string);
+      const code = generateSync({ secret: setupRes.body.secret as string });
       const enableRes = await agent
         .post('/api/v1/auth/mfa/enable')
         .set('X-CSRF-Token', csrf)

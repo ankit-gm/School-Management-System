@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ACTIONS, RESOURCES, ROLE_CODES, SCOPES } from '@sms/shared';
 import cookieParser from 'cookie-parser';
-import { authenticator } from 'otplib';
+import { createGuardrails, generateSync } from 'otplib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
@@ -42,7 +42,10 @@ describe('Exams, Publication Gating, Revisions, Break-Glass & RLS (e2e)', () => 
       .expect(200);
 
     if (withTotp && loginRes.body.status === 'MFA_REQUIRED') {
-      const code = authenticator.generate(DEMO_DEV_TOTP_SECRET);
+      const code = generateSync({
+        secret: DEMO_DEV_TOTP_SECRET,
+        guardrails: createGuardrails({ MIN_SECRET_BYTES: 10 }),
+      });
       await agent
         .post('/api/v1/auth/mfa/verify')
         .set('X-CSRF-Token', csrf)
@@ -213,53 +216,57 @@ describe('Exams, Publication Gating, Revisions, Break-Glass & RLS (e2e)', () => 
       .expect(403);
 
     // Coordinator revises with mandatory reason -> updates marks + report card + audit log
-    await coordAgent
-      .post(`/api/v1/exams/results/${kabirResult.id}/revise`)
-      .set('X-CSRF-Token', coordCsrf)
-      .send({
-        marksObtained: 91.5,
-        status: 'GRADED',
-        teacherRemarks: 'Re-evaluation approved',
-        reason: 'Answer sheet re-totaling added 3.5 marks',
-      })
-      .expect(201);
+    try {
+      await coordAgent
+        .post(`/api/v1/exams/results/${kabirResult.id}/revise`)
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          marksObtained: 91.5,
+          status: 'GRADED',
+          teacherRemarks: 'Re-evaluation approved',
+          reason: 'Answer sheet re-totaling added 3.5 marks',
+        })
+        .expect(201);
 
-    const cardsAfter = await coordAgent
-      .get(`/api/v1/exams/${publishedExam.id}/report-cards`)
-      .expect(200);
-    const kabirCard = (
-      cardsAfter.body as Array<{
-        totalMarks: string;
-        overallGrade: string;
-        student: { admissionNumber: string };
-      }>
-    ).find((c) => c.student.admissionNumber === 'ADM-2026-001')!;
-    expect(Number(kabirCard.totalMarks)).toBe(91.5);
-    expect(kabirCard.overallGrade).toBe('A+');
+      const cardsAfter = await coordAgent
+        .get(`/api/v1/exams/${publishedExam.id}/report-cards`)
+        .expect(200);
+      const kabirCard = (
+        cardsAfter.body as Array<{
+          totalMarks: string;
+          overallGrade: string;
+          student: { admissionNumber: string };
+        }>
+      ).find((c) => c.student.admissionNumber === 'ADM-2026-001')!;
+      expect(Number(kabirCard.totalMarks)).toBe(91.5);
+      expect(kabirCard.overallGrade).toBe('A+');
 
-    const auditRes = await superAgent.get('/api/v1/audit-logs?page=1&limit=10').expect(200);
-    const revLog = (
-      auditRes.body.items as Array<{
-        action: string;
-        metadata: { reason?: string; oldValue?: { marksObtained: number }; newValue?: { marksObtained: number } };
-      }>
-    ).find((l) => l.action === 'EXAM_RESULT_REVISED');
-    expect(revLog).toBeDefined();
-    expect(revLog!.metadata.reason).toBe('Answer sheet re-totaling added 3.5 marks');
-    expect(revLog!.metadata.oldValue?.marksObtained).toBe(88);
-    expect(revLog!.metadata.newValue?.marksObtained).toBe(91.5);
-
-    // Restore original seeded value
-    await coordAgent
-      .post(`/api/v1/exams/results/${kabirResult.id}/revise`)
-      .set('X-CSRF-Token', coordCsrf)
-      .send({
-        marksObtained: 88,
-        status: 'GRADED',
-        teacherRemarks: 'Strong lab work and conceptual clarity.',
-        reason: 'Restore demo baseline after test',
-      })
-      .expect(201);
+      const auditRes = await superAgent
+        .get(`/api/v1/audit-logs?resource=${RESOURCES.GRADES}&page=1&limit=50`)
+        .expect(200);
+      const revLog = (
+        auditRes.body.items as Array<{
+          action: string;
+          metadata: { reason?: string; oldValue?: { marksObtained: number }; newValue?: { marksObtained: number } };
+        }>
+      ).find((l) => l.action === 'EXAM_RESULT_REVISED');
+      expect(revLog).toBeDefined();
+      expect(revLog!.metadata.reason).toBe('Answer sheet re-totaling added 3.5 marks');
+      expect(revLog!.metadata.oldValue?.marksObtained).toBe(88);
+      expect(revLog!.metadata.newValue?.marksObtained).toBe(91.5);
+    } finally {
+      // Restore original seeded value
+      await coordAgent
+        .post(`/api/v1/exams/results/${kabirResult.id}/revise`)
+        .set('X-CSRF-Token', coordCsrf)
+        .send({
+          marksObtained: 88,
+          status: 'GRADED',
+          teacherRemarks: 'Strong lab work and conceptual clarity.',
+          reason: 'Restore demo baseline after test',
+        })
+        .expect(201);
+    }
   });
 
   it('requires break-glass justification for SUPER_ADMIN grade access and logs it in audit_logs', async () => {

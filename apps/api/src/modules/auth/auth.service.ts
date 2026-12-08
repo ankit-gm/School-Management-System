@@ -9,7 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ERROR_CODES, type AcceptInviteInput, type LoginInput } from '@sms/shared';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
-import { authenticator } from 'otplib';
+import { createGuardrails, generateSecret, generateURI, verifySync } from 'otplib';
 import * as QRCode from 'qrcode';
 import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -30,6 +30,8 @@ export interface IssuedAuthCookies {
   accessMaxAgeMs: number;
   refreshMaxAgeMs?: number;
 }
+
+const TOTP_GUARDRAILS = createGuardrails({ MIN_SECRET_BYTES: 10 });
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_BASE_MINUTES = 15;
@@ -157,8 +159,12 @@ export class AuthService {
   }
 
   async setupMfa(user: AuthenticatedUser) {
-    const secret = authenticator.generateSecret();
-    const otpauthUrl = authenticator.keyuri(user.email, 'SchoolManagementSystem', secret);
+    const secret = generateSecret();
+    const otpauthUrl = generateURI({
+      issuer: 'SchoolManagementSystem',
+      label: user.email,
+      secret,
+    });
     const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
 
     await this.redis
@@ -178,7 +184,9 @@ export class AuthService {
     }
 
     const secret = this.crypto.decryptField(encryptedPending);
-    const isValid = authenticator.verify({ token, secret });
+    const isValid =
+      /^\d{6}$/.test(token) &&
+      verifySync({ token, secret, epochTolerance: 30, guardrails: TOTP_GUARDRAILS }).valid;
     if (!isValid) {
       throw new UnauthorizedException({
         code: ERROR_CODES.MFA_INVALID,
@@ -219,8 +227,9 @@ export class AuthService {
     }
 
     const secret = this.crypto.decryptField(record.totpSecretEncrypted);
-    authenticator.options = { window: 1 };
-    let verified = authenticator.verify({ token, secret });
+    let verified =
+      /^\d{6}$/.test(token) &&
+      verifySync({ token, secret, epochTolerance: 30, guardrails: TOTP_GUARDRAILS }).valid;
 
     if (!verified && Array.isArray(record.mfaBackupCodesHash)) {
       const hashes = record.mfaBackupCodesHash as string[];

@@ -4,7 +4,7 @@ import { ROLE_CODES } from '@sms/shared';
 import * as argon2 from 'argon2';
 import cookieParser from 'cookie-parser';
 import { randomUUID } from 'crypto';
-import { authenticator } from 'otplib';
+import { createGuardrails, generateSync } from 'otplib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
@@ -57,7 +57,10 @@ describe('Privacy (Grace Period, Dual Approval, Legal Hold, Single-Use Exports, 
       .expect(200);
 
     if (withTotp && loginRes.body.status === 'MFA_REQUIRED') {
-      const code = authenticator.generate(DEMO_DEV_TOTP_SECRET);
+      const code = generateSync({
+        secret: DEMO_DEV_TOTP_SECRET,
+        guardrails: createGuardrails({ MIN_SECRET_BYTES: 10 }),
+      });
       await agent
         .post('/api/v1/auth/mfa/verify')
         .set('X-CSRF-Token', csrf)
