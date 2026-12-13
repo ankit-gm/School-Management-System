@@ -3,6 +3,7 @@
 import { ACTIONS, RESOURCES } from '@sms/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -21,10 +22,14 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     queryFn: () => apiFetch<AuthMeResponse>('/auth/me'),
   });
 
-  if (isError) {
-    if (typeof window !== 'undefined') {
+  useEffect(() => {
+
+    if (isError) {
       router.replace(`/${locale}/login`);
     }
+  }, [isError, router, locale]);
+
+  if (isError) {
     return null;
   }
 
@@ -155,11 +160,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium ${
-                  active
+                className={`rounded-md px-3 py-1.5 text-sm font-medium ${active
                     ? 'bg-blue-700 text-white'
                     : 'text-slate-700 hover:bg-slate-100'
-                }`}
+                  }`}
               >
                 {item.label}
               </Link>
