@@ -1,7 +1,8 @@
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ACTIONS, RESOURCES, ROLE_CODES, SCOPES } from '@sms/shared';
+import { ACTIONS, ERROR_CODES, RESOURCES, ROLE_CODES, SCOPES } from '@sms/shared';
 import type { Job } from 'bullmq';
+import { Prisma } from '@prisma/client';
 import { createHmac } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppEnv } from '../../common/config/env.config';
@@ -12,6 +13,25 @@ import { FeesReconciliationProcessor, FeesReconciliationService } from './fees-r
 import { FeesController } from './fees.controller';
 import { FeesService } from './fees.service';
 import { RazorpayService } from './razorpay.service';
+
+async function expectFeesErrorCode(
+  promiseOrFn: Promise<unknown> | (() => unknown),
+  Ctor: new (...args: never[]) => { getResponse: () => unknown },
+  code: string,
+) {
+  let caught: unknown;
+  try {
+    if (typeof promiseOrFn === 'function') {
+      await promiseOrFn();
+    } else {
+      await promiseOrFn;
+    }
+  } catch (e) {
+    caught = e;
+  }
+  expect(caught).toBeInstanceOf(Ctor);
+  expect((caught as { getResponse: () => unknown }).getResponse()).toMatchObject({ code });
+}
 
 describe('FeesService & FeesReconciliationService Unit Tests', () => {
   const config = {
@@ -104,65 +124,131 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
     return { service, feesRepo, audit, settings, notificationsQueue };
   };
 
-  it('handles fee structures, invoice validation errors, and scoped listings', async () => {
-    const { service, feesRepo } = makeFeesService();
+  it('handles fee structures, invoice math/validation, and scoped listings', async () => {
+    const { service, feesRepo, audit } = makeFeesService();
 
     expect(await service.listFeeStructures()).toEqual([]);
     await expect(
-      service.createFeeStructure(accountantActor, { name: 'Term 1' } as never, {}),
+      service.createFeeStructure(accountantActor, { name: 'Term 1' } as never, { requestId: 'r-fs' }),
     ).resolves.toEqual({ id: 'fs-1' });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'FEE_STRUCTURE_CREATED',
+        resource: RESOURCES.FEE_STRUCTURES,
+        resourceId: 'fs-1',
+        status: 'SUCCESS',
+      }),
+    );
 
     feesRepo.findFeeStructureWithItems.mockResolvedValueOnce(null);
-    await expect(
+    await expectFeesErrorCode(
       service.createInvoice(accountantActor, { feeStructureId: 'missing', discountAmount: 0 } as never, {}),
-    ).rejects.toThrow(NotFoundException);
+      NotFoundException,
+      ERROR_CODES.NOT_FOUND,
+    );
 
     feesRepo.findFeeStructureWithItems.mockResolvedValueOnce({
       id: 'fs-1',
       academicYearId: 'ay-1',
       items: [{ id: 'opt-1', name: 'Bus', amount: 1000, isOptional: true }],
     });
-    await expect(
+    await expectFeesErrorCode(
       service.createInvoice(accountantActor, { feeStructureId: 'fs-1', discountAmount: 0 } as never, {}),
-    ).rejects.toThrow(BadRequestException);
+      BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
 
     feesRepo.findFeeStructureWithItems.mockResolvedValueOnce({
       id: 'fs-1',
       academicYearId: 'ay-1',
       items: [{ id: 'i-1', name: 'Tuition', amount: 500, isOptional: false }],
     });
-    await expect(
-      service.createInvoice(accountantActor, { feeStructureId: 'fs-1', discountAmount: 600 } as never, {}),
-    ).rejects.toThrow(BadRequestException);
+    await expectFeesErrorCode(
+      service.createInvoice(accountantActor, { feeStructureId: 'fs-1', discountAmount: 501 } as never, {}),
+      BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
 
+    // Selected optional item excluded/included math: mandatory (500) + selected optional (200), unselected optional (1000) skipped
     feesRepo.findFeeStructureWithItems.mockResolvedValueOnce({
       id: 'fs-1',
       academicYearId: 'ay-1',
-      items: [{ id: 'i-1', name: 'Tuition', amount: 500, isOptional: false }],
+      items: [
+        { id: 'i-1', name: 'Tuition', amount: 500, isOptional: false },
+        { id: 'opt-1', name: 'Lab', amount: 200, isOptional: true },
+        { id: 'opt-2', name: 'Bus', amount: 1000, isOptional: true },
+      ],
     });
-    feesRepo.createInvoice.mockResolvedValueOnce({ id: 'inv-1' });
+    feesRepo.createInvoice.mockResolvedValueOnce({ id: 'inv-1', invoiceNumber: 'INV-2026-0001' });
     await expect(
       service.createInvoice(
         accountantActor,
-        { feeStructureId: 'fs-1', studentId: 'stu-1', dueDate: '2026-07-01', discountAmount: 50 } as never,
+        {
+          feeStructureId: 'fs-1',
+          studentId: 'stu-1',
+          dueDate: '2026-07-01',
+          discountAmount: 50,
+          optionalItemIds: ['opt-1'],
+        } as never,
         {},
       ),
-    ).resolves.toEqual({ id: 'inv-1' });
+    ).resolves.toEqual({ id: 'inv-1', invoiceNumber: 'INV-2026-0001' });
+    expect(feesRepo.createInvoice).toHaveBeenCalledWith(
+      { userId: accountantActor.userId, roleCodes: accountantActor.roleCodes },
+      expect.objectContaining({
+        subtotal: 700,
+        discountAmount: 50,
+        totalAmount: 650,
+        lineItems: [
+          { description: 'Tuition', amount: 500 },
+          { description: 'Lab', amount: 200 },
+        ],
+      }),
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'INVOICE_CREATED',
+        resourceId: 'inv-1',
+        metadata: { invoiceNumber: expect.stringMatching(/^INV-\d{4}-[0-9A-F]{6}$/), totalAmount: 650 },
+      }),
+    );
 
+    await service.listInvoices(accountantActor);
+    expect(feesRepo.listInvoices).toHaveBeenLastCalledWith(
+      { userId: accountantActor.userId, roleCodes: accountantActor.roleCodes },
+      {},
+    );
     await service.listInvoices(parentActor);
+    expect(feesRepo.listInvoices).toHaveBeenLastCalledWith(
+      { userId: parentActor.userId, roleCodes: parentActor.roleCodes },
+      {
+        student: { guardians: { some: { deletedAt: null, guardian: { userId: parentActor.userId } } } },
+      },
+    );
     await service.listInvoices(studentActor);
-    await expect(
-      service.listInvoices({ ...studentActor, permissions: [] }),
-    ).rejects.toThrow(ForbiddenException);
+    expect(feesRepo.listInvoices).toHaveBeenLastCalledWith(
+      { userId: studentActor.userId, roleCodes: studentActor.roleCodes },
+      { student: { userId: studentActor.userId } },
+    );
+    await expectFeesErrorCode(
+      service.listInvoices({
+        ...studentActor,
+        permissions: [{ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.CREATE, scope: SCOPES.ALL }],
+      }),
+      ForbiddenException,
+      ERROR_CODES.FORBIDDEN,
+    );
   });
 
-  it('validates Razorpay order idempotency, invoice status, checkout signature, and webhook allowlist', async () => {
-    const { service, feesRepo } = makeFeesService();
+  it('validates Razorpay order creation/idempotency, checkout signature, and webhook atomic processing', async () => {
+    const { service, feesRepo, audit, notificationsQueue } = makeFeesService();
 
     feesRepo.findInvoiceById.mockResolvedValueOnce(null);
-    await expect(
+    await expectFeesErrorCode(
       service.createRazorpayOrder(accountantActor, 'missing', { idempotencyKey: 'k1' }, {}),
-    ).rejects.toThrow(NotFoundException);
+      NotFoundException,
+      ERROR_CODES.NOT_FOUND,
+    );
 
     feesRepo.findInvoiceById.mockResolvedValue({
       id: 'inv-1',
@@ -178,9 +264,11 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
       razorpayOrderId: 'ord-other',
       amount: 1000,
     });
-    await expect(
+    await expectFeesErrorCode(
       service.createRazorpayOrder(accountantActor, 'inv-1', { idempotencyKey: 'k1' }, {}),
-    ).rejects.toThrow(BadRequestException);
+      BadRequestException,
+      ERROR_CODES.CONFLICT,
+    );
 
     feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce({
       id: 'pay-same',
@@ -189,13 +277,30 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
       amount: 1000,
     });
     const replay = await service.createRazorpayOrder(accountantActor, 'inv-1', { idempotencyKey: 'k1' }, {});
-    expect(replay.idempotentReplay).toBe(true);
+    expect(replay).toMatchObject({
+      paymentId: 'pay-same',
+      orderId: 'ord-same',
+      amountPaise: 100_000,
+      currency: 'INR',
+      mode: 'test',
+      idempotentReplay: true,
+    });
 
     feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
     feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1', status: 'PAID' });
-    await expect(
+    await expectFeesErrorCode(
       service.createRazorpayOrder(accountantActor, 'inv-1', { idempotencyKey: 'k2' }, {}),
-    ).rejects.toThrow(BadRequestException);
+      BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
+
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
+    feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1', status: 'VOID' });
+    await expectFeesErrorCode(
+      service.createRazorpayOrder(accountantActor, 'inv-1', { idempotencyKey: 'k2b' }, {}),
+      BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
 
     feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
     feesRepo.findInvoiceById.mockResolvedValueOnce({
@@ -204,9 +309,200 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
       totalAmount: 1000,
       paidAmount: 1000,
     });
-    await expect(
+    await expectFeesErrorCode(
       service.createRazorpayOrder(accountantActor, 'inv-1', { idempotencyKey: 'k3' }, {}),
-    ).rejects.toThrow(BadRequestException);
+      BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
+
+    // Full happy path order creation (remaining 350.50 -> 35050 paise)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
+      feesRepo.findInvoiceById.mockResolvedValueOnce({
+        id: 'inv-1',
+        invoiceNumber: 'INV-1',
+        studentId: 'stu-1',
+        status: 'ISSUED',
+        totalAmount: 1000.5,
+        paidAmount: 650,
+      });
+      feesRepo.createPendingRazorpayPayment.mockResolvedValueOnce({ id: 'pay-new' });
+      const createdOrder = await service.createRazorpayOrder(
+        accountantActor,
+        'inv-1',
+        { idempotencyKey: 'k-happy' },
+        { requestId: 'r-ord' },
+      );
+      expect(createdOrder).toMatchObject({
+        paymentId: 'pay-new',
+        amountPaise: 35050,
+        currency: 'INR',
+        keyId: 'rzp_test_placeholder',
+        mode: 'test',
+        idempotentReplay: false,
+        expiresAt: new Date(1_700_000_000_000 + 30 * 60_000),
+      });
+      expect(feesRepo.createPendingRazorpayPayment).toHaveBeenCalledWith(
+        { userId: accountantActor.userId, roleCodes: accountantActor.roleCodes },
+        expect.objectContaining({
+          invoiceId: 'inv-1',
+          amount: 350.5,
+          idempotencyKey: 'k-happy',
+        }),
+      );
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'RAZORPAY_ORDER_CREATED',
+          resourceId: 'pay-new',
+          metadata: expect.objectContaining({ invoiceId: 'inv-1', amountPaise: 35050 }),
+        }),
+      );
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    // Concurrent duplicate idempotency key winning P2002 race returns idempotentReplay
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
+    feesRepo.findInvoiceById.mockResolvedValueOnce({
+      id: 'inv-1',
+      invoiceNumber: 'INV-1',
+      studentId: 'stu-1',
+      status: 'ISSUED',
+      totalAmount: 1000,
+      paidAmount: 0,
+    });
+    feesRepo.createPendingRazorpayPayment.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: '6.19.3',
+      }),
+    );
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce({
+      id: 'pay-race',
+      invoiceId: 'inv-1',
+      razorpayOrderId: 'order_race',
+      amount: 1000,
+    });
+    await expect(
+      service.createRazorpayOrder(
+        accountantActor,
+        'inv-1',
+        { idempotencyKey: 'k-race' },
+        { requestId: 'r-race' },
+      ),
+    ).resolves.toMatchObject({
+      paymentId: 'pay-race',
+      orderId: 'order_race',
+      amountPaise: 100000,
+      currency: 'INR',
+      mode: 'test',
+      idempotentReplay: true,
+    });
+    expect(feesRepo.findPaymentByIdempotencyKey).toHaveBeenLastCalledWith(
+      { userId: accountantActor.userId, roleCodes: accountantActor.roleCodes },
+      'k-race',
+    );
+
+    // Concurrent P2002 race where re-read still yields null rethrows
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
+    feesRepo.findInvoiceById.mockResolvedValueOnce({
+      id: 'inv-1',
+      invoiceNumber: 'INV-1',
+      studentId: 'stu-1',
+      status: 'ISSUED',
+      totalAmount: 1000,
+      paidAmount: 0,
+    });
+    const p2002Missing = new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+      code: 'P2002',
+      clientVersion: '6.19.3',
+    });
+    feesRepo.createPendingRazorpayPayment.mockRejectedValueOnce(p2002Missing);
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
+    await expect(
+      service.createRazorpayOrder(
+        accountantActor,
+        'inv-1',
+        { idempotencyKey: 'k-race-null' },
+        { requestId: 'r-race-null' },
+      ),
+    ).rejects.toBe(p2002Missing);
+
+    // Non-P2002 Prisma error or plain object with code P2002 must rethrow without re-reading
+    const p2003Err = new Prisma.PrismaClientKnownRequestError('FK constraint', {
+      code: 'P2003',
+      clientVersion: '6.19.3',
+    });
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
+    feesRepo.findInvoiceById.mockResolvedValueOnce({
+      id: 'inv-1',
+      invoiceNumber: 'INV-1',
+      studentId: 'stu-1',
+      status: 'ISSUED',
+      totalAmount: 1000,
+      paidAmount: 0,
+    });
+    feesRepo.createPendingRazorpayPayment.mockRejectedValueOnce(p2003Err);
+    await expect(
+      service.createRazorpayOrder(
+        accountantActor,
+        'inv-1',
+        { idempotencyKey: 'k-p2003' },
+        { requestId: 'r-p2003' },
+      ),
+    ).rejects.toBe(p2003Err);
+
+    const nonPrismaP2002 = Object.assign(new Error('not prisma'), { code: 'P2002' });
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
+    feesRepo.findInvoiceById.mockResolvedValueOnce({
+      id: 'inv-1',
+      invoiceNumber: 'INV-1',
+      studentId: 'stu-1',
+      status: 'ISSUED',
+      totalAmount: 1000,
+      paidAmount: 0,
+    });
+    feesRepo.createPendingRazorpayPayment.mockRejectedValueOnce(nonPrismaP2002);
+    await expect(
+      service.createRazorpayOrder(
+        accountantActor,
+        'inv-1',
+        { idempotencyKey: 'k-plain' },
+        { requestId: 'r-plain' },
+      ),
+    ).rejects.toBe(nonPrismaP2002);
+
+    // Concurrent P2002 race where the winning key belongs to another invoice rejects
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
+    feesRepo.findInvoiceById.mockResolvedValueOnce({
+      id: 'inv-1',
+      invoiceNumber: 'INV-1',
+      studentId: 'stu-1',
+      status: 'ISSUED',
+      totalAmount: 1000,
+      paidAmount: 0,
+    });
+    feesRepo.createPendingRazorpayPayment.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: '6.19.3',
+      }),
+    );
+    feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce({
+      id: 'pay-other',
+      invoiceId: 'inv-other',
+      razorpayOrderId: 'order_other',
+      amount: 1000,
+    });
+    await expect(
+      service.createRazorpayOrder(
+        accountantActor,
+        'inv-1',
+        { idempotencyKey: 'k-race-other' },
+        { requestId: 'r-race-other' },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'CONFLICT' } });
 
     const checkoutSig = createHmac('sha256', 'test_key_secret').update('ord_1|pay_1').digest('hex');
     expect(
@@ -216,18 +512,33 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
         razorpaySignature: checkoutSig,
       }).verified,
     ).toBe(true);
-    expect(() =>
-      service.verifyCheckoutSignature({
-        razorpayOrderId: 'ord_1',
-        razorpayPaymentId: 'pay_1',
-        razorpaySignature: 'bad',
-      }),
-    ).toThrow(UnauthorizedException);
+    await expectFeesErrorCode(
+      () =>
+        service.verifyCheckoutSignature({
+          razorpayOrderId: 'ord_1',
+          razorpayPaymentId: 'pay_1',
+          razorpaySignature: 'bad',
+        }),
+      UnauthorizedException,
+      ERROR_CODES.UNAUTHORIZED,
+    );
+
+    // Invalid webhook signature -> UNAUTHORIZED + audit log
+    await expectFeesErrorCode(
+      service.handleRazorpayWebhook(Buffer.from('{}'), 'invalid-sig', undefined, {}),
+      UnauthorizedException,
+      ERROR_CODES.UNAUTHORIZED,
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'RAZORPAY_WEBHOOK_INVALID_SIGNATURE', status: 'DENIED' }),
+    );
 
     const badWebhookPayload = Buffer.from(JSON.stringify({ payload: {} }));
     const badSig = createHmac('sha256', 'test_webhook_secret').update(badWebhookPayload).digest('hex');
-    await expect(service.handleRazorpayWebhook(badWebhookPayload, badSig, undefined, {})).rejects.toThrow(
+    await expectFeesErrorCode(
+      service.handleRazorpayWebhook(badWebhookPayload, badSig, undefined, {}),
       BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
     );
 
     const ignoredPayload = Buffer.from(JSON.stringify({ event: 'subscription.charged' }));
@@ -236,6 +547,102 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
       status: 'IGNORED',
       eventType: 'subscription.charged',
     });
+
+    // Captured webhook
+    const capturedPayload = Buffer.from(
+      JSON.stringify({
+        event: 'payment.captured',
+        payload: { payment: { entity: { id: 'pay_rzp_1', order_id: 'ord_1', amount: 50000 } } },
+      }),
+    );
+    const capturedSig = createHmac('sha256', 'test_webhook_secret').update(capturedPayload).digest('hex');
+    feesRepo.processWebhookEventAtomic.mockResolvedValueOnce({
+      status: 'CAPTURED',
+      payment: { id: 'pay-db-1' },
+    });
+    await service.handleRazorpayWebhook(capturedPayload, capturedSig, undefined, {});
+    expect(feesRepo.processWebhookEventAtomic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: 'payment.captured:pay_rzp_1',
+        eventType: 'payment.captured',
+        razorpayOrderId: 'ord_1',
+        razorpayPaymentId: 'pay_rzp_1',
+        amountPaise: 50000,
+      }),
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'FEE_PAYMENT_CAPTURED',
+        resourceId: 'pay-db-1',
+        status: 'SUCCESS',
+      }),
+    );
+
+    // Reconciliation exception -> notification + audit log
+    const mismatchPayload = Buffer.from(
+      JSON.stringify({
+        event: 'order.paid',
+        payload: { order: { entity: { id: 'ord_m1' } } },
+      }),
+    );
+    const mismatchSig = createHmac('sha256', 'test_webhook_secret').update(mismatchPayload).digest('hex');
+    feesRepo.processWebhookEventAtomic.mockResolvedValueOnce({
+      status: 'RECONCILIATION_EXCEPTION',
+      exceptionId: 'exc-99',
+    });
+    await service.handleRazorpayWebhook(mismatchPayload, mismatchSig, '  evt-hdr-1 ', {});
+    expect(notificationsQueue.add).toHaveBeenCalledWith('reconciliation-exception-alert', {
+      exceptionId: 'exc-99',
+      eventType: 'order.paid',
+      orderId: 'ord_m1',
+    });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'FEE_RECONCILIATION_EXCEPTION',
+        resourceId: 'exc-99',
+        metadata: { eventType: 'order.paid', eventId: 'evt-hdr-1', exceptionId: 'exc-99' },
+      }),
+    );
+
+    // Refund processed -> audit creditNote
+    const refundPayload = Buffer.from(
+      JSON.stringify({
+        event: 'refund.processed',
+        payload: { refund: { entity: { id: 'rfnd_1', payment_id: 'pay_rzp_1', amount: 25000 } } },
+      }),
+    );
+    const refundSig = createHmac('sha256', 'test_webhook_secret').update(refundPayload).digest('hex');
+    feesRepo.processWebhookEventAtomic.mockResolvedValueOnce({
+      status: 'REFUND_PROCESSED',
+      creditNote: { id: 'cn-1', creditNoteNumber: 'CN-2026-0001' },
+      invoiceId: 'inv-1',
+    });
+    await service.handleRazorpayWebhook(refundPayload, refundSig, undefined, {});
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'FEE_REFUND_PROCESSED',
+        resourceId: 'cn-1',
+        metadata: { creditNoteNumber: 'CN-2026-0001', invoiceId: 'inv-1' },
+      }),
+    );
+
+    // Failed webhook with hash fallback eventId & error_description
+    const failPayload = Buffer.from(
+      JSON.stringify({
+        event: 'payment.failed',
+        payload: { payment: { entity: { order_id: 'ord_fail', error_description: 'Insufficient funds' } } },
+      }),
+    );
+    const failSig = createHmac('sha256', 'test_webhook_secret').update(failPayload).digest('hex');
+    feesRepo.processWebhookEventAtomic.mockResolvedValueOnce({ status: 'FAILED' });
+    await service.handleRazorpayWebhook(failPayload, failSig, undefined, {});
+    expect(feesRepo.processWebhookEventAtomic).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        eventId: expect.stringMatching(/^hash:/),
+        eventType: 'payment.failed',
+        failureReason: 'Insufficient funds',
+      }),
+    );
   });
 
   it('handles manual payment, voiding, adjustment maker-checker, exception resolution, and receipt PDFs', async () => {
@@ -253,39 +660,45 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
 
     feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
     feesRepo.findInvoiceById.mockResolvedValueOnce(null);
-    await expect(
+    await expectFeesErrorCode(
       service.recordManualPayment(
         accountantActor,
         'inv-1',
         { amount: 500, method: 'CASH', idempotencyKey: 'mp-2' },
         {},
       ),
-    ).rejects.toThrow(NotFoundException);
+      NotFoundException,
+      ERROR_CODES.NOT_FOUND,
+    );
 
     feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
     feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1', status: 'VOID', totalAmount: 1000, paidAmount: 0 });
-    await expect(
+    await expectFeesErrorCode(
       service.recordManualPayment(
         accountantActor,
         'inv-1',
         { amount: 500, method: 'CASH', idempotencyKey: 'mp-3' },
         {},
       ),
-    ).rejects.toThrow(BadRequestException);
+      BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
 
     feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
     feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1', status: 'ISSUED', totalAmount: 1000, paidAmount: 800 });
-    await expect(
+    await expectFeesErrorCode(
       service.recordManualPayment(
         accountantActor,
         'inv-1',
-        { amount: 500, method: 'CASH', idempotencyKey: 'mp-4' },
+        { amount: 201, method: 'CASH', idempotencyKey: 'mp-4' },
         {},
       ),
-    ).rejects.toThrow(BadRequestException);
+      BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
 
     feesRepo.findPaymentByIdempotencyKey.mockResolvedValueOnce(null);
-    feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1', status: 'ISSUED', totalAmount: 1000, paidAmount: 0 });
+    feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1', status: 'ISSUED', totalAmount: 1000, paidAmount: 500 });
     feesRepo.recordSucceededManualPayment.mockResolvedValueOnce({ id: 'pay-manual', receipt: { receiptNumber: 'REC-1' } });
     await service.recordManualPayment(
       accountantActor,
@@ -293,39 +706,115 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
       { amount: 500, method: 'CASH', idempotencyKey: 'mp-5' },
       {},
     );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'MANUAL_FEE_PAYMENT_RECORDED',
+        resourceId: 'pay-manual',
+        metadata: expect.objectContaining({ invoiceId: 'inv-1', amount: 500, receiptNumber: 'REC-1' }),
+      }),
+    );
 
     feesRepo.findInvoiceById.mockResolvedValueOnce(null);
-    await expect(service.voidInvoice(accountantActor, 'inv-1', { reason: 'Dup' }, {})).rejects.toThrow(
+    await expectFeesErrorCode(
+      service.voidInvoice(accountantActor, 'inv-1', { reason: 'Dup' }, {}),
       NotFoundException,
+      ERROR_CODES.NOT_FOUND,
     );
     feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1', paidAmount: 100 });
-    await expect(service.voidInvoice(accountantActor, 'inv-1', { reason: 'Dup' }, {})).rejects.toThrow(
+    await expectFeesErrorCode(
+      service.voidInvoice(accountantActor, 'inv-1', { reason: 'Dup' }, {}),
       BadRequestException,
+      ERROR_CODES.VALIDATION_ERROR,
+    );
+    feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1', paidAmount: 0 });
+    feesRepo.voidInvoice.mockResolvedValueOnce({ id: 'inv-1', status: 'VOID' });
+    expect(await service.voidInvoice(accountantActor, 'inv-1', { reason: 'Entered twice' }, {})).toEqual({
+      id: 'inv-1',
+      status: 'VOID',
+    });
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'INVOICE_VOIDED', metadata: { reason: 'Entered twice' } }),
     );
 
     feesRepo.findInvoiceById.mockResolvedValueOnce(null);
-    await expect(
+    await expectFeesErrorCode(
       service.createAdjustment(accountantActor, { invoiceId: 'inv-1', type: 'WAIVER', amount: 500, reason: 'Scholarship' }, {}),
-    ).rejects.toThrow(NotFoundException);
+      NotFoundException,
+      ERROR_CODES.NOT_FOUND,
+    );
+
+    // At threshold (1000 <= 1000) -> autoApprove = true
+    feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1' });
+    feesRepo.createAdjustmentRequest.mockResolvedValueOnce({
+      applied: true,
+      request: { id: 'adj-auto' },
+      creditNote: { creditNoteNumber: 'CN-AUTO-1' },
+    });
+    await service.createAdjustment(
+      accountantActor,
+      { invoiceId: 'inv-1', type: 'WAIVER', amount: 1000, reason: 'At cap' },
+      {},
+    );
+    expect(feesRepo.createAdjustmentRequest).toHaveBeenLastCalledWith(
+      { userId: accountantActor.userId, roleCodes: accountantActor.roleCodes },
+      expect.any(Object),
+      true,
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'FEE_ADJUSTMENT_APPLIED',
+        metadata: expect.objectContaining({ creditNoteNumber: 'CN-AUTO-1', threshold: 1000 }),
+      }),
+    );
+
+    // Over threshold or forceMakerChecker -> autoApprove = false
+    feesRepo.findInvoiceById.mockResolvedValueOnce({ id: 'inv-1' });
+    feesRepo.createAdjustmentRequest.mockResolvedValueOnce({
+      applied: false,
+      request: { id: 'adj-pend' },
+    });
+    await service.createAdjustment(
+      accountantActor,
+      { invoiceId: 'inv-1', type: 'WAIVER', amount: 500, reason: 'Library fine waiver' },
+      {},
+      { forceMakerChecker: true },
+    );
+    expect(feesRepo.createAdjustmentRequest).toHaveBeenLastCalledWith(
+      expect.any(Object),
+      expect.any(Object),
+      false,
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'FEE_ADJUSTMENT_REQUESTED', resourceId: 'adj-pend' }),
+    );
 
     feesRepo.findAdjustmentRequest.mockResolvedValueOnce(null);
-    await expect(
+    await expectFeesErrorCode(
       service.decideAdjustment(accountantActor, 'adj-1', { decision: 'APPROVE' }, {}),
-    ).rejects.toThrow(NotFoundException);
+      NotFoundException,
+      ERROR_CODES.NOT_FOUND,
+    );
 
     feesRepo.findAdjustmentRequest.mockResolvedValueOnce({ id: 'adj-1', status: 'APPROVED' });
-    await expect(
+    await expectFeesErrorCode(
       service.decideAdjustment(accountantActor, 'adj-1', { decision: 'APPROVE' }, {}),
-    ).rejects.toThrow(BadRequestException);
+      BadRequestException,
+      ERROR_CODES.CONFLICT,
+    );
 
     feesRepo.findAdjustmentRequest.mockResolvedValueOnce({
       id: 'adj-1',
       status: 'PENDING',
       requestedById: accountantActor.userId,
     });
-    await expect(
+    await expectFeesErrorCode(
       service.decideAdjustment(accountantActor, 'adj-1', { decision: 'APPROVE' }, {}),
-    ).rejects.toThrow(ForbiddenException);
+      ForbiddenException,
+      ERROR_CODES.FORBIDDEN,
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'MAKER_CHECKER_SELF_APPROVAL_BLOCKED', status: 'DENIED' }),
+    );
 
     feesRepo.findAdjustmentRequest.mockResolvedValueOnce({
       id: 'adj-1',
@@ -334,17 +823,43 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
     });
     feesRepo.decideAdjustmentRequest.mockResolvedValueOnce({ creditNote: { creditNoteNumber: 'CN-1' } });
     await service.decideAdjustment(accountantActor, 'adj-1', { decision: 'APPROVE', decisionNotes: 'OK' }, {});
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'FEE_ADJUSTMENT_APPROVED' }),
+    );
+
+    feesRepo.findAdjustmentRequest.mockResolvedValueOnce({
+      id: 'adj-2',
+      status: 'PENDING',
+      requestedById: 'other-maker',
+    });
+    feesRepo.decideAdjustmentRequest.mockResolvedValueOnce({ creditNote: null });
+    await service.decideAdjustment(accountantActor, 'adj-2', { decision: 'REJECT', decisionNotes: 'Denied' }, {});
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'FEE_ADJUSTMENT_REJECTED' }),
+    );
 
     expect(await service.listReconciliationExceptions(accountantActor, 'OPEN')).toEqual([]);
     feesRepo.resolveReconciliationException.mockResolvedValueOnce(null);
-    await expect(
+    await expectFeesErrorCode(
       service.resolveReconciliationException(accountantActor, 'missing', { resolutionNotes: 'Fixed' }, {}),
-    ).rejects.toThrow(NotFoundException);
+      NotFoundException,
+      ERROR_CODES.NOT_FOUND,
+    );
     feesRepo.resolveReconciliationException.mockResolvedValueOnce({ id: 'exc-1', status: 'RESOLVED' });
     await service.resolveReconciliationException(accountantActor, 'exc-1', { resolutionNotes: 'Settled' }, {});
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'RECONCILIATION_EXCEPTION_RESOLVED',
+        metadata: { resolutionNotes: 'Settled' },
+      }),
+    );
 
     feesRepo.findReceiptDetail.mockResolvedValueOnce(null);
-    await expect(service.generateReceiptPdf(accountantActor, 'missing')).rejects.toThrow(NotFoundException);
+    await expectFeesErrorCode(
+      service.generateReceiptPdf(accountantActor, 'missing'),
+      NotFoundException,
+      ERROR_CODES.NOT_FOUND,
+    );
     feesRepo.findReceiptDetail.mockResolvedValueOnce({
       receiptNumber: 'REC-2026-00010',
       issuedAt: new Date('2026-06-01T00:00:00Z'),
@@ -362,7 +877,6 @@ describe('FeesService & FeesReconciliationService Unit Tests', () => {
     const pdf = await service.generateReceiptPdf(accountantActor, 'rec-10');
     expect(pdf.fileName).toBe('REC-2026-00010.pdf');
     expect(pdf.buffer.subarray(0, 5).toString('utf8')).toBe('%PDF-');
-    expect(audit.log).toHaveBeenCalled();
   });
 
   it('executes reconciliation sweep for captured, exception, fetch error, and expired orders', async () => {

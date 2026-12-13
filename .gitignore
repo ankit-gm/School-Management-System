@@ -23,11 +23,13 @@ coverage/
 .vscode/
 .idea/
 
-# Logs & Playwright
+# Logs & Playwright / Stryker
 *.log
 logs/
 playwright-report/
 test-results/
+.stryker-tmp/
+reports/
 
 # Local databases & dumps
 *.db

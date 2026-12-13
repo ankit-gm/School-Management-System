@@ -24,6 +24,7 @@ import {
   createRazorpayOrderSchema,
   decideFeeAdjustmentSchema,
   ERROR_CODES,
+  paginationQuerySchema,
   recordManualPaymentSchema,
   resolveReconciliationExceptionSchema,
   RESOURCES,
@@ -34,6 +35,7 @@ import {
   type CreateInvoiceInput,
   type CreateRazorpayOrderInput,
   type DecideFeeAdjustmentInput,
+  type PaginationQuery,
   type RecordManualPaymentInput,
   type ResolveReconciliationExceptionInput,
   type VerifyRazorpayCheckoutInput,
@@ -49,8 +51,13 @@ import {
   type AuthenticatedUser,
 } from '../../common/decorators/auth.decorators';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { z } from 'zod';
 import { FeesReconciliationService } from './fees-reconciliation.service';
 import { FeesService } from './fees.service';
+
+const listReconciliationQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(['OPEN', 'RESOLVED']).optional(),
+});
 
 @ApiTags('Fees & Razorpay')
 @Controller('fees')
@@ -63,8 +70,8 @@ export class FeesController {
   @Get('structures')
   @CheckPolicies({ resource: RESOURCES.FEE_STRUCTURES, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List active fee structures' })
-  listFeeStructures() {
-    return this.feesService.listFeeStructures();
+  listFeeStructures(@Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery) {
+    return this.feesService.listFeeStructures(query);
   }
 
   @Post('structures')
@@ -85,8 +92,11 @@ export class FeesController {
   @Get('invoices')
   @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List fee invoices within caller RBAC/RLS scope' })
-  listInvoices(@CurrentUser() actor: AuthenticatedUser) {
-    return this.feesService.listInvoices(actor);
+  listInvoices(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.feesService.listInvoices(actor, query);
   }
 
   @Post('invoices')
@@ -232,12 +242,10 @@ export class FeesController {
   @ApiOperation({ summary: 'List fee reconciliation exceptions (filterable by status)' })
   listReconciliationExceptions(
     @CurrentUser() actor: AuthenticatedUser,
-    @Query('status') status?: 'OPEN' | 'RESOLVED',
+    @Query(new ZodValidationPipe(listReconciliationQuerySchema))
+    query?: z.infer<typeof listReconciliationQuerySchema>,
   ) {
-    return this.feesService.listReconciliationExceptions(
-      actor,
-      status === 'OPEN' || status === 'RESOLVED' ? status : undefined,
-    );
+    return this.feesService.listReconciliationExceptions(actor, query?.status, query);
   }
 
   @Post('reconciliation-exceptions/:id/resolve')

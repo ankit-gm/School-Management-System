@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -15,6 +16,7 @@ import {
   ACTIONS,
   createDsarSchema,
   executeDsarSchema,
+  paginationQuerySchema,
   RESOURCES,
   runRetentionSchema,
   setStudentLegalHoldSchema,
@@ -22,6 +24,7 @@ import {
   withdrawConsentSchema,
   type CreateDsarInput,
   type ExecuteDsarInput,
+  type PaginationQuery,
   type RunRetentionInput,
   type SetStudentLegalHoldInput,
   type VerifyDsarIdentityInput,
@@ -44,8 +47,11 @@ export class PrivacyController {
   @Get('dsar')
   @CheckPolicies({ resource: RESOURCES.PRIVACY_DSAR, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List DSAR export/erasure requests visible in caller scope' })
-  listDsar(@CurrentUser() actor: AuthenticatedUser) {
-    return this.privacyService.listDsarRequests(actor);
+  listDsar(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.privacyService.listDsarRequests(actor, query);
   }
 
   @Post('dsar')
@@ -136,8 +142,11 @@ export class PrivacyController {
   @Get('consents')
   @CheckPolicies({ resource: RESOURCES.PRIVACY_DSAR, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List DPDP parental consents in caller scope' })
-  listConsents(@CurrentUser() actor: AuthenticatedUser) {
-    return this.privacyService.listConsents(actor);
+  listConsents(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.privacyService.listConsents(actor, query);
   }
 
   @Post('consents/withdraw')

@@ -45,7 +45,13 @@ export default defineConfig({
         },
         'src/modules/fees/**/*.ts': {
           statements: 90,
-          branches: 75,
+          branches: 90,
+          functions: 90,
+          lines: 90,
+        },
+        'src/modules/exams/**/*.ts': {
+          statements: 90,
+          branches: 85,
           functions: 90,
           lines: 90,
         },

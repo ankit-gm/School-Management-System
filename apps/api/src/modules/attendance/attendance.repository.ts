@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
-import type { MarkBulkAttendanceInput } from '@sms/shared';
+import { Prisma } from '@prisma/client';
+import { resolvePaginationParams, type ListAttendanceQuery, type MarkBulkAttendanceInput } from '@sms/shared';
+import { randomUUID } from 'crypto';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
 
 @Injectable()
@@ -56,56 +57,66 @@ export class AttendanceRepository {
         },
       });
 
-      const records = [];
-      for (const entry of input.entries) {
-        const record = await tx.attendanceRecord.upsert({
-          where: {
-            sessionId_studentId: {
-              sessionId: session.id,
-              studentId: entry.studentId,
-            },
-          },
-          update: {
-            status: entry.status,
-            remarks: entry.remarks ?? null,
-          },
-          create: {
-            sessionId: session.id,
-            studentId: entry.studentId,
-            status: entry.status,
-            remarks: entry.remarks ?? null,
-          },
-          include: {
-            student: {
-              select: {
-                id: true,
-                firstName: true,
-                lastName: true,
-                guardians: {
-                  where: { deletedAt: null, isPrimary: true },
-                  include: { guardian: { select: { email: true, phone: true } } },
-                },
-              },
-            },
-          },
-        });
-        records.push(record);
+      const rowsToUpsert = input.entries.map((entry) => ({
+        id: randomUUID(),
+        studentId: entry.studentId,
+        status: entry.status,
+        remarks: entry.remarks ?? null,
+      }));
+
+      if (rowsToUpsert.length > 0) {
+        await tx.$executeRaw`
+          INSERT INTO attendance_records ("id", "sessionId", "studentId", "status", "remarks", "createdAt", "updatedAt")
+          VALUES ${Prisma.join(
+            rowsToUpsert.map(
+              (r) =>
+                Prisma.sql`(${r.id}, ${session.id}, ${r.studentId}, ${r.status}::"AttendanceStatus", ${r.remarks}, NOW(), NOW())`,
+            ),
+          )}
+          ON CONFLICT ("sessionId", "studentId")
+          DO UPDATE SET
+            "status" = EXCLUDED."status",
+            "remarks" = EXCLUDED."remarks",
+            "updatedAt" = NOW()
+        `;
       }
 
-      return { session, records };
+      const absentStudentIds = rowsToUpsert.filter((r) => r.status === 'ABSENT').map((r) => r.studentId);
+      const absentRecords =
+        absentStudentIds.length === 0
+          ? []
+          : await tx.attendanceRecord.findMany({
+              where: {
+                sessionId: session.id,
+                studentId: { in: absentStudentIds },
+                status: 'ABSENT',
+              },
+              include: {
+                student: {
+                  select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    guardians: {
+                      where: { deletedAt: null, isPrimary: true },
+                      include: { guardian: { select: { email: true, phone: true } } },
+                    },
+                  },
+                },
+              },
+            });
+
+      return { session, markedCount: rowsToUpsert.length, absentRecords };
     });
   }
 
   async listAttendance(
     actor: RlsActorContext,
-    params: {
-      classSectionId?: string;
-      studentId?: string;
-      fromDate?: string;
-      toDate?: string;
+    params: Partial<ListAttendanceQuery> & {
       scopeWhere: Prisma.AttendanceRecordWhereInput;
     },
   ) {
+    const { take, skip } = resolvePaginationParams(params, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.attendanceRecord.findMany({
         where: {
@@ -124,7 +135,8 @@ export class AttendanceRepository {
           },
         },
         orderBy: [{ session: { date: 'desc' } }, { student: { firstName: 'asc' } }],
-        take: 200,
+        skip,
+        take,
         include: {
           session: {
             include: {

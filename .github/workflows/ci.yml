@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_USER: sms_migrator
           POSTGRES_PASSWORD: ci_migrator_password
@@ -24,7 +24,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -34,17 +34,17 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
           cache: "pnpm"
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile || pnpm install
+        run: pnpm install --frozen-lockfile
 
       - name: Initialize DB roles (sms_app without BYPASSRLS)
         env:
@@ -84,6 +84,9 @@ jobs:
           WEB_ORIGIN: http://localhost:3000
         run: pnpm test:coverage
 
+      - name: Mutation testing (guards, auth, roles, fees >= 82%)
+        run: pnpm --filter @sms/api test:mutation
+
       - name: Dependency security audit
         run: pnpm audit --audit-level=high
 
@@ -91,7 +94,7 @@ jobs:
     name: Secret Scan (Gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -111,7 +114,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: quality-and-tests
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build API image (node:26-alpine)
         run: docker build -f docker/api.Dockerfile -t sms-api:ci .
@@ -137,3 +140,87 @@ jobs:
 
       - name: Build Web image (node:26-alpine)
         run: docker build -f docker/web.Dockerfile -t sms-web:ci .
+
+  web-e2e:
+    name: Playwright UI E2E & Accessibility (WCAG 2.1 AA)
+    runs-on: ubuntu-latest
+    needs: quality-and-tests
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        env:
+          POSTGRES_USER: sms_migrator
+          POSTGRES_PASSWORD: ci_migrator_password
+          POSTGRES_DB: sms_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.35@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        ports:
+          - 1025:1025
+          - 8025:8025
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Initialize isolated E2E DB roles (sms_app without BYPASSRLS)
+        env:
+          PGPASSWORD: ci_migrator_password
+        run: |
+          psql -h localhost -U sms_migrator -d sms_e2e -c "CREATE ROLE sms_app LOGIN PASSWORD 'ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+          psql -h localhost -U sms_migrator -d sms_e2e -c "GRANT USAGE ON SCHEMA public TO sms_app;"
+
+      - name: Build & Generate Prisma Client
+        run: |
+          pnpm --filter @sms/api exec prisma generate
+          pnpm build
+
+      - name: Install Playwright Chromium & system deps
+        run: pnpm --filter @sms/web exec playwright install --with-deps chromium
+
+      - name: Run Playwright E2E + axe accessibility suite
+        env:
+          E2E_DIRECT_DATABASE_URL: postgresql://sms_migrator:ci_migrator_password@localhost:5432/sms_e2e?schema=public
+          E2E_DATABASE_URL: postgresql://sms_app:ci_app_password@localhost:5432/sms_e2e?schema=public
+          E2E_REDIS_URL: redis://localhost:6379/2
+          MAILPIT_URL: http://localhost:8025
+          JWT_ACCESS_SECRET: ci_access_secret_min_32_characters_long_test
+          CSRF_SECRET: ci_csrf_secret_min_32_characters_long_test
+          ENCRYPTION_ACTIVE_KID: k1
+          ENCRYPTION_KEYS_JSON: '{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}'
+          BLIND_INDEX_HMAC_SECRET: ci_hmac_secret_for_tests
+        run: pnpm --filter @sms/web test:e2e
+
+      - name: Upload Playwright HTML Report & Failure Traces
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: playwright-e2e-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 14

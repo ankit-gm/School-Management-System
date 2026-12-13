@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { ApiError, apiFetch, hasPermission, type AuthMeResponse } from '@/lib/api-client';
+import { ApiError, apiFetch, getApiBase, hasPermission, type AuthMeResponse } from '@/lib/api-client';
 
 interface ReportCatalogItem {
   key: ReportKey;
@@ -62,7 +62,7 @@ export default function ReportsPage() {
     onError: (err) => setFeedback(err instanceof ApiError ? err.message : 'Failed to queue export'),
   });
 
-  const apiBase = process.env['NEXT_PUBLIC_API_URL'] ?? 'http://localhost:3001/api/v1';
+  const apiBase = getApiBase();
 
   return (
     <div className="space-y-6">

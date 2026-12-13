@@ -101,6 +101,8 @@ export const listTimetableQuerySchema = z.object({
   classSectionId: z.string().uuid().optional(),
   teacherId: z.string().uuid().optional(),
   dayOfWeek: dayOfWeekEnum.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
 });
 
 export const createSubstitutionSchema = z.object({

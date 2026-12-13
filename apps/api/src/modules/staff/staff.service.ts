@@ -436,7 +436,7 @@ export class StaffService {
 
   private resolveStaffScope(actor: AuthenticatedUser, action: 'read'): Scope {
     const matching = actor.permissions.filter(
-      (p) => p.resource === RESOURCES.STAFF && (p.action === action || p.action === ACTIONS.MANAGE),
+      (p) => p.resource === RESOURCES.STAFF && p.action === action,
     );
     if (matching.length === 0) {
       throw new ForbiddenException({

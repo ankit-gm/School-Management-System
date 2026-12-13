@@ -1,11 +1,13 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type {
-  AddBookCopyInput,
-  CreateBookInput,
-  EditLibraryFineInput,
-  IssueBookLoanInput,
-  ReturnBookLoanInput,
+import {
+  resolvePaginationParams,
+  type AddBookCopyInput,
+  type CreateBookInput,
+  type EditLibraryFineInput,
+  type IssueBookLoanInput,
+  type PaginationQuery,
+  type ReturnBookLoanInput,
 } from '@sms/shared';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
 
@@ -13,11 +15,14 @@ import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.
 export class LibraryRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  listBooks(actor: RlsActorContext) {
+  listBooks(actor: RlsActorContext, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.book.findMany({
         where: { deletedAt: null },
         orderBy: { createdAt: 'desc' },
+        skip,
+        take,
         include: {
           copies: {
             where: { deletedAt: null },
@@ -145,7 +150,12 @@ export class LibraryRepository {
     });
   }
 
-  listLoans(actor: RlsActorContext, allowedBorrowerUserIds?: string[]) {
+  listLoans(
+    actor: RlsActorContext,
+    allowedBorrowerUserIds?: string[],
+    pagination?: Partial<PaginationQuery>,
+  ) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.bookLoan.findMany({
         where:
@@ -153,6 +163,8 @@ export class LibraryRepository {
             ? { borrowerUserId: { in: allowedBorrowerUserIds } }
             : undefined,
         orderBy: { issuedAt: 'desc' },
+        skip,
+        take,
         include: {
           bookCopy: {
             select: {
@@ -192,7 +204,12 @@ export class LibraryRepository {
     });
   }
 
-  async listFines(actor: RlsActorContext, allowedBorrowerUserIds?: string[]) {
+  async listFines(
+    actor: RlsActorContext,
+    allowedBorrowerUserIds?: string[],
+    pagination?: Partial<PaginationQuery>,
+  ) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       const fines = await tx.libraryFine.findMany({
         where:
@@ -200,6 +217,8 @@ export class LibraryRepository {
             ? { bookLoan: { borrowerUserId: { in: allowedBorrowerUserIds } } }
             : undefined,
         orderBy: { createdAt: 'desc' },
+        skip,
+        take,
         include: {
           bookLoan: {
             select: {

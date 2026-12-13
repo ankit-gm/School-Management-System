@@ -68,6 +68,7 @@ Incoming HTTP Request
 
 ### Fail-Closed Authorization
 
+- **Frontend / Edge vs. API Authority:** Next.js edge middleware ([apps/web/src/middleware.ts](apps/web/src/middleware.ts)) checks cookie presence (`sms_access`) strictly for **UX pre-render redirects** and emits per-request CSP nonces (`script-src 'self' 'nonce-...'`, zero `'unsafe-eval'`). Client nav filtering in [dashboard-shell.tsx](apps/web/src/components/layout/dashboard-shell.tsx) is likewise UX-only; the NestJS API + PostgreSQL RLS layer is the sole authoritative security boundary.
 - Both `JwtAuthGuard` and `PoliciesGuard` are registered globally (`APP_GUARD`).
 - Any route **without** `@Public()` requires a valid, non-revoked access token.
 - Any authenticated route **without** `@CheckPolicies(...)` (unless marked `@SkipPolicyCheck()` for self-service endpoints like `/auth/me` or `/health`) is **rejected with `403 Forbidden`** by default.

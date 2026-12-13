@@ -3,6 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { loginSchema, mfaVerifySchema, type LoginInput, type MfaVerifyInput } from '@sms/shared';
 import { useLocale, useTranslations } from 'next-intl';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -183,6 +184,18 @@ export default function LoginPage() {
             </Button>
           </div>
         )}
+
+        <footer className="flex items-center justify-between border-t border-slate-200 pt-4 text-xs text-slate-700">
+          <Link href={`/${locale}/admissions-enquiry`} className="font-medium text-blue-700 hover:underline">
+            Public Admissions Enquiry
+          </Link>
+          <Link
+            href={`/${locale === 'en' ? 'hi' : 'en'}/login`}
+            className="font-medium text-slate-700 hover:underline"
+          >
+            {locale === 'en' ? 'हिन्दी' : 'English'}
+          </Link>
+        </footer>
       </Card>
     </main>
   );

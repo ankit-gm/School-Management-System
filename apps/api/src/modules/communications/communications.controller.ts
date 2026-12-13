@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -15,11 +16,13 @@ import {
   ACTIONS,
   approveAnnouncementSchema,
   createAnnouncementSchema,
+  paginationQuerySchema,
   RESOURCES,
   sendParentMessageSchema,
   updateNotificationPreferencesSchema,
   type ApproveAnnouncementInput,
   type CreateAnnouncementInput,
+  type PaginationQuery,
   type SendParentMessageInput,
   type UpdateNotificationPreferencesInput,
 } from '@sms/shared';
@@ -41,8 +44,11 @@ export class CommunicationsController {
   @Get('announcements')
   @CheckPolicies({ resource: RESOURCES.ANNOUNCEMENTS, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List announcements visible within caller RLS & scope' })
-  listAnnouncements(@CurrentUser() actor: AuthenticatedUser) {
-    return this.commService.listAnnouncements(actor);
+  listAnnouncements(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.commService.listAnnouncements(actor, query);
   }
 
   @Post('announcements')
@@ -98,8 +104,11 @@ export class CommunicationsController {
   @Get('notifications')
   @SkipPolicyCheck()
   @ApiOperation({ summary: 'List own in-app notifications (strict recipient-only RLS)' })
-  listMyNotifications(@CurrentUser() actor: AuthenticatedUser) {
-    return this.commService.listMyNotifications(actor);
+  listMyNotifications(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.commService.listMyNotifications(actor, query);
   }
 
   @Patch('notifications/:id/read')

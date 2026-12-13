@@ -15,6 +15,7 @@ import {
   type CreateFineInvoiceInput,
   type EditLibraryFineInput,
   type IssueBookLoanInput,
+  type PaginationQuery,
   type RequestFineWaiverInput,
   type ReturnBookLoanInput,
   type Scope,
@@ -39,8 +40,8 @@ export class LibraryService {
     private readonly audit: AuditService,
   ) {}
 
-  listBooks(actor: AuthenticatedUser) {
-    return this.repo.listBooks({ userId: actor.userId, roleCodes: actor.roleCodes });
+  listBooks(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
+    return this.repo.listBooks({ userId: actor.userId, roleCodes: actor.roleCodes }, query);
   }
 
   async createBook(actor: AuthenticatedUser, input: CreateBookInput, meta: LibraryRequestMeta) {
@@ -159,30 +160,30 @@ export class LibraryService {
     return res;
   }
 
-  async listLoans(actor: AuthenticatedUser) {
+  async listLoans(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
     const scope = this.resolveCirculationScope(actor, ACTIONS.READ);
     const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
     if (scope === SCOPES.ALL) {
-      return this.repo.listLoans(rlsActor);
+      return this.repo.listLoans(rlsActor, undefined, query);
     }
     const borrowerIds = await this.repo.resolveScopedBorrowerUserIds(
       rlsActor,
       scope === SCOPES.OWN_CHILDREN ? 'OWN_CHILDREN' : 'OWN',
     );
-    return this.repo.listLoans(rlsActor, borrowerIds);
+    return this.repo.listLoans(rlsActor, borrowerIds, query);
   }
 
-  async listFines(actor: AuthenticatedUser) {
+  async listFines(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
     const scope = this.resolveCirculationScope(actor, ACTIONS.READ);
     const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
     if (scope === SCOPES.ALL) {
-      return this.repo.listFines(rlsActor);
+      return this.repo.listFines(rlsActor, undefined, query);
     }
     const borrowerIds = await this.repo.resolveScopedBorrowerUserIds(
       rlsActor,
       scope === SCOPES.OWN_CHILDREN ? 'OWN_CHILDREN' : 'OWN',
     );
-    return this.repo.listFines(rlsActor, borrowerIds);
+    return this.repo.listFines(rlsActor, borrowerIds, query);
   }
 
   async editFine(
@@ -347,9 +348,7 @@ export class LibraryService {
 
   private resolveCirculationScope(actor: AuthenticatedUser, action: 'read'): Scope {
     const matching = actor.permissions.filter(
-      (p) =>
-        p.resource === RESOURCES.LIBRARY_CIRCULATION &&
-        (p.action === action || p.action === ACTIONS.MANAGE),
+      (p) => p.resource === RESOURCES.LIBRARY_CIRCULATION && p.action === action,
     );
     if (matching.length === 0) {
       throw new ForbiddenException({

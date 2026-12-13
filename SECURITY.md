@@ -5,6 +5,7 @@
 This system is engineered to meet **OWASP Top 10 (2021)** and **OWASP ASVS Level 2** controls:
 
 - **Deny-by-Default Authorization:** Every NestJS route is protected by global `JwtAuthGuard` and `PoliciesGuard`. Routes lacking `@CheckPolicies(...)` fail closed (`403 Forbidden`) unless explicitly marked `@Public()` or `@SkipPolicyCheck()`.
+- **Edge Middleware vs. Authoritative API Authorization:** Next.js edge middleware (`apps/web/src/middleware.ts`) checks `sms_access` cookie presence strictly as a **UX optimization** (pre-render redirect avoiding UI flicker) and issues per-request CSP nonces (`script-src 'self' 'nonce-...'`, zero `'unsafe-eval'`). Cryptographic JWT validation, session revocation, CASL RBAC/ABAC checks, and PostgreSQL RLS enforcement inside the NestJS API are always **authoritative**.
 - **No Wildcard Admin Bypass:** Even `SUPER_ADMIN` permissions are explicitly enumerated from the database (no CASL `manage all` wildcard). `SUPER_ADMIN` is scoped to system settings, user management, role/permission management, audit logs, and privacy governance—access to `grades` and `students_sensitive` requires explicit grant/break-glass assignment and triggers high-severity audit logs.
 - **Database Role Separation & Row-Level Security (RLS):**
   - Migrations run under a dedicated privileged role (`sms_migrator` / DB owner).

@@ -14,6 +14,7 @@ import {
   RESOURCES,
   type CreateDsarInput,
   type ExecuteDsarInput,
+  type PaginationQuery,
   type RunRetentionInput,
   type SetStudentLegalHoldInput,
   type VerifyDsarIdentityInput,
@@ -54,8 +55,8 @@ export class PrivacyService {
     this.erasureGraceDays = config.get('ERASURE_GRACE_PERIOD_DAYS', { infer: true });
   }
 
-  listDsarRequests(actor: AuthenticatedUser) {
-    return this.repo.listDsarRequests({ userId: actor.userId, roleCodes: actor.roleCodes });
+  listDsarRequests(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
+    return this.repo.listDsarRequests({ userId: actor.userId, roleCodes: actor.roleCodes }, query);
   }
 
   async createDsarRequest(
@@ -539,8 +540,8 @@ export class PrivacyService {
     };
   }
 
-  listConsents(actor: AuthenticatedUser) {
-    return this.repo.listConsents({ userId: actor.userId, roleCodes: actor.roleCodes });
+  listConsents(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
+    return this.repo.listConsents({ userId: actor.userId, roleCodes: actor.roleCodes }, query);
   }
 
   async withdrawConsent(

@@ -16,6 +16,7 @@ import {
   type CreateApplicationInput,
   type OtpRequestInput,
   type OtpVerifyInput,
+  type PaginationQuery,
   type PublicEnquiryInput,
   type PublicStatusLookupInput,
   type ReviewApplicationInput,
@@ -67,8 +68,13 @@ export class AdmissionsService {
     private readonly audit: AuditService,
   ) {}
 
-  generateCaptchaChallenge() {
-    return this.captchaProvider.createChallenge();
+  async generateCaptchaChallenge() {
+    const challenge = this.captchaProvider.createChallenge();
+    const options = await this.repo.listPublicIntakeOptions();
+    return {
+      ...challenge,
+      ...options,
+    };
   }
 
   async requestConsentOtp(input: OtpRequestInput, meta: AdmissionsRequestMeta) {
@@ -375,8 +381,8 @@ export class AdmissionsService {
     }
   }
 
-  listEnquiries(actor: AuthenticatedUser) {
-    return this.repo.listEnquiries({ userId: actor.userId, roleCodes: actor.roleCodes });
+  listEnquiries(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
+    return this.repo.listEnquiries({ userId: actor.userId, roleCodes: actor.roleCodes }, query);
   }
 
   async updateEnquiryStatus(
@@ -407,8 +413,8 @@ export class AdmissionsService {
     return updated;
   }
 
-  listApplications(actor: AuthenticatedUser) {
-    return this.repo.listApplications({ userId: actor.userId, roleCodes: actor.roleCodes });
+  listApplications(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
+    return this.repo.listApplications({ userId: actor.userId, roleCodes: actor.roleCodes }, query);
   }
 
   async createApplication(

@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -18,6 +19,7 @@ import {
   createFineInvoiceSchema,
   editLibraryFineSchema,
   issueBookLoanSchema,
+  paginationQuerySchema,
   requestFineWaiverSchema,
   RESOURCES,
   returnBookLoanSchema,
@@ -26,6 +28,7 @@ import {
   type CreateFineInvoiceInput,
   type EditLibraryFineInput,
   type IssueBookLoanInput,
+  type PaginationQuery,
   type RequestFineWaiverInput,
   type ReturnBookLoanInput,
 } from '@sms/shared';
@@ -46,8 +49,11 @@ export class LibraryController {
   @Get('books')
   @CheckPolicies({ resource: RESOURCES.LIBRARY_CATALOG, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List library catalog books and copy availability' })
-  listBooks(@CurrentUser() actor: AuthenticatedUser) {
-    return this.libraryService.listBooks(actor);
+  listBooks(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.libraryService.listBooks(actor, query);
   }
 
   @Post('books')
@@ -83,8 +89,11 @@ export class LibraryController {
   @Get('loans')
   @CheckPolicies({ resource: RESOURCES.LIBRARY_CIRCULATION, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List book loans (scoped by role + RLS for Student OWN / Parent OWN_CHILDREN)' })
-  listLoans(@CurrentUser() actor: AuthenticatedUser) {
-    return this.libraryService.listLoans(actor);
+  listLoans(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.libraryService.listLoans(actor, query);
   }
 
   @Post('loans')
@@ -122,8 +131,11 @@ export class LibraryController {
   @Get('fines')
   @CheckPolicies({ resource: RESOURCES.LIBRARY_CIRCULATION, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List library fines (scoped by role + RLS, synced with Fees invoice status)' })
-  listFines(@CurrentUser() actor: AuthenticatedUser) {
-    return this.libraryService.listFines(actor);
+  listFines(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.libraryService.listFines(actor, query);
   }
 
   @Patch('fines/:id')

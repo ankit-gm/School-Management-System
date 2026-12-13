@@ -225,7 +225,12 @@ export class ExamsService {
     return outcome.updated;
   }
 
-  async listResults(actor: AuthenticatedUser, examId: string, meta: ExamRequestMeta) {
+  async listResults(
+    actor: AuthenticatedUser,
+    examId: string,
+    meta: ExamRequestMeta,
+    pagination?: { page?: number; limit?: number },
+  ) {
     const scope = this.resolveScope(actor, RESOURCES.GRADES, ACTIONS.READ);
     const justification = await this.enforceSuperAdminBreakGlass(actor, examId, meta);
     const publishedOnly = scope === SCOPES.OWN || scope === SCOPES.OWN_CHILDREN;
@@ -252,6 +257,7 @@ export class ExamsService {
       examId,
       scopeWhere,
       publishedOnly,
+      pagination,
     );
   }
 
@@ -281,7 +287,12 @@ export class ExamsService {
     return result;
   }
 
-  async listReportCards(actor: AuthenticatedUser, examId: string, meta: ExamRequestMeta) {
+  async listReportCards(
+    actor: AuthenticatedUser,
+    examId: string,
+    meta: ExamRequestMeta,
+    pagination?: { page?: number; limit?: number },
+  ) {
     const scope = this.resolveScope(actor, RESOURCES.GRADES, ACTIONS.READ);
     const justification = await this.enforceSuperAdminBreakGlass(actor, examId, meta);
     const publishedOnly = scope === SCOPES.OWN || scope === SCOPES.OWN_CHILDREN;
@@ -308,6 +319,7 @@ export class ExamsService {
       examId,
       scopeWhere,
       publishedOnly,
+      pagination,
     );
   }
 

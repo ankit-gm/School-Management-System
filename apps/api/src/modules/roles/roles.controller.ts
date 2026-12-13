@@ -1,11 +1,13 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Put, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Put, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   ACTIONS,
   assignUserRolesSchema,
+  paginationQuerySchema,
   RESOURCES,
   updateRolePermissionsSchema,
   type AssignUserRolesInput,
+  type PaginationQuery,
   type UpdateRolePermissionsInput,
 } from '@sms/shared';
 import type { Request } from 'express';
@@ -51,8 +53,8 @@ export class RolesController {
   @Get('users')
   @CheckPolicies({ resource: RESOURCES.USERS, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List users and their assigned roles' })
-  listUsers() {
-    return this.rolesService.listUsers();
+  listUsers(@Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery) {
+    return this.rolesService.listUsers(query);
   }
 
   @Put('users/:userId')

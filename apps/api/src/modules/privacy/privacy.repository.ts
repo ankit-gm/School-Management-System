@@ -1,15 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { resolvePaginationParams, type PaginationQuery } from '@sms/shared';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
 
 @Injectable()
 export class PrivacyRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  listDsarRequests(actor: RlsActorContext) {
+  listDsarRequests(actor: RlsActorContext, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.dataPrivacyRequest.findMany({
         orderBy: { createdAt: 'desc' },
+        skip,
+        take,
         include: {
           targetUser: { select: { id: true, email: true, firstName: true, lastName: true } },
           requestedBy: { select: { id: true, email: true, firstName: true, lastName: true } },
@@ -597,10 +601,13 @@ export class PrivacyRepository {
     });
   }
 
-  listConsents(actor: RlsActorContext) {
+  listConsents(actor: RlsActorContext, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.parentalConsent.findMany({
         orderBy: { grantedAt: 'desc' },
+        skip,
+        take,
         include: {
           student: { select: { id: true, firstName: true, lastName: true, admissionNumber: true } },
           guardian: { select: { id: true, firstName: true, lastName: true, userId: true } },

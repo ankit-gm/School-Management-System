@@ -20,6 +20,7 @@ import {
   type CreateTermInput,
   type CreateTimetableSlotInput,
   type ListTimetableQuery,
+  type PaginationQuery,
   type Scope,
   type UpdateAcademicYearInput,
   type UpdateTimetableSlotInput,
@@ -41,8 +42,8 @@ export class AcademicsService {
     private readonly audit: AuditService,
   ) {}
 
-  listAcademicYears() {
-    return this.repo.listAcademicYears();
+  listAcademicYears(query?: Partial<PaginationQuery>) {
+    return this.repo.listAcademicYears(query);
   }
 
   async createAcademicYear(
@@ -101,8 +102,8 @@ export class AcademicsService {
     return updated;
   }
 
-  listTerms(academicYearId?: string) {
-    return this.repo.listTerms(academicYearId);
+  listTerms(academicYearId?: string, query?: Partial<PaginationQuery>) {
+    return this.repo.listTerms(academicYearId, query);
   }
 
   async createTerm(actor: AuthenticatedUser, input: CreateTermInput, meta: AcademicsRequestMeta) {
@@ -130,8 +131,8 @@ export class AcademicsService {
     return term;
   }
 
-  listGradeLevels() {
-    return this.repo.listGradeLevels();
+  listGradeLevels(query?: Partial<PaginationQuery>) {
+    return this.repo.listGradeLevels(query);
   }
 
   async createGradeLevel(
@@ -154,8 +155,8 @@ export class AcademicsService {
     return grade;
   }
 
-  listSubjects() {
-    return this.repo.listSubjects();
+  listSubjects(query?: Partial<PaginationQuery>) {
+    return this.repo.listSubjects(query);
   }
 
   async createSubject(
@@ -178,8 +179,8 @@ export class AcademicsService {
     return subject;
   }
 
-  listClassSections(actor: AuthenticatedUser) {
-    return this.repo.listClassSections({ userId: actor.userId, roleCodes: actor.roleCodes });
+  listClassSections(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
+    return this.repo.listClassSections({ userId: actor.userId, roleCodes: actor.roleCodes }, query);
   }
 
   async createClassSection(
@@ -462,7 +463,11 @@ export class AcademicsService {
     return { deleted: true, id };
   }
 
-  async listSubstitutions(actor: AuthenticatedUser, date?: string) {
+  async listSubstitutions(
+    actor: AuthenticatedUser,
+    date?: string,
+    query?: Partial<PaginationQuery>,
+  ) {
     const scope = this.resolveTimetableScope(actor);
     const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
     if (scope === SCOPES.OWN_CHILDREN || scope === SCOPES.OWN) {
@@ -470,9 +475,9 @@ export class AcademicsService {
         rlsActor,
         scope === SCOPES.OWN_CHILDREN ? 'OWN_CHILDREN' : 'OWN',
       );
-      return this.repo.listSubstitutions(rlsActor, { date, allowedClassSectionIds: allowedIds });
+      return this.repo.listSubstitutions(rlsActor, { date, allowedClassSectionIds: allowedIds, ...query });
     }
-    return this.repo.listSubstitutions(rlsActor, { date });
+    return this.repo.listSubstitutions(rlsActor, { date, ...query });
   }
 
   async createSubstitution(
@@ -564,9 +569,7 @@ export class AcademicsService {
 
   private resolveTimetableScope(actor: AuthenticatedUser): Scope {
     const matching = actor.permissions.filter(
-      (p) =>
-        p.resource === RESOURCES.TIMETABLE &&
-        (p.action === ACTIONS.READ || p.action === ACTIONS.MANAGE),
+      (p) => p.resource === RESOURCES.TIMETABLE && p.action === ACTIONS.READ,
     );
     if (matching.length === 0) {
       throw new ForbiddenException({

@@ -16,12 +16,14 @@ import {
   ACTIONS,
   createExamSchema,
   listExamsQuerySchema,
+  paginationQuerySchema,
   RESOURCES,
   reviseExamResultSchema,
   updateGradeScaleSchema,
   upsertExamResultsSchema,
   type CreateExamInput,
   type ListExamsQuery,
+  type PaginationQuery,
   type ReviseExamResultInput,
   type UpdateGradeScaleInput,
   type UpsertExamResultsInput,
@@ -141,13 +143,19 @@ export class ExamsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Headers('x-break-glass-justification') headerJust: string | undefined,
     @Req() req: Request & { requestId?: string },
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
   ) {
-    return this.examsService.listResults(actor, id, {
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-      requestId: req.requestId,
-      justification: headerJust,
-    });
+    return this.examsService.listResults(
+      actor,
+      id,
+      {
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        requestId: req.requestId,
+        justification: headerJust,
+      },
+      query,
+    );
   }
 
   @Get(':id/report-cards')
@@ -158,13 +166,19 @@ export class ExamsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Headers('x-break-glass-justification') headerJust: string | undefined,
     @Req() req: Request & { requestId?: string },
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
   ) {
-    return this.examsService.listReportCards(actor, id, {
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-      requestId: req.requestId,
-      justification: headerJust,
-    });
+    return this.examsService.listReportCards(
+      actor,
+      id,
+      {
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        requestId: req.requestId,
+        justification: headerJust,
+      },
+      query,
+    );
   }
 
   @Get(':id/report-cards/:studentId/pdf')

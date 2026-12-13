@@ -49,12 +49,11 @@ export class AttendanceService {
       }
     }
 
-    const { session, records } = await this.attendanceRepo.upsertBulkAttendance(
+    const { session, markedCount, absentRecords } = await this.attendanceRepo.upsertBulkAttendance(
       { userId: actor.userId, roleCodes: actor.roleCodes },
       input,
     );
 
-    const absentRecords = records.filter((r) => r.status === 'ABSENT');
     if (absentRecords.length > 0) {
       await Promise.allSettled(
         absentRecords.map((rec) =>
@@ -80,7 +79,7 @@ export class AttendanceService {
       metadata: {
         classSectionId: input.classSectionId,
         date: input.date,
-        count: records.length,
+        count: markedCount,
         absentCount: absentRecords.length,
       },
     });
@@ -89,7 +88,7 @@ export class AttendanceService {
       sessionId: session.id,
       date: input.date,
       periodNumber: session.periodNumber,
-      markedCount: records.length,
+      markedCount,
       absentAlertsQueued: absentRecords.length,
     };
   }

@@ -9,7 +9,41 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { apiFetch, hasPermission, type AuthMeResponse } from '@/lib/api-client';
+
+const ROUTE_PERMISSION_GUARDS: Array<{
+  prefix: string;
+  check: (perms: AuthMeResponse['permissions'] | undefined) => boolean;
+}> = [
+  {
+    prefix: '/academics',
+    check: (p) =>
+      hasPermission(p, RESOURCES.ACADEMIC_SETUP, ACTIONS.READ) ||
+      hasPermission(p, RESOURCES.TIMETABLE, ACTIONS.READ),
+  },
+  { prefix: '/admissions', check: (p) => hasPermission(p, RESOURCES.ADMISSIONS, ACTIONS.READ) },
+  { prefix: '/staff', check: (p) => hasPermission(p, RESOURCES.STAFF, ACTIONS.READ) },
+  { prefix: '/students', check: (p) => hasPermission(p, RESOURCES.STUDENTS, ACTIONS.READ) },
+  { prefix: '/attendance', check: (p) => hasPermission(p, RESOURCES.ATTENDANCE, ACTIONS.READ) },
+  {
+    prefix: '/exams',
+    check: (p) =>
+      hasPermission(p, RESOURCES.EXAMS, ACTIONS.READ) ||
+      hasPermission(p, RESOURCES.GRADES, ACTIONS.READ),
+  },
+  { prefix: '/fees', check: (p) => hasPermission(p, RESOURCES.INVOICES_PAYMENTS, ACTIONS.READ) },
+  {
+    prefix: '/library',
+    check: (p) =>
+      hasPermission(p, RESOURCES.LIBRARY_CATALOG, ACTIONS.READ) ||
+      hasPermission(p, RESOURCES.LIBRARY_CIRCULATION, ACTIONS.READ),
+  },
+  { prefix: '/privacy', check: (p) => hasPermission(p, RESOURCES.PRIVACY_DSAR, ACTIONS.READ) },
+  { prefix: '/reports', check: (p) => hasPermission(p, RESOURCES.REPORTS_ANALYTICS, ACTIONS.READ) },
+  { prefix: '/roles', check: (p) => hasPermission(p, RESOURCES.ROLES_PERMISSIONS, ACTIONS.READ) },
+  { prefix: '/audit', check: (p) => hasPermission(p, RESOURCES.AUDIT_LOGS, ACTIONS.READ) },
+];
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const t = useTranslations();
@@ -152,7 +186,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <nav aria-label="Primary navigation" className="mx-auto flex max-w-7xl gap-1 px-4 pb-2">
+        <nav aria-label="Primary navigation" className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 pb-2">
           {navItems.map((item) => {
             const active = pathname === item.href;
             return (
@@ -173,7 +207,23 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       </header>
 
       <main id="main-content" className="mx-auto max-w-7xl p-4 sm:p-6">
-        {isLoading ? <p className="text-sm text-slate-600">Loading workspace...</p> : children}
+        {isLoading ? (
+          <p className="text-sm text-slate-600">Loading workspace...</p>
+        ) : (() => {
+          const subPath = pathname.replace(new RegExp(`^/${locale}`), '') || '/';
+          const matchedGuard = ROUTE_PERMISSION_GUARDS.find(
+            (g) => subPath === g.prefix || subPath.startsWith(`${g.prefix}/`),
+          );
+          if (me && matchedGuard && !matchedGuard.check(me.permissions)) {
+            return (
+              <Card role="alert" className="border-red-300 bg-red-50 space-y-2">
+                <h1 className="text-lg font-semibold text-red-900">{t('app.accessDenied')}</h1>
+                <p className="text-sm text-red-800">{t('app.accessDeniedHint')}</p>
+              </Card>
+            );
+          }
+          return children;
+        })()}
       </main>
     </div>
   );

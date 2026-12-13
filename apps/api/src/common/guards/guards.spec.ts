@@ -2,7 +2,7 @@ import { ForbiddenException, UnauthorizedException, type ExecutionContext } from
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { ACTIONS, RESOURCES, ROLE_CODES, SCOPES } from '@sms/shared';
+import { ACTIONS, ERROR_CODES, RESOURCES, ROLE_CODES, SCOPES } from '@sms/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppEnv } from '../config/env.config';
 import { CryptoService } from '../crypto/crypto.service';
@@ -30,6 +30,27 @@ function makeContext(req: Record<string, unknown>): ExecutionContext {
   } as unknown as ExecutionContext;
 }
 
+async function expectHttpErrorCode(
+  promiseOrFn: Promise<unknown> | (() => unknown),
+  ExceptionCtor: new (...args: never[]) => { getResponse: () => unknown },
+  expectedCode: string,
+) {
+  let caught: unknown;
+  try {
+    if (typeof promiseOrFn === 'function') {
+      await promiseOrFn();
+    } else {
+      await promiseOrFn;
+    }
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught).toBeInstanceOf(ExceptionCtor);
+  expect((caught as { getResponse: () => unknown }).getResponse()).toMatchObject({
+    code: expectedCode,
+  });
+}
+
 describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
   const envConfig = {
     get: (key: string) => {
@@ -55,20 +76,35 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
       const guard = new CsrfGuard(reflector, envConfig, crypto);
 
       expect(guard.canActivate(makeContext({ method: 'GET', headers: {} }))).toBe(true);
+      expect(guard.canActivate(makeContext({ method: 'HEAD', headers: {} }))).toBe(true);
+      expect(guard.canActivate(makeContext({ method: 'OPTIONS', headers: {} }))).toBe(true);
 
+      const handler = function testHandler() {};
+      const cls = class TestController {};
       const skipReflector = {
         getAllAndOverride: vi.fn((key: string) => key === SKIP_CSRF_KEY),
       } as unknown as Reflector;
       const skipGuard = new CsrfGuard(skipReflector, envConfig, crypto);
-      expect(skipGuard.canActivate(makeContext({ method: 'POST', headers: {} }))).toBe(true);
+      expect(
+        skipGuard.canActivate({
+          getHandler: () => handler,
+          getClass: () => cls,
+          switchToHttp: () => ({ getRequest: () => ({ method: 'POST', headers: {} }) }),
+        } as unknown as ExecutionContext),
+      ).toBe(true);
+      expect(skipReflector.getAllAndOverride).toHaveBeenCalledWith(SKIP_CSRF_KEY, [handler, cls]);
 
       const token = guard.generateSignedToken();
+      expect(token.split('.')).toHaveLength(2);
       expect(guard.verifySignedToken('malformed')).toBe(false);
+      expect(guard.verifySignedToken('a.b.c')).toBe(false);
       expect(guard.verifySignedToken('.sig')).toBe(false);
+      expect(guard.verifySignedToken('nonce.')).toBe(false);
+      expect(guard.verifySignedToken(token)).toBe(true);
       expect(
         guard.canActivate(
           makeContext({
-            method: 'POST',
+            method: 'post',
             headers: {
               referer: 'http://localhost:3000/en/fees',
               [CSRF_HEADER_NAME]: token,
@@ -77,54 +113,104 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
           }),
         ),
       ).toBe(true);
+      expect(
+        guard.canActivate(
+          makeContext({
+            method: 'DELETE',
+            headers: {
+              origin: 'http://localhost:3000',
+              [CSRF_HEADER_NAME]: token,
+            },
+            cookies: { [CSRF_COOKIE_NAME]: token },
+          }),
+        ),
+      ).toBe(true);
     });
 
-    it('rejects mismatched origin, mismatched/malformed referer, and missing/invalid CSRF tokens', () => {
+    it('rejects mismatched origin, mismatched/malformed referer, and missing/invalid CSRF tokens', async () => {
       const reflector = {
         getAllAndOverride: vi.fn().mockReturnValue(false),
       } as unknown as Reflector;
       const guard = new CsrfGuard(reflector, envConfig, crypto);
       const token = guard.generateSignedToken();
 
-      expect(() =>
-        guard.canActivate(
-          makeContext({
-            method: 'POST',
-            headers: { origin: 'https://evil.example', [CSRF_HEADER_NAME]: token },
-            cookies: { [CSRF_COOKIE_NAME]: token },
-          }),
-        ),
-      ).toThrow(ForbiddenException);
+      await expectHttpErrorCode(
+        () =>
+          guard.canActivate(
+            makeContext({
+              method: 'POST',
+              headers: { origin: 'https://evil.example', [CSRF_HEADER_NAME]: token },
+              cookies: { [CSRF_COOKIE_NAME]: token },
+            }),
+          ),
+        ForbiddenException,
+        ERROR_CODES.CSRF_INVALID,
+      );
 
-      expect(() =>
-        guard.canActivate(
-          makeContext({
-            method: 'POST',
-            headers: { referer: 'https://evil.example/page', [CSRF_HEADER_NAME]: token },
-            cookies: { [CSRF_COOKIE_NAME]: token },
-          }),
-        ),
-      ).toThrow(ForbiddenException);
+      await expectHttpErrorCode(
+        () =>
+          guard.canActivate(
+            makeContext({
+              method: 'POST',
+              headers: { referer: 'https://evil.example/page', [CSRF_HEADER_NAME]: token },
+              cookies: { [CSRF_COOKIE_NAME]: token },
+            }),
+          ),
+        ForbiddenException,
+        ERROR_CODES.CSRF_INVALID,
+      );
 
-      expect(() =>
-        guard.canActivate(
-          makeContext({
-            method: 'POST',
-            headers: { referer: 'not-a-valid-url', [CSRF_HEADER_NAME]: token },
-            cookies: { [CSRF_COOKIE_NAME]: token },
-          }),
-        ),
-      ).toThrow(ForbiddenException);
+      await expectHttpErrorCode(
+        () =>
+          guard.canActivate(
+            makeContext({
+              method: 'POST',
+              headers: { referer: 'not-a-valid-url', [CSRF_HEADER_NAME]: token },
+              cookies: { [CSRF_COOKIE_NAME]: token },
+            }),
+          ),
+        ForbiddenException,
+        ERROR_CODES.CSRF_INVALID,
+      );
 
-      expect(() =>
-        guard.canActivate(
-          makeContext({
-            method: 'POST',
-            headers: { origin: 'http://localhost:3000', [CSRF_HEADER_NAME]: 'tampered.sig' },
-            cookies: { [CSRF_COOKIE_NAME]: token },
-          }),
-        ),
-      ).toThrow(ForbiddenException);
+      await expectHttpErrorCode(
+        () =>
+          guard.canActivate(
+            makeContext({
+              method: 'POST',
+              headers: { origin: 'http://localhost:3000', [CSRF_HEADER_NAME]: 'tampered.sig' },
+              cookies: { [CSRF_COOKIE_NAME]: token },
+            }),
+          ),
+        ForbiddenException,
+        ERROR_CODES.CSRF_INVALID,
+      );
+
+      await expectHttpErrorCode(
+        () =>
+          guard.canActivate(
+            makeContext({
+              method: 'POST',
+              headers: { origin: 'http://localhost:3000' },
+              cookies: { [CSRF_COOKIE_NAME]: token },
+            }),
+          ),
+        ForbiddenException,
+        ERROR_CODES.CSRF_INVALID,
+      );
+
+      await expectHttpErrorCode(
+        () =>
+          guard.canActivate(
+            makeContext({
+              method: 'POST',
+              headers: { origin: 'http://localhost:3000', [CSRF_HEADER_NAME]: 'unsigned-tok' },
+              cookies: { [CSRF_COOKIE_NAME]: 'unsigned-tok' },
+            }),
+          ),
+        ForbiddenException,
+        ERROR_CODES.CSRF_INVALID,
+      );
     });
   });
 
@@ -199,120 +285,277 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
       const prisma = {
         $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
       };
+      const redisGet = vi.fn().mockResolvedValue(overrides?.redisRevoked ?? null);
       const redis = {
         getClient: () => ({
-          get: vi.fn().mockResolvedValue(overrides?.redisRevoked ?? null),
+          get: redisGet,
         }),
       };
 
-      return new JwtAuthGuard(
+      const guard = new JwtAuthGuard(
         reflector,
         jwtService,
         envConfig,
         prisma as never,
         redis as never,
       );
+      return { guard, reflector, jwtService, tx, redisGet };
     };
 
     it('handles @Public, Bearer header extraction, and populates req.user', async () => {
-      const publicGuard = makeJwtGuard({ reflectorMap: { [IS_PUBLIC_KEY]: true } });
-      expect(await publicGuard.canActivate(makeContext({ headers: {}, cookies: {} }))).toBe(true);
+      const publicH = makeJwtGuard({ reflectorMap: { [IS_PUBLIC_KEY]: true } });
+      const handler = function h() {};
+      const cls = class C {};
+      expect(
+        await publicH.guard.canActivate({
+          getHandler: () => handler,
+          getClass: () => cls,
+          switchToHttp: () => ({ getRequest: () => ({ headers: {}, cookies: {} }) }),
+        } as unknown as ExecutionContext),
+      ).toBe(true);
+      expect(publicH.reflector.getAllAndOverride).toHaveBeenCalledWith(IS_PUBLIC_KEY, [handler, cls]);
 
-      const guard = makeJwtGuard();
+      const h = makeJwtGuard();
       const req: { headers: Record<string, string>; cookies: Record<string, string>; user?: AuthenticatedUser } = {
-        headers: { authorization: 'Bearer test-jwt-token' },
+        headers: { authorization: 'Bearer   test-jwt-token  ' },
         cookies: {},
       };
-      expect(await guard.canActivate(makeContext(req))).toBe(true);
-      expect(req.user?.userId).toBe('user-1');
-      expect(req.user?.staffProfileId).toBe('staff-1');
-      expect(req.user?.permissions).toHaveLength(1);
+      expect(
+        await h.guard.canActivate({
+          getHandler: () => handler,
+          getClass: () => cls,
+          switchToHttp: () => ({ getRequest: () => req }),
+        } as unknown as ExecutionContext),
+      ).toBe(true);
+      expect(h.jwtService.verifyAsync).toHaveBeenCalledWith('test-jwt-token', {
+        secret: 'test_jwt_secret_min_32_characters_long',
+        algorithms: ['HS256'],
+        issuer: 'sms-api',
+        audience: 'sms-web',
+      });
+      expect(h.redisGet).toHaveBeenCalledWith('revoked:session:sid-1');
+      expect(h.reflector.getAllAndOverride).toHaveBeenCalledWith(ALLOW_MFA_SETUP_KEY, [handler, cls]);
+      expect(h.reflector.getAllAndOverride).toHaveBeenCalledWith(ALLOW_MFA_PENDING_KEY, [handler, cls]);
+      expect(h.tx.user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'user-1', deletedAt: null, status: 'ACTIVE' },
+        }),
+      );
+      expect(req.user).toEqual({
+        userId: 'user-1',
+        email: 'principal@school.local',
+        sessionId: 'sid-1',
+        roleCodes: [ROLE_CODES.PRINCIPAL],
+        permissions: [
+          { resource: RESOURCES.STUDENTS, action: ACTIONS.READ, scope: SCOPES.ALL },
+        ],
+        mfaVerified: true,
+        tokenPurpose: 'access',
+        staffProfileId: 'staff-1',
+        studentId: undefined,
+        guardianId: undefined,
+      });
+
+      const hNoMfa = makeJwtGuard({
+        reflectorMap: { [ALLOW_MFA_SETUP_KEY]: true, [ALLOW_MFA_PENDING_KEY]: false },
+        verifyResult: {
+          sub: 'user-2',
+          email: 'parent@school.local',
+          sid: '',
+          mfaVerified: false,
+          purpose: 'mfa_setup',
+        },
+        txUserRecord: {
+          id: 'user-2',
+          email: 'parent@school.local',
+          userRoles: [
+            {
+              role: {
+                code: 'DELETED_ROLE',
+                deletedAt: new Date(),
+                mfaRequired: true,
+                rolePermissions: [],
+              },
+            },
+            {
+              role: {
+                code: ROLE_CODES.PARENT,
+                deletedAt: null,
+                mfaRequired: false,
+                rolePermissions: [
+                  {
+                    permission: {
+                      resource: RESOURCES.INVOICES_PAYMENTS,
+                      action: ACTIONS.READ,
+                      scope: SCOPES.OWN_CHILDREN,
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      });
+      hNoMfa.tx.staffProfile.findFirst.mockResolvedValueOnce(null);
+      hNoMfa.tx.student.findFirst.mockResolvedValueOnce({ id: 'stu-9' });
+      hNoMfa.tx.guardian.findFirst.mockResolvedValueOnce({ id: 'guard-9' });
+      const parentReq: { headers: Record<string, string>; cookies: Record<string, string>; user?: AuthenticatedUser } = {
+        headers: {},
+        cookies: { [ACCESS_COOKIE_NAME]: 'cookie-tok' },
+      };
+      expect(await hNoMfa.guard.canActivate(makeContext(parentReq))).toBe(true);
+      expect(hNoMfa.redisGet).not.toHaveBeenCalled();
+      expect(parentReq.user).toMatchObject({
+        roleCodes: [ROLE_CODES.PARENT],
+        studentId: 'stu-9',
+        guardianId: 'guard-9',
+        staffProfileId: undefined,
+      });
     });
 
-    it('rejects missing token, invalid JWT, revoked Redis session, MFA stage violations, and inactive users', async () => {
-      const guardMissing = makeJwtGuard();
-      await expect(
-        guardMissing.canActivate(makeContext({ headers: {}, cookies: {} })),
-      ).rejects.toThrow(UnauthorizedException);
+    it('rejects missing token, non-Bearer auth, invalid JWT, revoked Redis session, MFA stage violations, and inactive users', async () => {
+      const hMissing = makeJwtGuard();
+      await expectHttpErrorCode(
+        hMissing.guard.canActivate(makeContext({ headers: { authorization: 'Basic xyz' }, cookies: {} })),
+        UnauthorizedException,
+        ERROR_CODES.UNAUTHORIZED,
+      );
 
-      const guardInvalidJwt = makeJwtGuard({ verifyError: new Error('bad token') });
-      await expect(
-        guardInvalidJwt.canActivate(
+      const hInvalidJwt = makeJwtGuard({ verifyError: new Error('bad token') });
+      await expectHttpErrorCode(
+        hInvalidJwt.guard.canActivate(
           makeContext({ headers: {}, cookies: { [ACCESS_COOKIE_NAME]: 'bad' } }),
         ),
-      ).rejects.toThrow(UnauthorizedException);
+        UnauthorizedException,
+        ERROR_CODES.UNAUTHORIZED,
+      );
 
-      const guardRevoked = makeJwtGuard({ redisRevoked: '1' });
-      await expect(
-        guardRevoked.canActivate(
+      const hRevoked = makeJwtGuard({ redisRevoked: '1' });
+      await expectHttpErrorCode(
+        hRevoked.guard.canActivate(
           makeContext({ headers: {}, cookies: { [ACCESS_COOKIE_NAME]: 'tok' } }),
         ),
-      ).rejects.toThrow(UnauthorizedException);
+        UnauthorizedException,
+        ERROR_CODES.UNAUTHORIZED,
+      );
 
-      const guardMfaSetup = makeJwtGuard({
+      const hMfaSetup = makeJwtGuard({
         verifyResult: { sub: 'u', email: 'a@b', sid: 's', mfaVerified: false, purpose: 'mfa_setup' },
       });
-      await expect(
-        guardMfaSetup.canActivate(
+      await expectHttpErrorCode(
+        hMfaSetup.guard.canActivate(
           makeContext({ headers: {}, cookies: { [ACCESS_COOKIE_NAME]: 'tok' } }),
         ),
-      ).rejects.toThrow(ForbiddenException);
+        ForbiddenException,
+        ERROR_CODES.MFA_ENROLLMENT_REQUIRED,
+      );
 
-      const guardMfaPending = makeJwtGuard({
+      const hMfaPending = makeJwtGuard({
         verifyResult: { sub: 'u', email: 'a@b', sid: 's', mfaVerified: false, purpose: 'mfa_pending' },
       });
-      await expect(
-        guardMfaPending.canActivate(
+      await expectHttpErrorCode(
+        hMfaPending.guard.canActivate(
           makeContext({ headers: {}, cookies: { [ACCESS_COOKIE_NAME]: 'tok' } }),
         ),
-      ).rejects.toThrow(ForbiddenException);
+        ForbiddenException,
+        ERROR_CODES.MFA_REQUIRED,
+      );
 
-      const guardSuspended = makeJwtGuard({ txUserRecord: null });
-      await expect(
-        guardSuspended.canActivate(
+      const hMfaPendingAllowed = makeJwtGuard({
+        reflectorMap: { [ALLOW_MFA_PENDING_KEY]: true },
+        verifyResult: { sub: 'user-1', email: 'p@b', sid: 's', mfaVerified: false, purpose: 'mfa_pending' },
+      });
+      expect(
+        await hMfaPendingAllowed.guard.canActivate(
           makeContext({ headers: {}, cookies: { [ACCESS_COOKIE_NAME]: 'tok' } }),
         ),
-      ).rejects.toThrow(UnauthorizedException);
+      ).toBe(true);
 
-      const guardMfaNotVerifiedForRole = makeJwtGuard({
+      const hSuspended = makeJwtGuard({ txUserRecord: null });
+      await expectHttpErrorCode(
+        hSuspended.guard.canActivate(
+          makeContext({ headers: {}, cookies: { [ACCESS_COOKIE_NAME]: 'tok' } }),
+        ),
+        UnauthorizedException,
+        ERROR_CODES.UNAUTHORIZED,
+      );
+
+      const hMfaNotVerifiedForRole = makeJwtGuard({
         reflectorMap: { [ALLOW_MFA_SETUP_KEY]: true, [ALLOW_MFA_PENDING_KEY]: true },
         verifyResult: { sub: 'user-1', email: 'p@b', sid: 's', mfaVerified: false, purpose: 'access' },
       });
-      await expect(
-        guardMfaNotVerifiedForRole.canActivate(
+      await expectHttpErrorCode(
+        hMfaNotVerifiedForRole.guard.canActivate(
           makeContext({ headers: {}, cookies: { [ACCESS_COOKIE_NAME]: 'tok' } }),
         ),
-      ).rejects.toThrow(ForbiddenException);
+        ForbiddenException,
+        ERROR_CODES.MFA_REQUIRED,
+      );
     });
   });
 
   describe('PoliciesGuard', () => {
     const abilityFactory = new CaslAbilityFactory();
 
-    it('allows @Public and @SkipPolicy routes', async () => {
-      const guardPublic = new PoliciesGuard(
-        { getAllAndOverride: vi.fn((k: string) => k === IS_PUBLIC_KEY) } as unknown as Reflector,
-        abilityFactory,
-      );
-      expect(await guardPublic.canActivate(makeContext({}))).toBe(true);
+    it('allows @Public and @SkipPolicy routes and forwards handler/class to Reflector', async () => {
+      const handler = function h() {};
+      const cls = class C {};
+      const publicReflector = {
+        getAllAndOverride: vi.fn((k: string) => k === IS_PUBLIC_KEY),
+      } as unknown as Reflector;
+      const guardPublic = new PoliciesGuard(publicReflector, abilityFactory);
+      expect(
+        await guardPublic.canActivate({
+          getHandler: () => handler,
+          getClass: () => cls,
+          switchToHttp: () => ({ getRequest: () => ({}) }),
+        } as unknown as ExecutionContext),
+      ).toBe(true);
+      expect(publicReflector.getAllAndOverride).toHaveBeenCalledWith(IS_PUBLIC_KEY, [handler, cls]);
 
-      const guardSkip = new PoliciesGuard(
-        { getAllAndOverride: vi.fn((k: string) => k === SKIP_POLICY_KEY) } as unknown as Reflector,
-        abilityFactory,
-      );
-      expect(await guardSkip.canActivate(makeContext({}))).toBe(true);
+      const skipReflector = {
+        getAllAndOverride: vi.fn((k: string) => k === SKIP_POLICY_KEY),
+      } as unknown as Reflector;
+      const guardSkip = new PoliciesGuard(skipReflector, abilityFactory);
+      expect(
+        await guardSkip.canActivate({
+          getHandler: () => handler,
+          getClass: () => cls,
+          switchToHttp: () => ({ getRequest: () => ({}) }),
+        } as unknown as ExecutionContext),
+      ).toBe(true);
+      expect(skipReflector.getAllAndOverride).toHaveBeenCalledWith(SKIP_POLICY_KEY, [handler, cls]);
     });
 
-    it('fails closed when @CheckPolicies or req.user is missing, and audits sensitive denials', async () => {
+    it('fails closed when @CheckPolicies is missing/empty or req.user is missing, and audits only sensitive denials', async () => {
       const audit = { log: vi.fn().mockResolvedValue(undefined) };
 
       const guardMissingPolicy = new PoliciesGuard(
         { getAllAndOverride: vi.fn().mockReturnValue(undefined) } as unknown as Reflector,
         abilityFactory,
       );
-      await expect(guardMissingPolicy.canActivate(makeContext({}))).rejects.toThrow(
+      await expectHttpErrorCode(
+        guardMissingPolicy.canActivate(makeContext({})),
         ForbiddenException,
+        ERROR_CODES.FORBIDDEN,
       );
+
+      const handler = function h() {};
+      const cls = class C {};
+      const emptyPoliciesReflector = {
+        getAllAndOverride: vi.fn((k: string) => (k === POLICIES_KEY ? [] : false)),
+      } as unknown as Reflector;
+      const guardEmptyPolicies = new PoliciesGuard(emptyPoliciesReflector, abilityFactory);
+      await expectHttpErrorCode(
+        guardEmptyPolicies.canActivate({
+          getHandler: () => handler,
+          getClass: () => cls,
+          switchToHttp: () => ({ getRequest: () => ({}) }),
+        } as unknown as ExecutionContext),
+        ForbiddenException,
+        ERROR_CODES.FORBIDDEN,
+      );
+      expect(emptyPoliciesReflector.getAllAndOverride).toHaveBeenCalledWith(POLICIES_KEY, [handler, cls]);
 
       const guardMissingUser = new PoliciesGuard(
         {
@@ -322,8 +565,10 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
         } as unknown as Reflector,
         abilityFactory,
       );
-      await expect(guardMissingUser.canActivate(makeContext({}))).rejects.toThrow(
+      await expectHttpErrorCode(
+        guardMissingUser.canActivate(makeContext({})),
         ForbiddenException,
+        ERROR_CODES.FORBIDDEN,
       );
 
       const guardDeniedSensitive = new PoliciesGuard(
@@ -337,10 +582,11 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
         abilityFactory,
         audit as never,
       );
-      await expect(
+      await expectHttpErrorCode(
         guardDeniedSensitive.canActivate(
           makeContext({
             ip: '127.0.0.1',
+            requestId: 'req-42',
             headers: { 'user-agent': 'vitest' },
             originalUrl: '/api/v1/roles',
             user: {
@@ -354,10 +600,141 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
             },
           }),
         ),
-      ).rejects.toThrow(ForbiddenException);
-      expect(audit.log).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'PRIVILEGE_ESCALATION_BLOCKED', status: 'DENIED' }),
+        ForbiddenException,
+        ERROR_CODES.FORBIDDEN,
       );
+      expect(audit.log).toHaveBeenCalledWith({
+        actorUserId: 't1',
+        actorEmail: 'teacher@school.local',
+        actorRole: 'TEACHER',
+        action: 'PRIVILEGE_ESCALATION_BLOCKED',
+        resource: RESOURCES.ROLES_PERMISSIONS,
+        status: 'DENIED',
+        ipAddress: '127.0.0.1',
+        userAgent: 'vitest',
+        requestId: 'req-42',
+        metadata: { attemptedAction: ACTIONS.MANAGE, path: '/api/v1/roles' },
+      });
+
+      const guardDeniedUsers = new PoliciesGuard(
+        {
+          getAllAndOverride: vi.fn((k: string) =>
+            k === POLICIES_KEY ? [{ resource: RESOURCES.USERS, action: ACTIONS.CREATE }] : false,
+          ),
+        } as unknown as Reflector,
+        abilityFactory,
+        audit as never,
+      );
+      await expectHttpErrorCode(
+        guardDeniedUsers.canActivate(
+          makeContext({
+            ip: '10.0.0.2',
+            headers: {},
+            originalUrl: '/api/v1/users',
+            user: {
+              userId: 't1',
+              email: 'teacher@school.local',
+              sessionId: 's1',
+              roleCodes: [ROLE_CODES.TEACHER],
+              permissions: [],
+              mfaVerified: true,
+              tokenPurpose: 'access',
+            },
+          }),
+        ),
+        ForbiddenException,
+        ERROR_CODES.FORBIDDEN,
+      );
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'PRIVILEGE_ESCALATION_BLOCKED',
+          resource: RESOURCES.USERS,
+          status: 'DENIED',
+        }),
+      );
+
+      audit.log.mockClear();
+      const guardDeniedStudents = new PoliciesGuard(
+        {
+          getAllAndOverride: vi.fn((k: string) =>
+            k === POLICIES_KEY ? [{ resource: RESOURCES.STUDENTS, action: ACTIONS.READ }] : false,
+          ),
+        } as unknown as Reflector,
+        abilityFactory,
+        audit as never,
+      );
+      await expectHttpErrorCode(
+        guardDeniedStudents.canActivate(
+          makeContext({
+            headers: {},
+            user: {
+              userId: 't1',
+              email: 'teacher@school.local',
+              sessionId: 's1',
+              roleCodes: [ROLE_CODES.TEACHER],
+              permissions: [],
+              mfaVerified: true,
+              tokenPurpose: 'access',
+            },
+          }),
+        ),
+        ForbiddenException,
+        ERROR_CODES.FORBIDDEN,
+      );
+      expect(audit.log).not.toHaveBeenCalled();
+
+      const guardAllowed = new PoliciesGuard(
+        {
+          getAllAndOverride: vi.fn((k: string) =>
+            k === POLICIES_KEY ? [{ resource: RESOURCES.STUDENTS, action: ACTIONS.READ }] : false,
+          ),
+        } as unknown as Reflector,
+        abilityFactory,
+      );
+      expect(
+        await guardAllowed.canActivate(
+          makeContext({
+            user: {
+              userId: 't1',
+              email: 'teacher@school.local',
+              sessionId: 's1',
+              roleCodes: [ROLE_CODES.TEACHER],
+              permissions: [{ resource: RESOURCES.STUDENTS, action: ACTIONS.READ, scope: SCOPES.OWN_CLASSES }],
+              mfaVerified: true,
+              tokenPurpose: 'access',
+            },
+          }),
+        ),
+      ).toBe(true);
+    });
+
+    it('never treats ACTIONS.MANAGE as a wildcard over create/delete/approve actions', async () => {
+      const guardCreateAdmissions = new PoliciesGuard(
+        {
+          getAllAndOverride: vi.fn((k: string) =>
+            k === POLICIES_KEY ? [{ resource: RESOURCES.ADMISSIONS, action: ACTIONS.CREATE }] : false,
+          ),
+        } as unknown as Reflector,
+        abilityFactory,
+      );
+
+      await expect(
+        guardCreateAdmissions.canActivate(
+          makeContext({
+            user: {
+              userId: 'p1',
+              email: 'principal@school.local',
+              sessionId: 's1',
+              roleCodes: [ROLE_CODES.PRINCIPAL],
+              permissions: [
+                { resource: RESOURCES.ADMISSIONS, action: ACTIONS.MANAGE, scope: SCOPES.ALL },
+              ],
+              mfaVerified: true,
+              tokenPurpose: 'access',
+            },
+          }),
+        ),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

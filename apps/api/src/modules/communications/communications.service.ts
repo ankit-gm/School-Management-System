@@ -20,6 +20,7 @@ import {
   type AnnouncementCategoryValue,
   type ApproveAnnouncementInput,
   type CreateAnnouncementInput,
+  type PaginationQuery,
   type Scope,
   type SendParentMessageInput,
   type UpdateNotificationPreferencesInput,
@@ -61,8 +62,8 @@ export class CommunicationsService {
     this.retentionDays = config.get('MESSAGE_RETENTION_DAYS', { infer: true });
   }
 
-  listAnnouncements(actor: AuthenticatedUser) {
-    return this.repo.listAnnouncements({ userId: actor.userId, roleCodes: actor.roleCodes });
+  listAnnouncements(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
+    return this.repo.listAnnouncements({ userId: actor.userId, roleCodes: actor.roleCodes }, query);
   }
 
   async createAnnouncement(
@@ -373,8 +374,8 @@ export class CommunicationsService {
     return { announcement: res.updated, dispatchedCount };
   }
 
-  listMyNotifications(actor: AuthenticatedUser) {
-    return this.repo.listMyNotifications({ userId: actor.userId, roleCodes: actor.roleCodes });
+  listMyNotifications(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
+    return this.repo.listMyNotifications({ userId: actor.userId, roleCodes: actor.roleCodes }, query);
   }
 
   async markRead(actor: AuthenticatedUser, notificationId: string) {
@@ -524,9 +525,7 @@ export class CommunicationsService {
 
   private resolveAnnouncementScope(actor: AuthenticatedUser, action: 'create' | 'read'): Scope {
     const matching = actor.permissions.filter(
-      (p) =>
-        p.resource === RESOURCES.ANNOUNCEMENTS &&
-        (p.action === action || p.action === ACTIONS.MANAGE),
+      (p) => p.resource === RESOURCES.ANNOUNCEMENTS && p.action === action,
     );
     if (matching.length === 0) {
       throw new ForbiddenException({

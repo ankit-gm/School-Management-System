@@ -26,6 +26,8 @@ export const listAttendanceQuerySchema = z.object({
   studentId: z.string().uuid().optional(),
   fromDate: z.string().date().optional(),
   toDate: z.string().date().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 export type ListAttendanceQuery = z.infer<typeof listAttendanceQuerySchema>;

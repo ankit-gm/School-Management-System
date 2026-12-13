@@ -6,7 +6,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import {
   ACTIONS,
   ERROR_CODES,
@@ -17,6 +17,7 @@ import {
   type CreateInvoiceInput,
   type CreateRazorpayOrderInput,
   type DecideFeeAdjustmentInput,
+  type PaginationQuery,
   type RecordManualPaymentInput,
   type ResolveReconciliationExceptionInput,
   type Scope,
@@ -94,8 +95,8 @@ export class FeesService {
     @InjectQueue('notifications') private readonly notificationsQueue: Queue,
   ) {}
 
-  listFeeStructures() {
-    return this.feesRepo.listFeeStructures();
+  listFeeStructures(query?: Partial<PaginationQuery>) {
+    return query ? this.feesRepo.listFeeStructures(query) : this.feesRepo.listFeeStructures();
   }
 
   async createFeeStructure(
@@ -179,13 +180,12 @@ export class FeesService {
     return invoice;
   }
 
-  async listInvoices(actor: AuthenticatedUser) {
+  async listInvoices(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
     const scope = this.resolveScope(actor, ACTIONS.READ);
     const scopeWhere = this.buildInvoiceScopeWhere(actor, scope);
-    return this.feesRepo.listInvoices(
-      { userId: actor.userId, roleCodes: actor.roleCodes },
-      scopeWhere,
-    );
+    return query
+      ? this.feesRepo.listInvoices({ userId: actor.userId, roleCodes: actor.roleCodes }, scopeWhere, query)
+      : this.feesRepo.listInvoices({ userId: actor.userId, roleCodes: actor.roleCodes }, scopeWhere);
   }
 
   async createRazorpayOrder(
@@ -248,17 +248,44 @@ export class FeesService {
     });
 
     const expiresAt = new Date(Date.now() + 30 * 60_000);
-    const payment = await this.feesRepo.createPendingRazorpayPayment(
-      { userId: actor.userId, roleCodes: actor.roleCodes },
-      {
-        invoiceId: invoice.id,
-        amount: remainingDue,
-        razorpayOrderId: order.orderId,
-        idempotencyKey: input.idempotencyKey,
-        expiresAt,
-        recordedById: actor.userId,
-      },
-    );
+    let payment: Awaited<ReturnType<FeesRepository['createPendingRazorpayPayment']>>;
+    try {
+      payment = await this.feesRepo.createPendingRazorpayPayment(
+        { userId: actor.userId, roleCodes: actor.roleCodes },
+        {
+          invoiceId: invoice.id,
+          amount: remainingDue,
+          razorpayOrderId: order.orderId,
+          idempotencyKey: input.idempotencyKey,
+          expiresAt,
+          recordedById: actor.userId,
+        },
+      );
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const replayed = await this.feesRepo.findPaymentByIdempotencyKey(
+          { userId: actor.userId, roleCodes: actor.roleCodes },
+          input.idempotencyKey,
+        );
+        if (replayed) {
+          if (replayed.invoiceId !== invoiceId) {
+            throw new BadRequestException({
+              code: ERROR_CODES.CONFLICT,
+              message: 'Idempotency key already used for a different invoice',
+            });
+          }
+          return {
+            paymentId: replayed.id,
+            orderId: replayed.razorpayOrderId,
+            amountPaise: Math.round(Number(replayed.amount) * 100),
+            currency: 'INR',
+            mode: 'test' as const,
+            idempotentReplay: true,
+          };
+        }
+      }
+      throw err;
+    }
 
     await this.audit.log({
       actorUserId: actor.userId,
@@ -637,11 +664,21 @@ export class FeesService {
     return result;
   }
 
-  listReconciliationExceptions(actor: AuthenticatedUser, status?: 'OPEN' | 'RESOLVED') {
-    return this.feesRepo.listReconciliationExceptions(
-      { userId: actor.userId, roleCodes: actor.roleCodes },
-      status,
-    );
+  listReconciliationExceptions(
+    actor: AuthenticatedUser,
+    status?: 'OPEN' | 'RESOLVED',
+    query?: Partial<PaginationQuery>,
+  ) {
+    return query
+      ? this.feesRepo.listReconciliationExceptions(
+          { userId: actor.userId, roleCodes: actor.roleCodes },
+          status,
+          query,
+        )
+      : this.feesRepo.listReconciliationExceptions(
+          { userId: actor.userId, roleCodes: actor.roleCodes },
+          status,
+        );
   }
 
   async resolveReconciliationException(

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { PermissionGrant } from '@sms/shared';
+import { resolvePaginationParams, type PaginationQuery, type PermissionGrant } from '@sms/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 @Injectable()
@@ -10,6 +10,7 @@ export class RolesRepository {
     return this.prisma.role.findMany({
       where: { deletedAt: null },
       orderBy: { code: 'asc' },
+      take: 50,
       include: {
         rolePermissions: {
           include: { permission: true },
@@ -22,6 +23,7 @@ export class RolesRepository {
   findAllPermissionsCatalog() {
     return this.prisma.permission.findMany({
       orderBy: [{ resource: 'asc' }, { action: 'asc' }, { scope: 'asc' }],
+      take: 500,
     });
   }
 
@@ -87,10 +89,13 @@ export class RolesRepository {
     });
   }
 
-  listUsersDirectory() {
+  listUsersDirectory(pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.user.findMany({
       where: { deletedAt: null },
       orderBy: { email: 'asc' },
+      skip,
+      take,
       select: {
         id: true,
         email: true,

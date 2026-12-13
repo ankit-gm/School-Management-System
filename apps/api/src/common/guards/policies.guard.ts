@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { ERROR_CODES, RESOURCES } from '@sms/shared';
 import type { Request } from 'express';
 import { AuditService } from '../../modules/audit/audit.service';
-import { CaslAbilityFactory } from '../../modules/roles/casl-ability.factory';
+import { CaslAbilityFactory, resolveCaslAction } from '../../modules/roles/casl-ability.factory';
 import {
   IS_PUBLIC_KEY,
   POLICIES_KEY,
@@ -58,7 +58,11 @@ export class PoliciesGuard implements CanActivate {
 
     const ability = this.caslAbilityFactory.createForUser(user);
     for (const policy of policies) {
-      const rulesForResourceAction = ability.rulesFor(policy.action, policy.resource);
+      // Domain `ACTIONS.MANAGE` is a discrete permission action, never a wildcard over create/delete/approve.
+      const expectedAction = resolveCaslAction(policy.action);
+      const rulesForResourceAction = ability
+        .rulesFor(policy.action, policy.resource)
+        .filter((rule) => rule.action === expectedAction);
       if (rulesForResourceAction.length === 0) {
         if (
           this.audit &&

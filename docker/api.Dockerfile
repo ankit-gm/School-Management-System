@@ -1,4 +1,4 @@
-FROM node:26-alpine AS base
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS base
 RUN corepack enable pnpm
 WORKDIR /app
 
@@ -16,7 +16,7 @@ COPY packages/ packages/
 COPY apps/api/ apps/api/
 RUN pnpm --filter @sms/shared build && pnpm --filter @sms/api exec prisma generate && pnpm --filter @sms/api build
 
-FROM node:26-alpine AS runner
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS runner
 RUN apk add --no-cache vips libc6-compat openssl && addgroup -S sms && adduser -S sms -G sms
 WORKDIR /app
 ENV NODE_ENV=production

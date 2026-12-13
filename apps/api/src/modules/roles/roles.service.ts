@@ -5,6 +5,7 @@ import {
   ROLE_CODES,
   SUPER_ADMIN_IMMUTABLE_GRANTS,
   type AssignUserRolesInput,
+  type PaginationQuery,
   type PermissionGrant,
   type UpdateRolePermissionsInput,
 } from '@sms/shared';
@@ -247,7 +248,7 @@ export class RolesService {
     return updated;
   }
 
-  listUsers() {
-    return this.rolesRepo.listUsersDirectory();
+  listUsers(query?: Partial<PaginationQuery>) {
+    return query ? this.rolesRepo.listUsersDirectory(query) : this.rolesRepo.listUsersDirectory();
   }
 }

@@ -44,7 +44,7 @@ export class MailTransportService {
       throw new Error('Mail header injection rejected: CR/LF/NUL not allowed in recipient or subject');
     }
     let deliveredViaSmtp = false;
-    if (this.nodeEnv !== 'test') {
+    if (this.nodeEnv !== 'test' || process.env['MAILPIT_SMTP_ENABLED'] === 'true') {
       deliveredViaSmtp = await this.trySendSmtpMailpit(params).catch(() => false);
     }
 

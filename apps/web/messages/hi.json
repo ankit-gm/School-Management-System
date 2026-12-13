@@ -3,7 +3,9 @@
     "title": "विद्यालय प्रबंधन प्रणाली",
     "skipToContent": "मुख्य सामग्री पर जाएँ",
     "logout": "लॉग आउट",
-    "language": "भाषा"
+    "language": "भाषा",
+    "accessDenied": "प्रवेश अस्वीकृत",
+    "accessDeniedHint": "आपकी भूमिका को इस अनुभाग को देखने की अनुमति नहीं है।"
   },
   "nav": {
     "dashboard": "डैशबोर्ड",
@@ -136,5 +138,22 @@
     "runReport": "रिपोर्ट चलाएँ",
     "downloadCsv": "CSV निर्यात करें",
     "queueAsync": "एसिंक निर्यात कतारबद्ध करें"
+  },
+  "publicAdmissions": {
+    "title": "सार्वजनिक प्रवेश पूछताछ",
+    "subtitle": "अभिभावक OTP सत्यापन और DPDP सहमति के साथ प्रवेश पूछताछ सबमिट करें।",
+    "guardianEmail": "OTP के लिए अभिभावक ईमेल",
+    "sendOtp": "सत्यापन OTP भेजें",
+    "otpCode": "6-अंकीय ईमेल OTP",
+    "verifyOtp": "OTP सत्यापित करें",
+    "applicantName": "छात्र का पूरा नाम",
+    "guardianName": "अभिभावक का पूरा नाम",
+    "guardianPhone": "अभिभावक फ़ोन नंबर",
+    "targetGrade": "कक्षा चुनें",
+    "academicYear": "शैक्षणिक वर्ष",
+    "captchaLabel": "सुरक्षा प्रश्न",
+    "consentLabel": "मैं DPDP अधिनियम के अंतर्गत प्रवेश पूछताछ प्रक्रिया हेतु अभिभावक सहमति प्रदान करता/करती हूँ।",
+    "submit": "प्रवेश पूछताछ सबमिट करें",
+    "backToLogin": "पोर्टल साइन इन पर वापस जाएँ"
   }
 }

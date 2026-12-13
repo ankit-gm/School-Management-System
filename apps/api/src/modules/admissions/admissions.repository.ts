@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type {
-  AdmissionUploadInput,
-  ConvertApplicationInput,
-  CreateApplicationInput,
-  PublicEnquiryInput,
-  ReviewApplicationInput,
+import {
+  resolvePaginationParams,
+  type AdmissionUploadInput,
+  type ConvertApplicationInput,
+  type CreateApplicationInput,
+  type PaginationQuery,
+  type PublicEnquiryInput,
+  type ReviewApplicationInput,
 } from '@sms/shared';
 import { randomUUID } from 'crypto';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
@@ -13,6 +15,29 @@ import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.
 @Injectable()
 export class AdmissionsRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  async listPublicIntakeOptions() {
+    const publicActor: RlsActorContext = {
+      userId: '00000000-0000-0000-0000-000000000000',
+      roleCodes: ['PUBLIC_ADMISSIONS_INTAKE'],
+    };
+
+    return this.prisma.withRlsContext(publicActor, async (tx) => {
+      const [academicYears, gradeLevels] = await Promise.all([
+        tx.academicYear.findMany({
+          where: { deletedAt: null, isClosed: false },
+          orderBy: { startDate: 'desc' },
+          select: { id: true, name: true, isCurrent: true },
+        }),
+        tx.gradeLevel.findMany({
+          where: { deletedAt: null },
+          orderBy: { sortOrder: 'asc' },
+          select: { id: true, code: true, name: true },
+        }),
+      ]);
+      return { academicYears, gradeLevels };
+    });
+  }
 
   async createPublicEnquiry(params: {
     input: PublicEnquiryInput;
@@ -92,11 +117,14 @@ export class AdmissionsRepository {
     });
   }
 
-  listEnquiries(actor: RlsActorContext) {
+  listEnquiries(actor: RlsActorContext, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.admissionEnquiry.findMany({
         where: { deletedAt: null },
         orderBy: { createdAt: 'desc' },
+        skip,
+        take,
         include: {
           targetGrade: { select: { id: true, name: true } },
           academicYear: { select: { id: true, name: true } },
@@ -117,11 +145,14 @@ export class AdmissionsRepository {
     });
   }
 
-  listApplications(actor: RlsActorContext) {
+  listApplications(actor: RlsActorContext, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.admissionApplication.findMany({
         where: { deletedAt: null },
         orderBy: { createdAt: 'desc' },
+        skip,
+        take,
         include: {
           targetGrade: { select: { id: true, name: true } },
           academicYear: { select: { id: true, name: true } },

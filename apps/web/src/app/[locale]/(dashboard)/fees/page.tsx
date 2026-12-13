@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { ApiError, apiFetch, hasPermission, type AuthMeResponse } from '@/lib/api-client';
+import { ApiError, apiFetch, getApiBase, hasPermission, type AuthMeResponse } from '@/lib/api-client';
 
 interface PaymentDto {
   id: string;
@@ -30,7 +30,7 @@ interface InvoiceDto {
   payments: PaymentDto[];
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+const API_BASE = getApiBase();
 
 export default function FeesPage() {
   const t = useTranslations('fees');

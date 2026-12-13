@@ -23,6 +23,7 @@ import {
   createTermSchema,
   createTimetableSlotSchema,
   listTimetableQuerySchema,
+  paginationQuerySchema,
   RESOURCES,
   updateAcademicYearSchema,
   updateTimetableSlotSchema,
@@ -36,6 +37,7 @@ import {
   type CreateTermInput,
   type CreateTimetableSlotInput,
   type ListTimetableQuery,
+  type PaginationQuery,
   type UpdateAcademicYearInput,
   type UpdateTimetableSlotInput,
 } from '@sms/shared';
@@ -56,8 +58,8 @@ export class AcademicsController {
   @Get('years')
   @CheckPolicies({ resource: RESOURCES.ACADEMIC_SETUP, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List academic years and their terms' })
-  listYears() {
-    return this.academicsService.listAcademicYears();
+  listYears(@Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery) {
+    return this.academicsService.listAcademicYears(query);
   }
 
   @Post('years')
@@ -94,8 +96,11 @@ export class AcademicsController {
   @Get('terms')
   @CheckPolicies({ resource: RESOURCES.ACADEMIC_SETUP, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List terms' })
-  listTerms(@Query('academicYearId') academicYearId?: string) {
-    return this.academicsService.listTerms(academicYearId);
+  listTerms(
+    @Query('academicYearId') academicYearId?: string,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.academicsService.listTerms(academicYearId, query);
   }
 
   @Post('terms')
@@ -116,8 +121,8 @@ export class AcademicsController {
   @Get('grade-levels')
   @CheckPolicies({ resource: RESOURCES.ACADEMIC_SETUP, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List grade levels' })
-  listGradeLevels() {
-    return this.academicsService.listGradeLevels();
+  listGradeLevels(@Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery) {
+    return this.academicsService.listGradeLevels(query);
   }
 
   @Post('grade-levels')
@@ -138,8 +143,8 @@ export class AcademicsController {
   @Get('subjects')
   @CheckPolicies({ resource: RESOURCES.ACADEMIC_SETUP, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List curriculum subjects' })
-  listSubjects() {
-    return this.academicsService.listSubjects();
+  listSubjects(@Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery) {
+    return this.academicsService.listSubjects(query);
   }
 
   @Post('subjects')
@@ -160,8 +165,11 @@ export class AcademicsController {
   @Get('class-sections')
   @CheckPolicies({ resource: RESOURCES.ACADEMIC_SETUP, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List class sections with homeroom & subject teacher names' })
-  listClassSections(@CurrentUser() actor: AuthenticatedUser) {
-    return this.academicsService.listClassSections(actor);
+  listClassSections(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.academicsService.listClassSections(actor, query);
   }
 
   @Post('class-sections')
@@ -278,8 +286,9 @@ export class AcademicsController {
   listSubstitutions(
     @CurrentUser() actor: AuthenticatedUser,
     @Query('date') date?: string,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
   ) {
-    return this.academicsService.listSubstitutions(actor, date);
+    return this.academicsService.listSubstitutions(actor, date, query);
   }
 
   @Post('substitutions')

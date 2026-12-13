@@ -3,7 +3,9 @@
     "title": "School Management System",
     "skipToContent": "Skip to main content",
     "logout": "Sign out",
-    "language": "Language"
+    "language": "Language",
+    "accessDenied": "Access Denied",
+    "accessDeniedHint": "Your role does not have permission to view this section."
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -136,5 +138,22 @@
     "runReport": "Run Report",
     "downloadCsv": "Export CSV",
     "queueAsync": "Queue Async Export"
+  },
+  "publicAdmissions": {
+    "title": "Public Admission Enquiry",
+    "subtitle": "Submit an admission enquiry with guardian OTP verification and verifiable DPDP parental consent.",
+    "guardianEmail": "Guardian Email for OTP",
+    "sendOtp": "Send Verification OTP",
+    "otpCode": "6-digit Email OTP",
+    "verifyOtp": "Verify OTP",
+    "applicantName": "Student Full Name",
+    "guardianName": "Guardian Full Name",
+    "guardianPhone": "Guardian Phone",
+    "targetGrade": "Applying for Grade",
+    "academicYear": "Academic Year",
+    "captchaLabel": "Human Verification Question",
+    "consentLabel": "I provide verifiable parental consent under the DPDP Act for admission enquiry processing.",
+    "submit": "Submit Admission Enquiry",
+    "backToLogin": "Back to Portal Sign In"
   }
 }

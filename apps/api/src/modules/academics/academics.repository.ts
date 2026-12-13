@@ -1,16 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type {
-  CreateAcademicYearInput,
-  CreateClassSectionInput,
-  CreateGradeLevelInput,
-  CreateSubjectInput,
-  CreateSubstitutionInput,
-  CreateTermInput,
-  CreateTimetableSlotInput,
-  ListTimetableQuery,
-  UpdateAcademicYearInput,
-  UpdateTimetableSlotInput,
+import {
+  resolvePaginationParams,
+  type CreateAcademicYearInput,
+  type CreateClassSectionInput,
+  type CreateGradeLevelInput,
+  type CreateSubjectInput,
+  type CreateSubstitutionInput,
+  type CreateTermInput,
+  type CreateTimetableSlotInput,
+  type ListTimetableQuery,
+  type PaginationQuery,
+  type UpdateAcademicYearInput,
+  type UpdateTimetableSlotInput,
 } from '@sms/shared';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
 
@@ -36,10 +38,13 @@ export class AcademicsRepository {
     return map;
   }
 
-  listAcademicYears() {
+  listAcademicYears(pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.academicYear.findMany({
       where: { deletedAt: null },
       orderBy: { startDate: 'desc' },
+      skip,
+      take,
       include: {
         terms: { where: { deletedAt: null }, orderBy: { startDate: 'asc' } },
       },
@@ -85,13 +90,16 @@ export class AcademicsRepository {
     });
   }
 
-  listTerms(academicYearId?: string) {
+  listTerms(academicYearId?: string, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.term.findMany({
       where: {
         deletedAt: null,
         ...(academicYearId ? { academicYearId } : {}),
       },
       orderBy: { startDate: 'asc' },
+      skip,
+      take,
       include: { academicYear: { select: { id: true, name: true } } },
     });
   }
@@ -111,10 +119,13 @@ export class AcademicsRepository {
     });
   }
 
-  listGradeLevels() {
+  listGradeLevels(pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 100, 100);
     return this.prisma.gradeLevel.findMany({
       where: { deletedAt: null },
       orderBy: { sortOrder: 'asc' },
+      skip,
+      take,
     });
   }
 
@@ -128,10 +139,13 @@ export class AcademicsRepository {
     });
   }
 
-  listSubjects() {
+  listSubjects(pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 100, 100);
     return this.prisma.subject.findMany({
       where: { deletedAt: null },
       orderBy: { name: 'asc' },
+      skip,
+      take,
     });
   }
 
@@ -146,10 +160,13 @@ export class AcademicsRepository {
     });
   }
 
-  async listClassSections(actor: RlsActorContext) {
+  async listClassSections(actor: RlsActorContext, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       const sections = await tx.classSection.findMany({
         where: { deletedAt: null },
+        skip,
+        take,
         include: {
           academicYear: { select: { id: true, name: true, isCurrent: true, isClosed: true } },
           gradeLevel: { select: { id: true, code: true, name: true, sortOrder: true } },
@@ -321,8 +338,11 @@ export class AcademicsRepository {
             : {}),
       };
 
+      const { take, skip } = resolvePaginationParams(query, 100, 100);
       const slots = await tx.timetableSlot.findMany({
         where,
+        skip,
+        take,
         include: {
           academicYear: { select: { id: true, name: true, isClosed: true } },
           classSection: {
@@ -554,8 +574,9 @@ export class AcademicsRepository {
 
   async listSubstitutions(
     actor: RlsActorContext,
-    filters: { date?: string; allowedClassSectionIds?: string[] },
+    filters: { date?: string; allowedClassSectionIds?: string[]; page?: number; limit?: number },
   ) {
+    const { take, skip } = resolvePaginationParams(filters, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       const rows = await tx.timetableSubstitution.findMany({
         where: {
@@ -564,6 +585,8 @@ export class AcademicsRepository {
             ? { timetableSlot: { classSectionId: { in: filters.allowedClassSectionIds } } }
             : {}),
         },
+        skip,
+        take,
         include: {
           timetableSlot: {
             include: {

@@ -486,6 +486,7 @@ model StaffProfile {
   originalSubstitutions   TimetableSubstitution[] @relation("OriginalTeacher")
   substituteSubstitutions TimetableSubstitution[] @relation("SubstituteTeacher")
 
+  @@index([deletedAt, status])
   @@map("staff_profiles")
 }
 
@@ -520,6 +521,8 @@ model ClassSection {
   timetableSlots     TimetableSlot[]
 
   @@unique([academicYearId, gradeLevelId, name])
+  @@index([classTeacherId])
+  @@index([deletedAt, academicYearId])
   @@map("class_sections")
 }
 
@@ -601,6 +604,7 @@ model ClassSubjectTeacher {
   staffProfile StaffProfile @relation(fields: [staffProfileId], references: [id], onDelete: Cascade)
 
   @@unique([classSectionId, subjectId])
+  @@index([staffProfileId, deletedAt, classSectionId])
   @@map("class_subject_teachers")
 }
 
@@ -637,6 +641,7 @@ model Student {
   invoices          Invoice[]
 
   @@index([govIdHmac])
+  @@index([deletedAt, lastName, firstName])
   @@map("students")
 }
 
@@ -675,6 +680,7 @@ model StudentGuardian {
   guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
 
   @@unique([studentId, guardianId])
+  @@index([guardianId, deletedAt, studentId])
   @@map("student_guardians")
 }
 
@@ -716,6 +722,7 @@ model StudentEnrollment {
 
   @@unique([studentId, academicYearId])
   @@index([classSectionId])
+  @@index([classSectionId, deletedAt, status])
   @@map("student_enrollments")
 }
 
@@ -753,6 +760,7 @@ model AttendanceSession {
   records      AttendanceRecord[]
 
   @@unique([classSectionId, date, periodNumber])
+  @@index([date(sort: Desc), classSectionId])
   @@map("attendance_sessions")
 }
 
@@ -792,6 +800,7 @@ model Exam {
   subjects    ExamSubject[]
   reportCards ReportCard[]
 
+  @@index([deletedAt, startDate(sort: Desc)])
   @@map("exams")
 }
 
@@ -860,6 +869,7 @@ model ReportCard {
 
   @@unique([examId, studentId])
   @@index([studentId])
+  @@index([examId, publishedAt, rank])
   @@map("report_cards")
 }
 
@@ -939,6 +949,8 @@ model Invoice {
 
   @@index([studentId])
   @@index([academicYearId, status, dueDate])
+  @@index([deletedAt, createdAt(sort: Desc)])
+  @@index([studentId, deletedAt, createdAt(sort: Desc)])
   @@map("invoices")
 }
 
@@ -950,6 +962,7 @@ model InvoiceLineItem {
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
+  @@index([invoiceId])
   @@map("invoice_line_items")
 }
 
@@ -977,6 +990,7 @@ model Payment {
   receipt    Receipt?
 
   @@index([invoiceId])
+  @@index([invoiceId, createdAt(sort: Desc)])
   @@index([status, expiresAt])
   @@map("payments")
 }
@@ -1221,6 +1235,7 @@ model Notification {
   recipientUser User          @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
 
   @@index([recipientUserId, readAt])
+  @@index([recipientUserId, createdAt(sort: Desc)])
   @@map("notifications")
 }
 
@@ -1323,6 +1338,7 @@ model BookLoan {
   fine         LibraryFine?
 
   @@index([borrowerUserId])
+  @@index([borrowerUserId, issuedAt(sort: Desc)])
   @@index([bookCopyId])
   @@index([dueAt, returnedAt])
   @@map("book_loans")

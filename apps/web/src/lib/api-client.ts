@@ -2,7 +2,17 @@
 
 import type { PermissionGrant } from '@sms/shared';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+export function getApiBase(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== 'undefined' && window.location.port === '3100') {
+    return 'http://localhost:4100/api/v1';
+  }
+  return 'http://localhost:4000/api/v1';
+}
+
+const API_BASE = getApiBase();
 
 function readCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;

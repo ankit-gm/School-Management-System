@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { ApiError, apiFetch, hasPermission, type AuthMeResponse } from '@/lib/api-client';
+import { ApiError, apiFetch, getApiBase, hasPermission, type AuthMeResponse } from '@/lib/api-client';
 
 interface StaffItemDto {
   id: string;
@@ -30,7 +30,7 @@ interface StaffSensitiveDto {
   monthlySalary: string | null;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+const API_BASE = getApiBase();
 
 export default function StaffPage() {
   const t = useTranslations('staff');

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type { AnnouncementCategoryValue } from '@sms/shared';
+import { resolvePaginationParams, type AnnouncementCategoryValue, type PaginationQuery } from '@sms/shared';
 import { randomUUID } from 'crypto';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
 
@@ -41,11 +41,14 @@ export class CommunicationsRepository {
     });
   }
 
-  listAnnouncements(actor: RlsActorContext) {
+  listAnnouncements(actor: RlsActorContext, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.announcement.findMany({
         where: { deletedAt: null },
         orderBy: { createdAt: 'desc' },
+        skip,
+        take,
       }),
     );
   }
@@ -267,12 +270,14 @@ export class CommunicationsRepository {
     });
   }
 
-  listMyNotifications(actor: RlsActorContext) {
+  listMyNotifications(actor: RlsActorContext, pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, (tx) =>
       tx.notification.findMany({
         where: { recipientUserId: actor.userId },
         orderBy: { createdAt: 'desc' },
-        take: 100,
+        skip,
+        take,
       }),
     );
   }

@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
-import type {
-  CreateExamInput,
-  GradeBoundary,
-  ResultStatus,
-  ReviseExamResultInput,
-  UpsertExamResultsInput,
+import { Prisma } from '@prisma/client';
+import {
+  resolvePaginationParams,
+  type CreateExamInput,
+  type GradeBoundary,
+  type PaginationQuery,
+  type ResultStatus,
+  type ReviseExamResultInput,
+  type UpsertExamResultsInput,
 } from '@sms/shared';
+import { randomUUID } from 'crypto';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
 
 export const DEFAULT_GRADE_BOUNDARIES: GradeBoundary[] = [
@@ -47,8 +50,9 @@ export class ExamsRepository {
 
   async listExams(
     actor: RlsActorContext,
-    params: { termId?: string; classSectionId?: string; publishedOnly: boolean },
+    params: { termId?: string; classSectionId?: string; publishedOnly: boolean; page?: number; limit?: number },
   ) {
+    const { take, skip } = resolvePaginationParams(params, 20, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.exam.findMany({
         where: {
@@ -60,6 +64,8 @@ export class ExamsRepository {
             : {}),
         },
         orderBy: [{ startDate: 'desc' }],
+        skip,
+        take,
         include: {
           term: { include: { academicYear: true } },
           subjects: {
@@ -122,41 +128,54 @@ export class ExamsRepository {
     maxMarks: number,
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
-      const results = [];
-      for (const entry of input.entries) {
-        const status: ResultStatus =
-          entry.status ?? (entry.isAbsent ? 'ABSENT' : 'GRADED');
+      const prepared = input.entries.map((entry) => {
+        const status: ResultStatus = entry.status ?? (entry.isAbsent ? 'ABSENT' : 'GRADED');
         const marks = status === 'GRADED' ? entry.marksObtained : 0;
         const gradeLetter = computeGrade(marks, maxMarks, status);
-        const rec = await tx.examResult.upsert({
-          where: {
-            examSubjectId_studentId: {
-              examSubjectId: input.examSubjectId,
-              studentId: entry.studentId,
-            },
-          },
-          update: {
-            marksObtained: marks,
-            status,
-            isAbsent: status === 'ABSENT',
-            gradeLetter,
-            teacherRemarks: entry.teacherRemarks ?? null,
-            enteredById: actor.userId,
-          },
-          create: {
-            examSubjectId: input.examSubjectId,
-            studentId: entry.studentId,
-            marksObtained: marks,
-            status,
-            isAbsent: status === 'ABSENT',
-            gradeLetter,
-            teacherRemarks: entry.teacherRemarks ?? null,
-            enteredById: actor.userId,
-          },
-        });
-        results.push(rec);
+        return {
+          id: randomUUID(),
+          studentId: entry.studentId,
+          marks,
+          status,
+          isAbsent: status === 'ABSENT',
+          gradeLetter,
+          teacherRemarks: entry.teacherRemarks ?? null,
+        };
+      });
+
+      if (prepared.length > 0) {
+        await tx.$executeRaw`
+          INSERT INTO exam_results (
+            "id", "examSubjectId", "studentId", "marksObtained", "status",
+            "isAbsent", "gradeLetter", "teacherRemarks", "enteredById", "createdAt", "updatedAt"
+          )
+          VALUES ${Prisma.join(
+            prepared.map(
+              (r) => Prisma.sql`(
+                ${r.id}, ${input.examSubjectId}, ${r.studentId}, ${r.marks},
+                ${r.status}::"ResultStatus", ${r.isAbsent}, ${r.gradeLetter},
+                ${r.teacherRemarks}, ${actor.userId}, NOW(), NOW()
+              )`,
+            ),
+          )}
+          ON CONFLICT ("examSubjectId", "studentId")
+          DO UPDATE SET
+            "marksObtained" = EXCLUDED."marksObtained",
+            "status" = EXCLUDED."status",
+            "isAbsent" = EXCLUDED."isAbsent",
+            "gradeLetter" = EXCLUDED."gradeLetter",
+            "teacherRemarks" = EXCLUDED."teacherRemarks",
+            "enteredById" = EXCLUDED."enteredById",
+            "updatedAt" = NOW()
+        `;
       }
-      return results;
+
+      return tx.examResult.findMany({
+        where: {
+          examSubjectId: input.examSubjectId,
+          studentId: { in: prepared.map((r) => r.studentId) },
+        },
+      });
     });
   }
 
@@ -213,7 +232,9 @@ export class ExamsRepository {
     examId: string,
     scopeWhere: Prisma.ExamResultWhereInput,
     publishedOnly: boolean,
+    pagination?: Partial<PaginationQuery>,
   ) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.examResult.findMany({
         where: {
@@ -224,6 +245,8 @@ export class ExamsRepository {
           },
         },
         orderBy: [{ student: { firstName: 'asc' } }],
+        skip,
+        take,
         include: {
           student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
           examSubject: {
@@ -306,32 +329,37 @@ export class ExamsRepository {
       })
       .sort((a, b) => b.percentage - a.percentage);
 
-    for (let i = 0; i < sorted.length; i++) {
-      const s = sorted[i]!;
-      await tx.reportCard.upsert({
-        where: { examId_studentId: { examId, studentId: s.studentId } },
-        update: {
-          totalMarks: s.totalMarks,
-          maxTotalMarks: s.maxTotalMarks,
-          percentage: s.percentage,
-          overallGrade: s.overallGrade,
-          rank: i + 1,
-          gradeScaleSnapshot: boundariesSnapshot as unknown as Prisma.InputJsonValue,
-          publishedAt,
-          generatedAt: new Date(),
-        },
-        create: {
-          examId,
-          studentId: s.studentId,
-          totalMarks: s.totalMarks,
-          maxTotalMarks: s.maxTotalMarks,
-          percentage: s.percentage,
-          overallGrade: s.overallGrade,
-          rank: i + 1,
-          gradeScaleSnapshot: boundariesSnapshot as unknown as Prisma.InputJsonValue,
-          publishedAt,
-        },
-      });
+    const snapshotJson = JSON.stringify(boundariesSnapshot);
+    const BATCH_SIZE = 500;
+    for (let offset = 0; offset < sorted.length; offset += BATCH_SIZE) {
+      const chunk = sorted.slice(offset, offset + BATCH_SIZE);
+      await tx.$executeRaw`
+        INSERT INTO report_cards (
+          "id", "examId", "studentId", "totalMarks", "maxTotalMarks",
+          "percentage", "overallGrade", "rank", "gradeScaleSnapshot",
+          "publishedAt", "generatedAt", "createdAt", "updatedAt"
+        )
+        VALUES ${Prisma.join(
+          chunk.map(
+            (s, idx) => Prisma.sql`(
+              ${randomUUID()}, ${examId}, ${s.studentId}, ${s.totalMarks}, ${s.maxTotalMarks},
+              ${s.percentage}, ${s.overallGrade}, ${offset + idx + 1}, ${snapshotJson}::jsonb,
+              ${publishedAt}, NOW(), NOW(), NOW()
+            )`,
+          ),
+        )}
+        ON CONFLICT ("examId", "studentId")
+        DO UPDATE SET
+          "totalMarks" = EXCLUDED."totalMarks",
+          "maxTotalMarks" = EXCLUDED."maxTotalMarks",
+          "percentage" = EXCLUDED."percentage",
+          "overallGrade" = EXCLUDED."overallGrade",
+          "rank" = EXCLUDED."rank",
+          "gradeScaleSnapshot" = EXCLUDED."gradeScaleSnapshot",
+          "publishedAt" = EXCLUDED."publishedAt",
+          "generatedAt" = NOW(),
+          "updatedAt" = NOW()
+      `;
     }
 
     return sorted.length;
@@ -342,7 +370,9 @@ export class ExamsRepository {
     examId: string,
     scopeWhere: Prisma.ReportCardWhereInput,
     publishedOnly: boolean,
+    pagination?: Partial<PaginationQuery>,
   ) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.reportCard.findMany({
         where: {
@@ -351,6 +381,8 @@ export class ExamsRepository {
           ...(publishedOnly ? { publishedAt: { not: null } } : {}),
         },
         orderBy: [{ rank: 'asc' }],
+        skip,
+        take,
         include: {
           student: {
             select: {

@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -20,6 +21,7 @@ import {
   enquiryStatusEnum,
   otpRequestSchema,
   otpVerifySchema,
+  paginationQuerySchema,
   publicEnquirySchema,
   publicStatusLookupSchema,
   RESOURCES,
@@ -30,6 +32,7 @@ import {
   type CreateApplicationInput,
   type OtpRequestInput,
   type OtpVerifyInput,
+  type PaginationQuery,
   type PublicEnquiryInput,
   type PublicStatusLookupInput,
   type ReviewApplicationInput,
@@ -134,8 +137,11 @@ export class AdmissionsController {
   @Get('enquiries')
   @CheckPolicies({ resource: RESOURCES.ADMISSIONS, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List admission enquiries (Admissions/Principal/Coordinator/Accountant)' })
-  listEnquiries(@CurrentUser() actor: AuthenticatedUser) {
-    return this.admissionsService.listEnquiries(actor);
+  listEnquiries(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.admissionsService.listEnquiries(actor, query);
   }
 
   @Patch('enquiries/:id/status')
@@ -158,8 +164,11 @@ export class AdmissionsController {
   @Get('applications')
   @CheckPolicies({ resource: RESOURCES.ADMISSIONS, action: ACTIONS.READ })
   @ApiOperation({ summary: 'List admission applications' })
-  listApplications(@CurrentUser() actor: AuthenticatedUser) {
-    return this.admissionsService.listApplications(actor);
+  listApplications(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(new ZodValidationPipe(paginationQuerySchema)) query?: PaginationQuery,
+  ) {
+    return this.admissionsService.listApplications(actor, query);
   }
 
   @Post('applications')

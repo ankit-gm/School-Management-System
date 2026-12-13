@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { CreateFeeAdjustmentInput, CreateFeeStructureInput } from '@sms/shared';
+import {
+  resolvePaginationParams,
+  type CreateFeeAdjustmentInput,
+  type CreateFeeStructureInput,
+  type PaginationQuery,
+} from '@sms/shared';
 import { PrismaService, type RlsActorContext } from '../../common/prisma/prisma.service';
 
 @Injectable()
@@ -32,10 +37,13 @@ export class FeesRepository {
     return `${prefix}-${fy}-${String(seq).padStart(6, '0')}`;
   }
 
-  listFeeStructures() {
+  listFeeStructures(pagination?: Partial<PaginationQuery>) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.feeStructure.findMany({
       where: { deletedAt: null },
       orderBy: { createdAt: 'desc' },
+      skip,
+      take,
       include: {
         academicYear: { select: { id: true, name: true } },
         gradeLevel: { select: { id: true, name: true } },
@@ -107,11 +115,18 @@ export class FeesRepository {
     });
   }
 
-  async listInvoices(actor: RlsActorContext, scopeWhere: Prisma.InvoiceWhereInput) {
+  async listInvoices(
+    actor: RlsActorContext,
+    scopeWhere: Prisma.InvoiceWhereInput,
+    pagination?: Partial<PaginationQuery>,
+  ) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.invoice.findMany({
         where: { deletedAt: null, ...scopeWhere },
         orderBy: [{ createdAt: 'desc' }],
+        skip,
+        take,
         include: {
           student: { select: { id: true, admissionNumber: true, firstName: true, lastName: true } },
           lineItems: true,
@@ -643,11 +658,18 @@ export class FeesRepository {
     return cn;
   }
 
-  async listReconciliationExceptions(actor: RlsActorContext, status?: 'OPEN' | 'RESOLVED') {
+  async listReconciliationExceptions(
+    actor: RlsActorContext,
+    status?: 'OPEN' | 'RESOLVED',
+    pagination?: Partial<PaginationQuery>,
+  ) {
+    const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.reconciliationException.findMany({
         where: status ? { status } : undefined,
         orderBy: { createdAt: 'desc' },
+        skip,
+        take,
       });
     });
   }
