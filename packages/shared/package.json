@@ -19,11 +19,11 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "zod": "^4.6.7"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@sms/config": "workspace:*",
-    "tsup": "^8.4.0",
-    "typescript": "^5.8.2"
+    "tsup": "8.5.1",
+    "typescript": "5.9.3"
   }
 }

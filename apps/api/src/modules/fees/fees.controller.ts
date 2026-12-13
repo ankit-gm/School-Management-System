@@ -228,7 +228,7 @@ export class FeesController {
   }
 
   @Get('reconciliation-exceptions')
-  @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.READ })
+  @CheckPolicies({ resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.APPROVE })
   @ApiOperation({ summary: 'List fee reconciliation exceptions (filterable by status)' })
   listReconciliationExceptions(
     @CurrentUser() actor: AuthenticatedUser,

@@ -15,8 +15,8 @@ allowBuilds:
   "sharp": true
 
 overrides:
-  effect: "^3.22.6"
-  postcss: "^8.5.34"
+  effect: "3.22.6"
+  postcss: "8.5.34"
 
 auditConfig:
   ignoreGhsas:
