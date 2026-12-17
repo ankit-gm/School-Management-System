@@ -32,7 +32,7 @@
     "@nestjs/throttler": "6.8.0",
     "@prisma/client": "6.19.3",
     "@sms/shared": "workspace:*",
-    "argon2": "0.45.2",
+    "argon2": "0.45.3",
     "bullmq": "6.7.13",
     "cookie-parser": "1.4.7",
     "helmet": "8.3.0",
