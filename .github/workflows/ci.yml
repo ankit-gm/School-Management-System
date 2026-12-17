@@ -141,6 +141,105 @@ jobs:
       - name: Build Web image (node:26-alpine)
         run: docker build -f docker/web.Dockerfile -t sms-web:ci .
 
+      - name: Build API migrator/seed image stage
+        run: docker build --target build -f docker/api.Dockerfile -t sms-api-migrator:ci .
+
+      - name: Smoke-test booted API & Web containers with Postgres and Redis
+        run: |
+          set -euo pipefail
+          cleanup() {
+            docker rm -f sms-smoke-api sms-smoke-web sms-smoke-pg sms-smoke-redis >/dev/null 2>&1 || true
+            docker network rm sms-smoke-net >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker network create sms-smoke-net
+          docker run -d --name sms-smoke-pg --network sms-smoke-net \
+            -e POSTGRES_USER=sms_migrator \
+            -e POSTGRES_PASSWORD=ci_migrator_password \
+            -e POSTGRES_DB=sms_smoke \
+            postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+          docker run -d --name sms-smoke-redis --network sms-smoke-net \
+            redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+
+          for i in $(seq 1 30); do
+            if docker exec sms-smoke-pg pg_isready -U sms_migrator -d sms_smoke >/dev/null 2>&1 && \
+               docker exec sms-smoke-redis redis-cli ping >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          docker exec -e PGPASSWORD=ci_migrator_password sms-smoke-pg \
+            psql -U sms_migrator -d sms_smoke -c "CREATE ROLE sms_app LOGIN PASSWORD 'ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO sms_app;"
+
+          docker run --rm --network sms-smoke-net \
+            -e NODE_ENV=test \
+            -e DIRECT_MIGRATION_URL=postgresql://sms_migrator:ci_migrator_password@sms-smoke-pg:5432/sms_smoke?schema=public \
+            -e DATABASE_URL=postgresql://sms_migrator:ci_migrator_password@sms-smoke-pg:5432/sms_smoke?schema=public \
+            -e ENCRYPTION_ACTIVE_KID=k1 \
+            -e ENCRYPTION_KEYS_JSON='{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}' \
+            -e BLIND_INDEX_HMAC_SECRET=ci_hmac_secret_for_tests \
+            sms-api-migrator:ci sh -c "pnpm --filter @sms/api exec prisma migrate deploy && pnpm --filter @sms/api prisma:seed"
+
+          docker run -d --name sms-smoke-api --network sms-smoke-net -p 4000:4000 \
+            -e NODE_ENV=production \
+            -e PORT=4000 \
+            -e WEB_ORIGIN=http://localhost:3000 \
+            -e COOKIE_SECURE=false \
+            -e DATABASE_URL=postgresql://sms_app:ci_app_password@sms-smoke-pg:5432/sms_smoke?schema=public \
+            -e REDIS_URL=redis://sms-smoke-redis:6379 \
+            -e JWT_ACCESS_SECRET=ci_access_secret_min_32_characters_long_test \
+            -e CSRF_SECRET=ci_csrf_secret_min_32_characters_long_test \
+            -e ENCRYPTION_ACTIVE_KID=k1 \
+            -e ENCRYPTION_KEYS_JSON='{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}' \
+            -e BLIND_INDEX_HMAC_SECRET=ci_hmac_secret_for_tests \
+            -e CAPTCHA_PROVIDER=turnstile \
+            -e CAPTCHA_SECRET=ci_turnstile_secret_placeholder \
+            -e CLAMAV_HOST=clamav.internal \
+            -e SMTP_HOST=smtp.school.example \
+            -e RAZORPAY_MODE=live \
+            -e RAZORPAY_KEY_ID=rzp_live_ci_smoke \
+            -e RAZORPAY_KEY_SECRET=ci_rzp_live_secret_placeholder \
+            -e RAZORPAY_WEBHOOK_SECRET=ci_rzp_webhook_secret_placeholder \
+            sms-api:ci
+
+          docker run -d --name sms-smoke-web --network sms-smoke-net -p 3000:3000 \
+            -e NODE_ENV=production \
+            -e HOSTNAME=0.0.0.0 \
+            -e PORT=3000 \
+            -e NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1 \
+            sms-web:ci
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:4000/health >/dev/null 2>&1 && \
+               curl -fsS http://localhost:4000/ready >/dev/null 2>&1 && \
+               curl -fsS http://localhost:3000/en/login >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS http://localhost:4000/health | grep -q '"status":"ok"'
+          curl -fsS http://localhost:4000/ready | grep -q '"status":"ready"'
+          curl -fsS http://localhost:4000/api/v1/health/live | grep -q '"status":"ok"'
+          curl -fsS -I http://localhost:3000/en/login | head -n 1 | grep -q "200"
+
+          rm -f /tmp/smoke_cookies.txt
+          CSRF_JSON=$(curl -fsS -c /tmp/smoke_cookies.txt http://localhost:4000/api/v1/auth/csrf)
+          CSRF_TOKEN=$(node -e "console.log(JSON.parse(process.argv[1]).csrfToken)" "$CSRF_JSON")
+          SMOKE_PW=$(docker run --rm --entrypoint node sms-api-migrator:ci -e "console.log('DemoPass!2026')")
+          LOGIN_RES=$(curl -fsS -b /tmp/smoke_cookies.txt -c /tmp/smoke_cookies.txt \
+            -X POST http://localhost:4000/api/v1/auth/login \
+            -H "Content-Type: application/json" \
+            -H "Origin: http://localhost:3000" \
+            -H "X-CSRF-Token: ${CSRF_TOKEN}" \
+            -d "{\"email\":\"teacher@school.local\",\"password\":\"${SMOKE_PW}\"}")
+          echo "Login smoke response: ${LOGIN_RES}"
+          ME_RES=$(curl -fsS -b /tmp/smoke_cookies.txt http://localhost:4000/api/v1/auth/me)
+          echo "Auth me response verified: $(echo "$ME_RES" | grep -o '\"email\":\"[^\"]*\"')"
+          echo "$ME_RES" | grep -q '"email":"teacher@school.local"'
+
   web-e2e:
     name: Playwright UI E2E & Accessibility (WCAG 2.1 AA)
     runs-on: ubuntu-latest

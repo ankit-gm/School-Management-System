@@ -5,6 +5,7 @@ import { ProductionSecurityGuard } from './config/production-guard';
 import { CryptoService } from './crypto/crypto.service';
 import { CsrfGuard } from './guards/csrf.guard';
 import { MailTransportService } from './mail/mail-transport.service';
+import { MetricsService } from './metrics/metrics.service';
 import { PrismaService } from './prisma/prisma.service';
 import { StorageService } from './storage/storage.service';
 import { CaptchaProviderService } from './security/captcha-provider.service';
@@ -16,6 +17,7 @@ import { MalwareScannerService } from './security/malware-scanner.service';
     CryptoService,
     CsrfGuard,
     MailTransportService,
+    MetricsService,
     PrismaService,
     StorageService,
     CaptchaProviderService,
@@ -31,6 +33,7 @@ import { MalwareScannerService } from './security/malware-scanner.service';
     CryptoService,
     CsrfGuard,
     MailTransportService,
+    MetricsService,
     PrismaService,
     StorageService,
     CaptchaProviderService,

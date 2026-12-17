@@ -1,0 +1,55 @@
+# Reference Alertmanager Routing Configuration (Phase 4 Item 6 Follow-up)
+# Supply webhook URLs and SMTP credentials exclusively from Secrets Manager / Vault.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: ops-slack-default
+  group_by: ["alertname", "severity", "service"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 2h
+  routes:
+    - matchers:
+        - severity="critical"
+      receiver: critical-pagerduty-and-email
+      continue: true
+    - matchers:
+        - team="finance"
+      receiver: finance-reconciliation-alerts
+      continue: false
+    - matchers:
+        - severity="warning"
+      receiver: ops-slack-default
+
+receivers:
+  - name: critical-pagerduty-and-email
+    pagerduty_configs:
+      - routing_key_file: /run/secrets/alertmanager_pagerduty_routing_key
+        severity: critical
+        description: "{{ .CommonAnnotations.summary }} — {{ .CommonAnnotations.description }}"
+    email_configs:
+      - to: "${OPS_ONCALL_EMAIL}"
+        from: "alerts@school.example"
+        smarthost: "${SMTP_HOST}:${SMTP_PORT}"
+        auth_username: "${SMTP_USER}"
+        auth_password_file: /run/secrets/smtp_password
+
+  - name: finance-reconciliation-alerts
+    slack_configs:
+      - api_url_file: /run/secrets/alertmanager_slack_finance_webhook
+        channel: "#sms-finance-alerts"
+        send_resolved: true
+    email_configs:
+      - to: "${FINANCE_CONTROLLER_EMAIL}"
+        from: "alerts@school.example"
+        smarthost: "${SMTP_HOST}:${SMTP_PORT}"
+        auth_username: "${SMTP_USER}"
+        auth_password_file: /run/secrets/smtp_password
+
+  - name: ops-slack-default
+    slack_configs:
+      - api_url_file: /run/secrets/alertmanager_slack_ops_webhook
+        channel: "#sms-ops-alerts"
+        send_resolved: true

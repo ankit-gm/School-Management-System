@@ -21,6 +21,6 @@ import { RazorpayService } from './razorpay.service';
     FeesReconciliationService,
     FeesReconciliationProcessor,
   ],
-  exports: [FeesService, FeesReconciliationService],
+  exports: [FeesService, FeesReconciliationService, FeesRepository],
 })
 export class FeesModule {}

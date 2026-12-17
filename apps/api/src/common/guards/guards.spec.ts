@@ -52,18 +52,20 @@ async function expectHttpErrorCode(
 }
 
 describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
+  const configGetImpl = (key: string) => {
+    if (key === 'WEB_ORIGIN') return 'http://localhost:3000';
+    if (key === 'CSRF_SECRET') return 'c'.repeat(36);
+    if (key === 'JWT_ACCESS_SECRET') return 'j'.repeat(36);
+    if (key === 'JWT_ISSUER') return 'sms-api';
+    if (key === 'JWT_AUDIENCE') return 'sms-web';
+    if (key === 'ENCRYPTION_ACTIVE_KID') return 'k1';
+    if (key === 'ENCRYPTION_KEYS_JSON') return '{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}';
+    if (key === 'BLIND_INDEX_HMAC_SECRET') return 'test_hmac_secret';
+    return '';
+  };
+  const configGetSpy = vi.fn(configGetImpl);
   const envConfig = {
-    get: (key: string) => {
-      if (key === 'WEB_ORIGIN') return 'http://localhost:3000';
-      if (key === 'CSRF_SECRET') return 'test_csrf_secret_min_32_characters_long';
-      if (key === 'JWT_ACCESS_SECRET') return 'test_jwt_secret_min_32_characters_long';
-      if (key === 'JWT_ISSUER') return 'sms-api';
-      if (key === 'JWT_AUDIENCE') return 'sms-web';
-      if (key === 'ENCRYPTION_ACTIVE_KID') return 'k1';
-      if (key === 'ENCRYPTION_KEYS_JSON') return '{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}';
-      if (key === 'BLIND_INDEX_HMAC_SECRET') return 'test_hmac_secret';
-      return '';
-    },
+    get: configGetSpy,
   } as unknown as ConfigService<AppEnv, true>;
 
   const crypto = new CryptoService(envConfig);
@@ -328,19 +330,51 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
         } as unknown as ExecutionContext),
       ).toBe(true);
       expect(h.jwtService.verifyAsync).toHaveBeenCalledWith('test-jwt-token', {
-        secret: 'test_jwt_secret_min_32_characters_long',
+        secret: 'j'.repeat(36),
         algorithms: ['HS256'],
         issuer: 'sms-api',
         audience: 'sms-web',
       });
+      expect(configGetSpy).toHaveBeenCalledWith('JWT_ACCESS_SECRET', { infer: true });
+      expect(configGetSpy).toHaveBeenCalledWith('JWT_ISSUER', { infer: true });
+      expect(configGetSpy).toHaveBeenCalledWith('JWT_AUDIENCE', { infer: true });
       expect(h.redisGet).toHaveBeenCalledWith('revoked:session:sid-1');
       expect(h.reflector.getAllAndOverride).toHaveBeenCalledWith(ALLOW_MFA_SETUP_KEY, [handler, cls]);
       expect(h.reflector.getAllAndOverride).toHaveBeenCalledWith(ALLOW_MFA_PENDING_KEY, [handler, cls]);
-      expect(h.tx.user.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'user-1', deletedAt: null, status: 'ACTIVE' },
-        }),
-      );
+      expect(h.tx.user.findFirst).toHaveBeenCalledWith({
+        where: { id: 'user-1', deletedAt: null, status: 'ACTIVE' },
+        include: {
+          userRoles: {
+            include: {
+              role: {
+                include: {
+                  rolePermissions: {
+                    include: { permission: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      expect(h.tx.staffProfile.findFirst).toHaveBeenCalledWith({
+        where: { userId: 'user-1', deletedAt: null },
+        select: { id: true },
+      });
+      expect(h.tx.student.findFirst).toHaveBeenCalledWith({
+        where: { userId: 'user-1', deletedAt: null },
+        select: { id: true },
+      });
+      expect(h.tx.guardian.findFirst).toHaveBeenCalledWith({
+        where: { userId: 'user-1', deletedAt: null },
+        select: { id: true },
+      });
+      const rawCalls = h.tx.$executeRaw.mock.calls;
+      expect(rawCalls).toHaveLength(2);
+      expect(String(rawCalls[0]?.[0]?.join(''))).toContain('app.user_id');
+      expect(rawCalls[0]?.[1]).toBe('user-1');
+      expect(String(rawCalls[1]?.[0]?.join(''))).toContain('app.role_codes');
+      expect(rawCalls[1]?.[1]).toBe(ROLE_CODES.PRINCIPAL);
       expect(req.user).toEqual({
         userId: 'user-1',
         email: 'principal@school.local',
@@ -478,6 +512,65 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
         ),
         UnauthorizedException,
         ERROR_CODES.UNAUTHORIZED,
+      );
+
+      const hMixedRoles = makeJwtGuard({
+        reflectorMap: { [ALLOW_MFA_SETUP_KEY]: true, [ALLOW_MFA_PENDING_KEY]: true },
+        verifyResult: { sub: 'user-1', email: 'mixed@b', sid: 's', mfaVerified: true, purpose: 'access' },
+        txUserRecord: {
+          id: 'user-1',
+          email: 'mixed@b',
+          userRoles: [
+            {
+              role: {
+                code: ROLE_CODES.TEACHER,
+                deletedAt: null,
+                mfaRequired: false,
+                rolePermissions: [
+                  { permission: { resource: RESOURCES.STUDENTS, action: ACTIONS.READ, scope: SCOPES.OWN_CLASSES } },
+                  { permission: { resource: RESOURCES.STUDENTS, action: ACTIONS.READ, scope: SCOPES.ALL } },
+                ],
+              },
+            },
+            {
+              role: {
+                code: ROLE_CODES.PRINCIPAL,
+                deletedAt: null,
+                mfaRequired: true,
+                rolePermissions: [
+                  { permission: { resource: RESOURCES.EXAMS, action: ACTIONS.READ, scope: SCOPES.ALL } },
+                  { permission: { resource: RESOURCES.STUDENTS, action: ACTIONS.READ, scope: SCOPES.ALL } },
+                ],
+              },
+            },
+          ],
+        },
+      });
+      const mixedReq: { headers: Record<string, string | undefined>; cookies: Record<string, string>; user?: AuthenticatedUser } = {
+        headers: { authorization: undefined },
+        cookies: { [ACCESS_COOKIE_NAME]: 'tok' },
+      };
+      expect(await hMixedRoles.guard.canActivate(makeContext(mixedReq))).toBe(true);
+      expect(hMixedRoles.tx.$executeRaw.mock.calls[1]?.[1]).toBe(`${ROLE_CODES.TEACHER},${ROLE_CODES.PRINCIPAL}`);
+      expect(mixedReq.user?.permissions).toHaveLength(3);
+
+      const hMixedUnverified = makeJwtGuard({
+        verifyResult: { sub: 'user-1', email: 'mixed@b', sid: 's', mfaVerified: false, purpose: 'access' },
+        txUserRecord: {
+          id: 'user-1',
+          email: 'mixed@b',
+          userRoles: [
+            { role: { code: ROLE_CODES.TEACHER, deletedAt: null, mfaRequired: false, rolePermissions: [] } },
+            { role: { code: ROLE_CODES.PRINCIPAL, deletedAt: null, mfaRequired: true, rolePermissions: [] } },
+          ],
+        },
+      });
+      await expectHttpErrorCode(
+        hMixedUnverified.guard.canActivate(
+          makeContext({ headers: { authorization: undefined }, cookies: { [ACCESS_COOKIE_NAME]: 'tok' } }),
+        ),
+        ForbiddenException,
+        ERROR_CODES.MFA_REQUIRED,
       );
 
       const hMfaNotVerifiedForRole = makeJwtGuard({

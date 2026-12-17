@@ -5,17 +5,21 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ERROR_CODES, type ApiErrorResponse, type ErrorCode } from '@sms/shared';
 import type { Request, Response } from 'express';
+import { MetricsService } from '../metrics/metrics.service';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
+  constructor(@Optional() private readonly metrics?: MetricsService) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
-    const res = ctx.getResponse<Response>();
+    const res = ctx.getResponse<Response & { locals?: Record<string, unknown> }>();
     const req = ctx.getRequest<Request & { requestId?: string }>();
 
     let statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
@@ -57,6 +61,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
     };
 
     res.status(statusCode).json(payload);
+    if (!res.locals?.['smsMetricsRecorded']) {
+      const expressReq = req as Request & { route?: { path?: string } };
+      const matched = Boolean(expressReq.route?.path);
+      const routePattern = expressReq.route?.path
+        ? `${req.baseUrl ?? ''}${expressReq.route.path}`
+        : req.path || req.originalUrl || '/';
+      this.metrics?.recordHttpRequest({
+        method: req.method,
+        route: routePattern,
+        matched,
+        statusCode,
+        durationMs: 0,
+      });
+    }
   }
 
   private mapStatusToCode(status: number): ErrorCode {

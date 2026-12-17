@@ -1,7 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { CommonModule } from './common/common.module';
@@ -10,6 +10,8 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { CsrfGuard } from './common/guards/csrf.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PoliciesGuard } from './common/guards/policies.guard';
+import { buildPinoHttpConfig } from './common/logging/pino-config';
+import { MetricsInterceptor } from './common/metrics/metrics.interceptor';
 import { RedisModule } from './common/redis/redis.module';
 import { RedisThrottlerStorage } from './common/redis/redis-throttler.storage';
 import { AcademicsModule } from './modules/academics/academics.module';
@@ -38,41 +40,7 @@ import { StudentsModule } from './modules/students/students.module';
     LoggerModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<AppEnv, true>) => ({
-        pinoHttp: {
-          level: config.get('LOG_LEVEL', { infer: true }),
-          serializers: {
-            req(req: { id?: unknown; method?: string; url?: string; remoteAddress?: string }) {
-              return {
-                id: req.id,
-                method: req.method,
-                url: req.url,
-                remoteAddress: req.remoteAddress,
-              };
-            },
-          },
-          redact: {
-            paths: [
-              'req.headers.authorization',
-              'req.headers.cookie',
-              'req.headers["x-razorpay-signature"]',
-              'res.headers["set-cookie"]',
-              'req.body.password',
-              'req.body.token',
-              'req.body.govId',
-              'req.body.bankAccount',
-              'req.body.monthlySalary',
-              'req.body.medicalNotes',
-              'req.body.card',
-              'req.body.payload',
-              'req.body.body',
-              'req.body.bodyTemplate',
-              'req.body.templateVariables',
-              'req.body.phone',
-              'req.body.guardianPhone',
-            ],
-            censor: '[REDACTED]',
-          },
-        },
+        pinoHttp: buildPinoHttpConfig(config.get('LOG_LEVEL', { infer: true })),
       }),
     }),
     RedisModule,
@@ -108,6 +76,7 @@ import { StudentsModule } from './modules/students/students.module';
     HealthModule,
   ],
   providers: [
+    { provide: APP_INTERCEPTOR, useClass: MetricsInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useExisting: CsrfGuard },

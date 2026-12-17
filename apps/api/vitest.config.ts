@@ -7,6 +7,7 @@ export default defineConfig({
     root: './',
     environment: 'node',
     include: ['src/**/*.spec.ts', 'test/**/*.spec.ts', 'test/**/*.e2e-spec.ts'],
+    fileParallelism: false,
     testTimeout: 20000,
     hookTimeout: 20000,
     coverage: {

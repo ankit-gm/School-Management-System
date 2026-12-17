@@ -1,0 +1,4389 @@
+{
+  "tables": [
+    {
+      "relname": "_prisma_migrations",
+      "relrowsecurity": false,
+      "relforcerowsecurity": false
+    },
+    {
+      "relname": "academic_years",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "admission_applications",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "admission_documents",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "admission_enquiries",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "announcements",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "attendance_records",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "attendance_sessions",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "audit_logs",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "book_copies",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "book_loans",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "books",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "class_sections",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "class_subject_teachers",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "credit_notes",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "data_privacy_requests",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "exam_results",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "exam_subjects",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "exams",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "fee_adjustment_requests",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "fee_items",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "fee_structures",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "financial_sequences",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "grade_levels",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "grade_scales",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "guardians",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "invoice_line_items",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "invoices",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "library_fines",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "notification_preferences",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "notifications",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "parental_consents",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "payment_webhook_events",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "payments",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "permissions",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "receipts",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "reconciliation_exceptions",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "report_cards",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "report_export_jobs",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "role_permissions",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "roles",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "school_settings",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "staff_profiles",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "student_documents",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "student_enrollments",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "student_guardians",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "students",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "subjects",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "teacher_directory",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "terms",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "timetable_slots",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "timetable_substitutions",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "user_invite_tokens",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "user_roles",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "user_sessions",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "users",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    }
+  ],
+  "policies": [
+    {
+      "tablename": "academic_years",
+      "policyname": "academic_years_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "academic_years",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "academic_years",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "academic_years",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "academic_years",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['PUBLIC_ADMISSIONS_INTAKE'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "academic_years",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "admission_applications_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "admission_applications_privacy_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "admission_applications_retention_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]) AND (status = ANY (ARRAY['REJECTED'::\"ApplicationStatus\", 'DRAFT'::\"ApplicationStatus\"])))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "admission_applications_retention_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]) AND (status = ANY (ARRAY['REJECTED'::\"ApplicationStatus\", 'DRAFT'::\"ApplicationStatus\"])))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "admission_applications_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "admission_applications_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text, 'SYSTEM_RETENTION'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_applications",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "admission_documents",
+      "policyname": "admission_documents_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_documents",
+      "policyname": "admission_documents_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "admission_documents",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_documents",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "admission_documents",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_documents",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "admission_enquiries",
+      "policyname": "admission_enquiries_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_enquiries",
+      "policyname": "admission_enquiries_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text, 'PUBLIC_ADMISSIONS_INTAKE'::text]))"
+    },
+    {
+      "tablename": "admission_enquiries",
+      "policyname": "admission_enquiries_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PUBLIC_STATUS_LOOKUP'::text]) AS sms_has_any_role) AND (\"enquiryNumber\" = ( SELECT NULLIF(current_setting('app.lookup_ref'::text, true), ''::text) AS \"nullif\")) AND ((lower(COALESCE(\"guardianPhone\", ''::text)) = ( SELECT NULLIF(current_setting('app.lookup_contact'::text, true), ''::text) AS \"nullif\")) OR (lower(COALESCE(\"guardianEmail\", ''::text)) = ( SELECT NULLIF(current_setting('app.lookup_contact'::text, true), ''::text) AS \"nullif\"))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_enquiries",
+      "policyname": "admission_enquiries_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ADMISSIONS'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "admission_enquiries",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_enquiries",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['PUBLIC_ADMISSIONS_INTAKE'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "admission_enquiries",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['PUBLIC_STATUS_LOOKUP'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "admission_enquiries",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "announcements_retention_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "announcements_retention_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "announcements_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text]) OR (sms_has_any_role(ARRAY['TEACHER'::text]) AND ((\"createdById\" = sms_current_user_id()) OR ((status = 'PUBLISHED'::\"AnnouncementStatus\") AND ((\"targetClassSectionId\" IS NULL) OR (EXISTS ( SELECT 1\n   FROM (class_sections cs\n     JOIN staff_profiles sp ON ((sp.\"userId\" = sms_current_user_id())))\n  WHERE ((cs.id = announcements.\"targetClassSectionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL)))))))))))) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (status = 'PUBLISHED'::\"AnnouncementStatus\") AND ((\"targetClassSectionId\" IS NULL) OR (EXISTS ( SELECT 1\n   FROM ((student_enrollments se\n     JOIN student_guardians sg ON ((sg.\"studentId\" = se.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((se.\"classSectionId\" = announcements.\"targetClassSectionId\") AND (se.\"deletedAt\" IS NULL) AND (se.status = 'ACTIVE'::\"EnrollmentStatus\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id())))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (status = 'PUBLISHED'::\"AnnouncementStatus\") AND ((\"targetClassSectionId\" IS NULL) OR (EXISTS ( SELECT 1\n   FROM (student_enrollments se\n     JOIN students s ON ((s.id = se.\"studentId\")))\n  WHERE ((se.\"classSectionId\" = announcements.\"targetClassSectionId\") AND (se.\"deletedAt\" IS NULL) AND (se.status = 'ACTIVE'::\"EnrollmentStatus\") AND (s.\"userId\" = sms_current_user_id()))))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "announcements_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'TEACHER'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'TEACHER'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text]))"
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "attendance_records_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "attendance_records_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((attendance_sessions ats\n     JOIN class_sections cs ON ((cs.id = ats.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((ats.id = attendance_records.\"sessionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL)))))))))))"
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "attendance_records_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "attendance_records_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((attendance_sessions ats\n     JOIN class_sections cs ON ((cs.id = ats.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((ats.id = attendance_records.\"sessionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = attendance_records.\"studentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = attendance_records.\"studentId\") AND (s.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "attendance_records_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((attendance_sessions ats\n     JOIN class_sections cs ON ((cs.id = ats.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((ats.id = attendance_records.\"sessionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL)))))))))))",
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((attendance_sessions ats\n     JOIN class_sections cs ON ((cs.id = ats.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((ats.id = attendance_records.\"sessionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL)))))))))))"
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_records",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "attendance_sessions",
+      "policyname": "attendance_sessions_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_sessions",
+      "policyname": "attendance_sessions_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (class_sections cs\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((cs.id = attendance_sessions.\"classSectionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL)))))))))))"
+    },
+    {
+      "tablename": "attendance_sessions",
+      "policyname": "attendance_sessions_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'PARENT'::text, 'STUDENT'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (class_sections cs\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((cs.id = attendance_sessions.\"classSectionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL)))))))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_sessions",
+      "policyname": "attendance_sessions_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (class_sections cs\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((cs.id = attendance_sessions.\"classSectionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL)))))))))))",
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (class_sections cs\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((cs.id = attendance_sessions.\"classSectionId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL)))))))))))"
+    },
+    {
+      "tablename": "attendance_sessions",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_sessions",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "attendance_sessions",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "attendance_sessions",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "audit_logs",
+      "policyname": "audit_logs_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['SYSTEM_AUDIT'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "audit_logs",
+      "policyname": "audit_logs_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "audit_logs",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "audit_logs",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_AUDIT'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "audit_logs",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "audit_logs",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "book_copies",
+      "policyname": "book_copies_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false)))",
+      "with_check": null
+    },
+    {
+      "tablename": "book_copies",
+      "policyname": "book_copies_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "book_copies",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "book_copies",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "book_copies",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "book_copies",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "book_loans",
+      "policyname": "book_loans_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "book_loans",
+      "policyname": "book_loans_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text, 'ACCOUNTANT'::text]) OR (\"borrowerUserId\" = sms_current_user_id()) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((students s\n     JOIN student_guardians sg ON ((sg.\"studentId\" = s.id)))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((s.\"userId\" = book_loans.\"borrowerUserId\") AND (s.\"deletedAt\" IS NULL) AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id())))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "book_loans",
+      "policyname": "book_loans_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "book_loans",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "book_loans",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "book_loans",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "book_loans",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "books",
+      "policyname": "books_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false)))",
+      "with_check": null
+    },
+    {
+      "tablename": "books",
+      "policyname": "books_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "books",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "books",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "books",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "books",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "class_sections",
+      "policyname": "class_sections_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "class_sections",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "class_sections",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "class_sections",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "class_sections",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "class_sections",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "class_subject_teachers",
+      "policyname": "class_subject_teachers_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "class_subject_teachers",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "class_subject_teachers",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "class_subject_teachers",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "class_subject_teachers",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "class_subject_teachers",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "credit_notes",
+      "policyname": "credit_notes_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))"
+    },
+    {
+      "tablename": "credit_notes",
+      "policyname": "credit_notes_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "credit_notes",
+      "policyname": "credit_notes_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((invoices i\n     JOIN student_guardians sg ON ((sg.\"studentId\" = i.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((i.id = credit_notes.\"invoiceId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (invoices i\n     JOIN students s ON ((s.id = i.\"studentId\")))\n  WHERE ((i.id = credit_notes.\"invoiceId\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "credit_notes",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "credit_notes",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "credit_notes",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "credit_notes",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "data_privacy_requests",
+      "policyname": "data_privacy_requests_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text]) OR (\"requestedById\" = sms_current_user_id())))"
+    },
+    {
+      "tablename": "data_privacy_requests",
+      "policyname": "data_privacy_requests_privacy_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "data_privacy_requests",
+      "policyname": "data_privacy_requests_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]) OR (\"requestedById\" = sms_current_user_id())))",
+      "with_check": null
+    },
+    {
+      "tablename": "data_privacy_requests",
+      "policyname": "data_privacy_requests_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]) OR (\"requestedById\" = sms_current_user_id())))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]) OR (\"requestedById\" = sms_current_user_id())))"
+    },
+    {
+      "tablename": "data_privacy_requests",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "data_privacy_requests",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "data_privacy_requests",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "data_privacy_requests",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "exam_results",
+      "policyname": "exam_results_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) OR (sms_has_any_role(ARRAY['TEACHER'::text]) AND (EXISTS ( SELECT 1\n   FROM ((exam_subjects es\n     JOIN class_sections cs ON ((cs.id = es.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = sms_current_user_id())))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (exam_subjects es\n     JOIN exams e ON ((e.id = es.\"examId\")))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND (e.\"publishedAt\" IS NOT NULL)))) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = exam_results.\"studentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (exam_subjects es\n     JOIN exams e ON ((e.id = es.\"examId\")))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND (e.\"publishedAt\" IS NOT NULL)))) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = exam_results.\"studentId\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "exam_results",
+      "policyname": "exam_results_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) OR (sms_has_any_role(ARRAY['TEACHER'::text]) AND (EXISTS ( SELECT 1\n   FROM ((exam_subjects es\n     JOIN class_subject_teachers cst ON (((cst.\"classSectionId\" = es.\"classSectionId\") AND (cst.\"subjectId\" = es.\"subjectId\") AND (cst.\"deletedAt\" IS NULL))))\n     JOIN staff_profiles sp ON ((sp.id = cst.\"staffProfileId\")))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND (sp.\"userId\" = sms_current_user_id())))))))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) OR (sms_has_any_role(ARRAY['TEACHER'::text]) AND (EXISTS ( SELECT 1\n   FROM ((exam_subjects es\n     JOIN class_subject_teachers cst ON (((cst.\"classSectionId\" = es.\"classSectionId\") AND (cst.\"subjectId\" = es.\"subjectId\") AND (cst.\"deletedAt\" IS NULL))))\n     JOIN staff_profiles sp ON ((sp.id = cst.\"staffProfileId\")))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND (sp.\"userId\" = sms_current_user_id())))))))"
+    },
+    {
+      "tablename": "exam_results",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "exam_results",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "exam_results",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "exam_results",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "exam_subjects",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "exam_subjects",
+      "policyname": "exam_subjects_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "exam_subjects",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "exam_subjects",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "exam_subjects",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "exam_subjects",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "exams",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "exams",
+      "policyname": "exams_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "exams",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "exams",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "exams",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "exams",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "fee_adjustment_requests",
+      "policyname": "fee_adjustment_requests_librarian_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text]))"
+    },
+    {
+      "tablename": "fee_adjustment_requests",
+      "policyname": "fee_adjustment_requests_librarian_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "fee_adjustment_requests",
+      "policyname": "fee_adjustment_requests_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "fee_adjustment_requests",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "fee_adjustment_requests",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "fee_adjustment_requests",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "fee_adjustment_requests",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "fee_items",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "fee_items",
+      "policyname": "fee_items_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "fee_items",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "fee_items",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "fee_items",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "fee_items",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "fee_structures",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "fee_structures",
+      "policyname": "fee_structures_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "fee_structures",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "fee_structures",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "fee_structures",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "fee_structures",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "financial_sequences",
+      "policyname": "financial_sequences_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))"
+    },
+    {
+      "tablename": "financial_sequences",
+      "policyname": "financial_sequences_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "financial_sequences",
+      "policyname": "financial_sequences_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))"
+    },
+    {
+      "tablename": "financial_sequences",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "financial_sequences",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "financial_sequences",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "financial_sequences",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "grade_levels",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "grade_levels",
+      "policyname": "grade_levels_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "grade_levels",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "grade_levels",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "grade_levels",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['PUBLIC_ADMISSIONS_INTAKE'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "grade_levels",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "grade_scales",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "grade_scales",
+      "policyname": "grade_scales_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "grade_scales",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "grade_scales",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "grade_scales",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "grade_scales",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "guardians_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "guardians_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "guardians_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "guardians_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (((student_guardians sg\n     JOIN student_enrollments se ON ((se.\"studentId\" = sg.\"studentId\")))\n     JOIN class_sections cs ON ((cs.id = se.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((sg.\"guardianId\" = guardians.id) AND (sg.\"deletedAt\" IS NULL) AND (se.\"deletedAt\" IS NULL) AND (cs.\"deletedAt\" IS NULL) AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))",
+      "with_check": null
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "guardians_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))",
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))"
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "guardians",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "invoice_line_items",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "invoice_line_items",
+      "policyname": "invoice_line_items_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "invoice_line_items",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "invoice_line_items",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "invoice_line_items",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "invoice_line_items",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "invoices_accountant_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'LIBRARIAN'::text]))"
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "invoices_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "invoices_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "invoices_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text, 'SYSTEM_WEBHOOK'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = invoices.\"studentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = invoices.\"studentId\") AND (s.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "invoices_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))"
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "invoices",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "library_fines",
+      "policyname": "library_fines_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text, 'ACCOUNTANT'::text]) OR (EXISTS ( SELECT 1\n   FROM book_loans bl\n  WHERE ((bl.id = library_fines.\"bookLoanId\") AND ((bl.\"borrowerUserId\" = sms_current_user_id()) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n           FROM ((students s\n             JOIN student_guardians sg ON ((sg.\"studentId\" = s.id)))\n             JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n          WHERE ((s.\"userId\" = bl.\"borrowerUserId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id())))))))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "library_fines",
+      "policyname": "library_fines_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text, 'ACCOUNTANT'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['LIBRARIAN'::text, 'PRINCIPAL'::text, 'ACCOUNTANT'::text]))"
+    },
+    {
+      "tablename": "library_fines",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "library_fines",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "library_fines",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "library_fines",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "notification_preferences",
+      "policyname": "notification_preferences_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((\"userId\" = sms_current_user_id()) OR sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'TEACHER'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text])))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND ((\"userId\" = sms_current_user_id()) OR sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text])))"
+    },
+    {
+      "tablename": "notification_preferences",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "notification_preferences",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "notification_preferences",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "notification_preferences",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "notifications_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false)))"
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "notifications_privacy_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "notifications_retention_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "notifications_retention_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "notifications_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (\"recipientUserId\" = sms_current_user_id()))",
+      "with_check": null
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "notifications_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((\"recipientUserId\" = sms_current_user_id()) OR sms_has_any_role(ARRAY['SYSTEM_NOTIF_WORKER'::text])))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND ((\"recipientUserId\" = sms_current_user_id()) OR sms_has_any_role(ARRAY['SYSTEM_NOTIF_WORKER'::text])))"
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "notifications_worker_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_NOTIF_WORKER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text, 'SYSTEM_RETENTION'::text, 'SYSTEM_NOTIF_WORKER'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "notifications",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text, 'SYSTEM_NOTIF_WORKER'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text, 'SYSTEM_NOTIF_WORKER'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "parental_consents",
+      "policyname": "parental_consents_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM guardians g\n  WHERE ((g.id = parental_consents.\"guardianId\") AND (g.\"userId\" = sms_current_user_id())))))))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM guardians g\n  WHERE ((g.id = parental_consents.\"guardianId\") AND (g.\"userId\" = sms_current_user_id())))))))"
+    },
+    {
+      "tablename": "parental_consents",
+      "policyname": "parental_consents_privacy_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "parental_consents",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "parental_consents",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "parental_consents",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "parental_consents",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "payment_webhook_events",
+      "policyname": "payment_webhook_events_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'SYSTEM_WEBHOOK'::text]))"
+    },
+    {
+      "tablename": "payment_webhook_events",
+      "policyname": "payment_webhook_events_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "payment_webhook_events",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "payment_webhook_events",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "payment_webhook_events",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "payment_webhook_events",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "payments",
+      "policyname": "payments_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "payments",
+      "policyname": "payments_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['ACCOUNTANT'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((invoices i\n     JOIN student_guardians sg ON ((sg.\"studentId\" = i.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((i.id = payments.\"invoiceId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id())))))))"
+    },
+    {
+      "tablename": "payments",
+      "policyname": "payments_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "payments",
+      "policyname": "payments_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((invoices i\n     JOIN student_guardians sg ON ((sg.\"studentId\" = i.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((i.id = payments.\"invoiceId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "payments",
+      "policyname": "payments_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))"
+    },
+    {
+      "tablename": "payments",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "payments",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "payments",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "payments",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "permissions",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "permissions",
+      "policyname": "permissions_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "permissions",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "permissions",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "permissions",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "permissions",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "receipts",
+      "policyname": "receipts_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'SYSTEM_WEBHOOK'::text]))"
+    },
+    {
+      "tablename": "receipts",
+      "policyname": "receipts_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "receipts",
+      "policyname": "receipts_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (((payments p\n     JOIN invoices i ON ((i.id = p.\"invoiceId\")))\n     JOIN student_guardians sg ON ((sg.\"studentId\" = i.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((p.id = receipts.\"paymentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((payments p\n     JOIN invoices i ON ((i.id = p.\"invoiceId\")))\n     JOIN students s ON ((s.id = i.\"studentId\")))\n  WHERE ((p.id = receipts.\"paymentId\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "receipts",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "receipts",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "receipts",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "receipts",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "reconciliation_exceptions",
+      "policyname": "reconciliation_exceptions_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'SYSTEM_WEBHOOK'::text]))"
+    },
+    {
+      "tablename": "reconciliation_exceptions",
+      "policyname": "reconciliation_exceptions_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'SYSTEM_WEBHOOK'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "reconciliation_exceptions",
+      "policyname": "reconciliation_exceptions_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "reconciliation_exceptions",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "reconciliation_exceptions",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "reconciliation_exceptions",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "reconciliation_exceptions",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "report_cards_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "report_cards_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "report_cards_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "report_cards_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((student_enrollments se\n     JOIN class_sections cs ON ((cs.id = se.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((se.\"studentId\" = report_cards.\"studentId\") AND (se.\"deletedAt\" IS NULL) AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"publishedAt\" IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = report_cards.\"studentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (\"publishedAt\" IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = report_cards.\"studentId\") AND (s.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "report_cards_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role))",
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "report_cards",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "report_export_jobs",
+      "policyname": "report_export_jobs_owner_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (\"requestedById\" = sms_current_user_id()))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (\"requestedById\" = sms_current_user_id()))"
+    },
+    {
+      "tablename": "report_export_jobs",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "report_export_jobs",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "report_export_jobs",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "report_export_jobs",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "role_permissions",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "role_permissions",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "role_permissions",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "role_permissions",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "role_permissions",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "role_permissions",
+      "policyname": "role_permissions_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "roles",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "roles",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "roles",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "roles",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "roles",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "roles",
+      "policyname": "roles_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "school_settings",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "school_settings",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "school_settings",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "school_settings",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "school_settings",
+      "policyname": "school_settings_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'TEACHER'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "school_settings",
+      "policyname": "school_settings_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "staff_profiles",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "staff_profiles",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "staff_profiles",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "staff_profiles",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "staff_profiles",
+      "policyname": "staff_profiles_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text]) OR (sms_has_any_role(ARRAY['TEACHER'::text, 'LIBRARIAN'::text, 'ADMISSIONS'::text]) AND (\"userId\" = sms_current_user_id()))))",
+      "with_check": null
+    },
+    {
+      "tablename": "staff_profiles",
+      "policyname": "staff_profiles_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "student_documents",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_documents",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "student_documents",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_documents",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "student_documents",
+      "policyname": "student_documents_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_documents",
+      "policyname": "student_documents_privacy_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "student_documents",
+      "policyname": "student_documents_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = student_documents.\"studentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = student_documents.\"studentId\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_documents",
+      "policyname": "student_documents_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ADMISSIONS'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ADMISSIONS'::text]))"
+    },
+    {
+      "tablename": "student_enrollments",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "student_enrollments",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_enrollments",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "student_enrollments",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_enrollments",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "student_enrollments",
+      "policyname": "student_enrollments_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "student_guardians",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_guardians",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "student_guardians",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_guardians",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "student_guardians",
+      "policyname": "student_guardians_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_guardians",
+      "policyname": "student_guardians_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "student_guardians",
+      "policyname": "student_guardians_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((student_enrollments se\n     JOIN class_sections cs ON ((cs.id = se.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((se.\"studentId\" = student_guardians.\"studentId\") AND (se.\"deletedAt\" IS NULL) AND (cs.\"deletedAt\" IS NULL) AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND sms_is_own_guardian_record(\"guardianId\"))))",
+      "with_check": null
+    },
+    {
+      "tablename": "student_guardians",
+      "policyname": "student_guardians_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))",
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "students",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "students",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "students",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "students",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "students",
+      "policyname": "students_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "students",
+      "policyname": "students_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "students",
+      "policyname": "students_privacy_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "students",
+      "policyname": "students_privacy_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "students",
+      "policyname": "students_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((student_enrollments se\n     JOIN class_sections cs ON ((cs.id = se.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((se.\"studentId\" = students.id) AND (se.\"deletedAt\" IS NULL) AND (cs.\"deletedAt\" IS NULL) AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = students.id) AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))",
+      "with_check": null
+    },
+    {
+      "tablename": "students",
+      "policyname": "students_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))",
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "subjects",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "subjects",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "subjects",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "subjects",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "subjects",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "subjects",
+      "policyname": "subjects_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "teacher_directory",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "teacher_directory",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "teacher_directory",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "teacher_directory",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "teacher_directory",
+      "policyname": "teacher_directory_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false)))",
+      "with_check": null
+    },
+    {
+      "tablename": "teacher_directory",
+      "policyname": "teacher_directory_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text]))"
+    },
+    {
+      "tablename": "terms",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "terms",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "terms",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "terms",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "terms",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "terms",
+      "policyname": "terms_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "timetable_slots",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "timetable_slots",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "timetable_slots",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "timetable_slots",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "timetable_slots",
+      "policyname": "timetable_slots_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'TEACHER'::text, 'ADMISSIONS'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((student_enrollments se\n     JOIN student_guardians sg ON ((sg.\"studentId\" = se.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((se.\"classSectionId\" = timetable_slots.\"classSectionId\") AND (se.\"deletedAt\" IS NULL) AND (se.status = 'ACTIVE'::\"EnrollmentStatus\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (student_enrollments se\n     JOIN students s ON ((s.id = se.\"studentId\")))\n  WHERE ((se.\"classSectionId\" = timetable_slots.\"classSectionId\") AND (se.\"deletedAt\" IS NULL) AND (se.status = 'ACTIVE'::\"EnrollmentStatus\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "timetable_slots",
+      "policyname": "timetable_slots_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]))"
+    },
+    {
+      "tablename": "timetable_substitutions",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "timetable_substitutions",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "timetable_substitutions",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "timetable_substitutions",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "timetable_substitutions",
+      "policyname": "timetable_substitutions_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'TEACHER'::text, 'ADMISSIONS'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (((timetable_slots ts\n     JOIN student_enrollments se ON ((se.\"classSectionId\" = ts.\"classSectionId\")))\n     JOIN student_guardians sg ON ((sg.\"studentId\" = se.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((ts.id = timetable_substitutions.\"timetableSlotId\") AND (se.\"deletedAt\" IS NULL) AND (se.status = 'ACTIVE'::\"EnrollmentStatus\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((timetable_slots ts\n     JOIN student_enrollments se ON ((se.\"classSectionId\" = ts.\"classSectionId\")))\n     JOIN students s ON ((s.id = se.\"studentId\")))\n  WHERE ((ts.id = timetable_substitutions.\"timetableSlotId\") AND (se.\"deletedAt\" IS NULL) AND (se.status = 'ACTIVE'::\"EnrollmentStatus\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "with_check": null
+    },
+    {
+      "tablename": "timetable_substitutions",
+      "policyname": "timetable_substitutions_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]))"
+    },
+    {
+      "tablename": "user_invite_tokens",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "user_invite_tokens",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "user_invite_tokens",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "user_invite_tokens",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "user_invite_tokens",
+      "policyname": "user_invite_tokens_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "user_roles",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "user_roles",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "user_roles",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "user_roles",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "user_roles",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "user_roles",
+      "policyname": "user_roles_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "user_sessions",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "user_sessions",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "user_sessions",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "user_sessions",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "user_sessions",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "user_sessions",
+      "policyname": "user_sessions_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "users",
+      "policyname": "deny_system_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    },
+    {
+      "tablename": "users",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "with_check": null
+    },
+    {
+      "tablename": "users",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
+    },
+    {
+      "tablename": "users",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": null
+    },
+    {
+      "tablename": "users",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "with_check": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "users",
+      "policyname": "users_deny_webhook_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "ALL",
+      "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
+      "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    }
+  ]
+}

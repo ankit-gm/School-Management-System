@@ -77,9 +77,10 @@ const EXPECTED_ENDPOINT_BEHAVIOURS: ExpectedEndpointBehaviour[] = [
   { method: 'POST', path: '/api/v1/auth/logout', access: 'AUTHENTICATED', skipSharedSessionMutation: true },
   { method: 'GET', path: '/api/v1/auth/me', access: 'AUTHENTICATED' },
 
-  // Health (2)
+  // Health (3)
   { method: 'GET', path: '/api/v1/health/live', access: 'PUBLIC' },
   { method: 'GET', path: '/api/v1/health/ready', access: 'PUBLIC' },
+  { method: 'GET', path: '/api/v1/health/metrics', access: 'PUBLIC' },
 
   // Settings (2)
   { method: 'GET', path: '/api/v1/settings/maker-checker-threshold', access: 'ROLES', allowedRoles: ALL_STAFF_ROLES },

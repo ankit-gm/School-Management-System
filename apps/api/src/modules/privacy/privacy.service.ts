@@ -29,6 +29,7 @@ import type { AuthenticatedUser } from '../../common/decorators/auth.decorators'
 import { RedisService } from '../../common/redis/redis.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { AuditService } from '../audit/audit.service';
+import { appendExternalErasureLedger } from './erasure-ledger';
 import { PrivacyRepository } from './privacy.repository';
 
 export interface PrivacyRequestMeta {
@@ -43,6 +44,7 @@ const DSAR_RATE_LIMIT_PER_WINDOW = 5;
 @Injectable()
 export class PrivacyService {
   private readonly erasureGraceDays: number;
+  private readonly erasureLedgerPath?: string;
 
   constructor(
     private readonly repo: PrivacyRepository,
@@ -53,6 +55,8 @@ export class PrivacyService {
     config: ConfigService<AppEnv, true>,
   ) {
     this.erasureGraceDays = config.get('ERASURE_GRACE_PERIOD_DAYS', { infer: true });
+    this.erasureLedgerPath =
+      config.get('ERASURE_LEDGER_PATH', { infer: true }) ?? process.env['ERASURE_LEDGER_PATH'];
   }
 
   listDsarRequests(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
@@ -446,6 +450,17 @@ export class PrivacyService {
     }
 
     const updated = await this.repo.executeDsarErasureTx(rlsActor, dsar, input.notes);
+
+    const ledgerPath = this.erasureLedgerPath ?? process.env['ERASURE_LEDGER_PATH'];
+    if (ledgerPath) {
+      appendExternalErasureLedger(ledgerPath, {
+        dsarId: id,
+        targetUserId: dsar.targetUserId,
+        targetStudentId: dsar.targetStudentId,
+        executedAt: updated.completedAt?.toISOString() ?? new Date().toISOString(),
+      });
+    }
+
     await this.audit.log({
       actorUserId: actor.userId,
       actorEmail: actor.email,

@@ -107,6 +107,12 @@ describe('System Context Exhaustive Isolation & Reports Module (Caller RLS, Supp
         probeMutationTable: 'admission_enquiries',
         probeSql: `DELETE FROM "admission_enquiries"`,
       },
+      {
+        role: 'SYSTEM_AUDIT',
+        selectAllowed: new Set(),
+        probeMutationTable: 'students',
+        probeSql: `DELETE FROM "students"`,
+      },
     ];
 
     for (const ctx of contextAllowlists) {

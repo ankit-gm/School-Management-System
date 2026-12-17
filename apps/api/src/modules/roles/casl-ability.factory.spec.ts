@@ -2,7 +2,7 @@ import { subject } from '@casl/ability';
 import { ACTIONS, DEFAULT_ROLE_DEFINITIONS, RESOURCES, ROLE_CODES } from '@sms/shared';
 import { describe, expect, it } from 'vitest';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
-import { CaslAbilityFactory } from './casl-ability.factory';
+import { CaslAbilityFactory, INTERNAL_MANAGE_ACTION, resolveCaslAction } from './casl-ability.factory';
 
 const EXPLICIT_MANAGE_ALLOWLIST: Record<string, string[]> = {
   [ROLE_CODES.SUPER_ADMIN]: [
@@ -64,6 +64,65 @@ describe('CaslAbilityFactory', () => {
     });
     expect(ability.can('read', RESOURCES.STUDENTS)).toBe(false);
     expect(ability.can('manage', RESOURCES.ROLES_PERMISSIONS)).toBe(false);
+    expect(ability.cannot('read', RESOURCES.STUDENTS)).toBe(true);
+    expect(ability.cannot('manage', RESOURCES.ROLES_PERMISSIONS)).toBe(true);
+  });
+
+  it('ignores corrupted "all" action or "all" resource wildcard grants cleanly', () => {
+    expect(resolveCaslAction(ACTIONS.MANAGE)).toBe(INTERNAL_MANAGE_ACTION);
+    expect(resolveCaslAction(ACTIONS.READ)).toBe(ACTIONS.READ);
+
+    const ability = factory.createForUser({
+      userId: 'u-bad',
+      email: 'bad@school.local',
+      sessionId: 's1',
+      roleCodes: [ROLE_CODES.TEACHER],
+      permissions: [
+        { resource: RESOURCES.STUDENTS, action: 'all' as never, scope: 'ALL' },
+        { resource: 'all' as never, action: ACTIONS.READ, scope: 'ALL' },
+        { resource: RESOURCES.ATTENDANCE, action: ACTIONS.READ, scope: 'ALL' },
+      ],
+      mfaVerified: true,
+      tokenPurpose: 'access',
+    });
+
+    expect(ability.can('read', RESOURCES.STUDENTS)).toBe(false);
+    expect(ability.can('manage', RESOURCES.STUDENTS)).toBe(false);
+    expect(ability.can('read', 'all' as never)).toBe(false);
+    expect(ability.can('read', RESOURCES.ATTENDANCE)).toBe(true);
+  });
+
+  it('enforces exact condition matchers for SCOPES.ALL, SCOPES.OWN, SCOPES.OWN_CLASSES, and SCOPES.OWN_CHILDREN', () => {
+    const ability = factory.createForUser({
+      userId: 'user-123',
+      email: 'scoped@school.local',
+      sessionId: 's1',
+      roleCodes: [ROLE_CODES.PARENT],
+      permissions: [
+        { resource: RESOURCES.ANNOUNCEMENTS, action: ACTIONS.READ, scope: 'ALL' },
+        { resource: RESOURCES.PRIVACY_DSAR, action: ACTIONS.READ, scope: 'OWN' },
+        { resource: RESOURCES.ATTENDANCE, action: ACTIONS.READ, scope: 'OWN_CLASSES' },
+        { resource: RESOURCES.INVOICES_PAYMENTS, action: ACTIONS.READ, scope: 'OWN_CHILDREN' },
+      ],
+      mfaVerified: true,
+      tokenPurpose: 'access',
+    });
+
+    // ALL scope matches bare resource and arbitrary object
+    expect(ability.can('read', RESOURCES.ANNOUNCEMENTS)).toBe(true);
+    expect(ability.cannot('read', RESOURCES.ANNOUNCEMENTS)).toBe(false);
+
+    // OWN scope requires matching ownerUserId
+    expect(ability.can('read', subject(RESOURCES.PRIVACY_DSAR, { ownerUserId: 'user-123' }))).toBe(true);
+    expect(ability.can('read', subject(RESOURCES.PRIVACY_DSAR, { ownerUserId: 'other-user' }))).toBe(false);
+
+    // OWN_CLASSES requires matching teacherScopeUserId
+    expect(ability.can('read', subject(RESOURCES.ATTENDANCE, { teacherScopeUserId: 'user-123' }))).toBe(true);
+    expect(ability.can('read', subject(RESOURCES.ATTENDANCE, { teacherScopeUserId: 'other-user' }))).toBe(false);
+
+    // OWN_CHILDREN requires matching guardianScopeUserId
+    expect(ability.can('read', subject(RESOURCES.INVOICES_PAYMENTS, { guardianScopeUserId: 'user-123' }))).toBe(true);
+    expect(ability.can('read', subject(RESOURCES.INVOICES_PAYMENTS, { guardianScopeUserId: 'other-user' }))).toBe(false);
   });
 
   it('restricts SUPER_ADMIN from grades and students_sensitive by default', () => {
@@ -81,10 +140,10 @@ describe('CaslAbilityFactory', () => {
     expect(ability.can('read', subject(RESOURCES.STUDENTS, { teacherScopeUserId: teacher.userId }))).toBe(true);
     expect(ability.can('read', subject(RESOURCES.STUDENTS, { teacherScopeUserId: 'other-teacher' }))).toBe(false);
     expect(ability.rulesFor('read', RESOURCES.STUDENTS_SENSITIVE)).toHaveLength(0);
+    expect(ability.rulesFor('manage', RESOURCES.ATTENDANCE)).toHaveLength(0);
   });
 
   it('prevents ACTIONS.MANAGE or "all" from expanding implicitly and restricts manage to explicit allowlist', () => {
-    // 1. No role in DEFAULT_ROLE_DEFINITIONS may hold 'all' or unapproved ACTIONS.MANAGE grants
     for (const roleDef of DEFAULT_ROLE_DEFINITIONS) {
       const allowedManage = new Set(EXPLICIT_MANAGE_ALLOWLIST[roleDef.code] ?? []);
       for (const grant of roleDef.grants) {
@@ -99,7 +158,6 @@ describe('CaslAbilityFactory', () => {
       }
     }
 
-    // 2. CASL ability itself must not treat MANAGE as a wildcard over create/read/update/delete/approve
     const manageOnly = factory.createForUser({
       userId: 'u-adm',
       email: 'p@school.local',

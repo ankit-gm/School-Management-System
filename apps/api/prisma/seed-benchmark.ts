@@ -114,7 +114,9 @@ async function main(): Promise<void> {
 
   const roleMap = await seedRoles();
   const passwordHash = await argon2.hash(benchPass, { type: argon2.argon2id });
-  const totpSecret = encryptField('JBSWY3DPEHPK3PXP');
+  const totpSecret = encryptField(
+    process.env['BENCH_TOTP_SECRET'] ?? 'BENCH_SYNTHETIC_TOTP_SEED_ONLY',
+  );
 
   // 1. Academic Years (5 years: 2022-23 through 2026-27 current)
   const yearConfigs = [

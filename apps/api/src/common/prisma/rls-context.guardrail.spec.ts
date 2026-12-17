@@ -28,6 +28,7 @@ describe('System Context & GUC Static Security Guardrail', () => {
     'SYSTEM_PRIVACY',
     'SYSTEM_RETENTION',
     'SYSTEM_NOTIF_WORKER',
+    'SYSTEM_AUDIT',
     'PUBLIC_ADMISSIONS_INTAKE',
     'PUBLIC_STATUS_LOOKUP',
   ];
@@ -37,6 +38,7 @@ describe('System Context & GUC Static Security Guardrail', () => {
     path.join(API_SRC, 'modules', 'privacy', 'privacy.repository.ts'),
     path.join(API_SRC, 'modules', 'communications', 'communications.repository.ts'),
     path.join(API_SRC, 'modules', 'admissions', 'admissions.repository.ts'),
+    path.join(API_SRC, 'modules', 'audit', 'audit.service.ts'),
   ]);
 
   it('proves set_config("app.role_codes") and set_config("app.user_id") are confined strictly to PrismaService and JwtAuthGuard (verified DB roles)', () => {
@@ -60,8 +62,8 @@ describe('System Context & GUC Static Security Guardrail', () => {
     for (const file of files) {
       const content = fs.readFileSync(file, 'utf8');
       for (const sysRole of SYSTEM_CONTEXT_ROLES) {
-        if (content.includes(sysRole)) {
-          expect(ALLOWED_SYSTEM_CONTEXT_FILES.has(file)).toBe(true);
+        if (new RegExp(`\\b${sysRole}\\b`).test(content)) {
+          expect(ALLOWED_SYSTEM_CONTEXT_FILES.has(file), `Unexpected ${sysRole} in ${file}`).toBe(true);
         }
       }
     }

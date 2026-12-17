@@ -50,6 +50,7 @@ const envSchema = z.object({
   MESSAGE_RETENTION_DAYS: z.coerce.number().int().min(1).default(180),
   REJECTED_APPLICATION_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
   ERASURE_GRACE_PERIOD_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+  ERASURE_LEDGER_PATH: z.string().min(1).optional(),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });

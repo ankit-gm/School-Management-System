@@ -2,7 +2,8 @@
 
 > [!CAUTION]
 > **Security Warning — Tunnel Exposure:** Opening a local tunnel (`cloudflared` or `ngrok`) to port `4000` exposes **the entire local API** to the public internet—not just `/api/v1/fees/webhooks/razorpay`.
-> **Never expose a database containing default seeded demo passwords (`DemoPass!2026`).** Before starting any tunnel:
+> **Never expose a database containing default seeded local accounts.** Refer to [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) or run local signed webhook tests (`apps/api/test/fees.e2e-spec.ts`) without exposing local ports whenever possible. Before any external webhook delivery test:
+>
 > 1. Point `.env` to a clean database without demo users (or create only your own test users with strong randomized passwords and real MFA), **AND**
 > 2. Generate strong random values for `JWT_ACCESS_SECRET`, `CSRF_SECRET`, `ENCRYPTION_KEYS_JSON`, and `RAZORPAY_WEBHOOK_SECRET`, **AND**
 > 3. Terminate the tunnel immediately when your webhook test finishes.
@@ -31,11 +32,13 @@
 Start your local stack (`pnpm dev` or `docker compose up -d`), then expose port `4000`:
 
 ### Option A: Cloudflare Tunnel (no account required)
+
 ```bash
 cloudflared tunnel --url http://localhost:4000
 ```
 
 ### Option B: ngrok
+
 ```bash
 ngrok http 4000
 ```
@@ -47,6 +50,7 @@ Copy the public HTTPS URL (e.g., `https://abc123.trycloudflare.com`).
 ## 3. Register Webhook in Razorpay Dashboard (Test Mode)
 
 In **Razorpay Dashboard (Test Mode) -> Settings -> Webhooks -> + Add New Webhook**:
+
 - **Webhook URL:** `https://<your-tunnel-domain>/api/v1/fees/webhooks/razorpay`
 - **Secret:** Value of `RAZORPAY_WEBHOOK_SECRET` from `.env`
 - **Active Events (check all 5):**

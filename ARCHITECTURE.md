@@ -2,7 +2,7 @@
 
 ## 1. Architectural Goals & Principles
 
-- **Security-First (OWASP Top 10 & ASVS Level 2):** Deny-by-default authorization on every endpoint, defense-in-depth via application-layer CASL + PostgreSQL Row-Level Security (RLS), strict input/output boundaries, field-level encryption for sensitive PII, and an immutable audit trail.
+- **Defense-in-Depth Access Controls (OWASP Top 10 / ASVS L2 Reference):** Implemented deny-by-default authorization on API endpoints, application-layer CASL + PostgreSQL Row-Level Security (RLS), Zod input/output boundaries, field-level encryption for sensitive PII, and an append-only audit trail. _(Independent penetration testing, legal review, and production deployment hardening remain pending before live use.)_
 - **Clean Layered Architecture:** Every backend feature module enforces `Controller -> Service -> Repository`. Controllers handle HTTP/DTOs/guards only; Services contain domain rules, transactions, and CASL checks; Repositories encapsulate Prisma queries and RLS context.
 - **Single Source of Truth:** `packages/shared` exports Zod validation schemas, TypeScript types, error codes, and RBAC resource/action constants consumed by both `apps/web` and `apps/api`.
 - **Modularity & Maintainability:** Feature-based folders, small focused files, structured Pino logging with PII redaction, RFC 7807-aligned error responses, and automated CI checks.
@@ -32,18 +32,18 @@ flowchart LR
 
 ### Key Architectural Decisions (Sensible Defaults)
 
-| Decision | Choice | Rationale |
-| --- | --- | --- |
-| Monorepo layout | `pnpm` workspaces + `turborepo` | Fast deterministic installs, shared workspace packages, cached lint/typecheck/test pipelines. |
-| Prisma location | `apps/api/prisma` | Keeps DB client generation isolated to the backend/worker runtime and avoids Next.js bundler conflicts; shared contracts live in `packages/shared`. |
-| Auth tokens | 15-min JWT access token + 7-day rotating opaque refresh token in `httpOnly`, `Secure`, `SameSite=Lax`/`Strict` cookies + CSRF token & strict `Origin` check | Limits XSS token theft, stops cross-site forged mutations, and enables instant revocation and reuse detection. |
-| DB Privilege Separation | `sms_migrator` (migrations only) vs `sms_app` (non-owner, `NOBYPASSRLS`) | Ensures PostgreSQL RLS cannot be accidentally bypassed by the runtime application connection. |
-| MFA Enforcement | Mandatory TOTP MFA for `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT`; optional for other roles | Protects administrative, school-wide, and financial mutation paths from credential compromise. |
-| Payment Gateway | Razorpay (server-created orders, `HMAC-SHA256` webhook verification, idempotency keys) | Prevents client-side amount tampering and duplicate payment/receipt issuance on webhook retries. |
-| Authorization | Data-driven DB roles/permissions + CASL (`@casl/ability`) + PostgreSQL RLS | Supports dynamic Super Admin permission editing, attribute-based scoping (own classes/children), and DB-level isolation. |
-| Validation | Shared Zod schemas (`packages/shared`) + NestJS `ZodValidationPipe` + RHF `zodResolver` | Guarantees identical validation rules across client forms and API boundaries without duplicate schemas. |
-| Field Encryption | AES-256-GCM envelope/field encryption with key versioning (`kid`) | Protects government IDs, medical notes, and TOTP secrets at rest even if DB backups or snapshots are exposed. |
-| Internationalization | `next-intl` (`en`, `hi`) | Full App Router SSR/client support with locale-aware date/number/currency formatting. |
+| Decision                | Choice                                                                                                                                                      | Rationale                                                                                                                                           |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Monorepo layout         | `pnpm` workspaces + `turborepo`                                                                                                                             | Fast deterministic installs, shared workspace packages, cached lint/typecheck/test pipelines.                                                       |
+| Prisma location         | `apps/api/prisma`                                                                                                                                           | Keeps DB client generation isolated to the backend/worker runtime and avoids Next.js bundler conflicts; shared contracts live in `packages/shared`. |
+| Auth tokens             | 15-min JWT access token + 7-day rotating opaque refresh token in `httpOnly`, `Secure`, `SameSite=Lax`/`Strict` cookies + CSRF token & strict `Origin` check | Limits XSS token theft, stops cross-site forged mutations, and enables instant revocation and reuse detection.                                      |
+| DB Privilege Separation | `sms_migrator` (migrations only) vs `sms_app` (non-owner, `NOBYPASSRLS`)                                                                                    | Ensures PostgreSQL RLS cannot be accidentally bypassed by the runtime application connection.                                                       |
+| MFA Enforcement         | Mandatory TOTP MFA for `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT`; optional for other roles                                                               | Protects administrative, school-wide, and financial mutation paths from credential compromise.                                                      |
+| Payment Gateway         | Razorpay (server-created orders, `HMAC-SHA256` webhook verification, idempotency keys)                                                                      | Prevents client-side amount tampering and duplicate payment/receipt issuance on webhook retries.                                                    |
+| Authorization           | Data-driven DB roles/permissions + CASL (`@casl/ability`) + PostgreSQL RLS                                                                                  | Supports dynamic Super Admin permission editing, attribute-based scoping (own classes/children), and DB-level isolation.                            |
+| Validation              | Shared Zod schemas (`packages/shared`) + NestJS `ZodValidationPipe` + RHF `zodResolver`                                                                     | Guarantees identical validation rules across client forms and API boundaries without duplicate schemas.                                             |
+| Field Encryption        | AES-256-GCM envelope/field encryption with key versioning (`kid`)                                                                                           | Protects government IDs, medical notes, and TOTP secrets at rest even if DB backups or snapshots are exposed.                                       |
+| Internationalization    | `next-intl` (`en`, `hi`)                                                                                                                                    | Full App Router SSR/client support with locale-aware date/number/currency formatting.                                                               |
 
 ---
 
@@ -96,6 +96,7 @@ Incoming HTTP Request
 ## 5. Authorization & PostgreSQL Row-Level Security (RLS)
 
 ### Application Layer (CASL + DB Permissions)
+
 - Permissions are modeled as `(resource, action, scope)` tuples stored in PostgreSQL (`permissions` table) and linked to `roles` via `role_permissions`.
 - `scope` defines attribute-based constraints:
   - `ALL`: Full school-wide access.
@@ -104,6 +105,7 @@ Incoming HTTP Request
   - `OWN`: Records owned by or representing the actor (`student.userId == actor.id`, `staff.userId == actor.id`, `user.id == actor.id`).
 
 ### Database Layer (PostgreSQL RLS Defense-in-Depth)
+
 - The runtime API connects exclusively as `sms_app` (non-owner, `NOBYPASSRLS`), while Prisma migrations run as `sms_migrator`.
 - Repositories execute queries inside `prisma.$transaction` that sets transaction-local GUCs:
   - `SET LOCAL app.user_id = '<uuid>'`
@@ -119,17 +121,17 @@ Incoming HTTP Request
 
 We evaluated replacing the `app.role_codes` GUC system contexts (`SYSTEM_WEBHOOK`, `SYSTEM_PRIVACY`, `SYSTEM_RETENTION`, `SYSTEM_NOTIF_WORKER`, `PUBLIC_ADMISSIONS_INTAKE`, `PUBLIC_STATUS_LOOKUP`) with dedicated PostgreSQL login roles (e.g., `sms_webhook`, `sms_privacy`, `sms_retention`, `sms_notif`, `sms_public_intake`) vs. our current architecture (`sms_app` + `NOBYPASSRLS` + table-wide `AS RESTRICTIVE` policies + static code guardrails):
 
-| Dimension | Option A: Dedicated PostgreSQL Roles (`sms_webhook`, `sms_privacy`, etc.) | Option B: Single `sms_app` (`NOBYPASSRLS`) + Scoped Transaction GUCs + `AS RESTRICTIVE` Policies (Chosen for Phase 3) |
-| --- | --- | --- |
-| **SQL Injection / App Compromise Blast Radius** | Strongest OS/DB isolation: table/column `GRANT` privileges physically block access even before RLS evaluation. | Enforced by `FORCE ROW LEVEL SECURITY` + `AS RESTRICTIVE` policies on every table in `public`; compromised app code executing raw SQL outside `withRlsContext` gets 0 rows, though arbitrary raw SQL *inside* `sms_app` could call `set_config` unless constrained to parameterized Prisma queries. |
-| **Connection Pooling (`PgBouncer` / Prisma)** | Requires 6 separate PrismaClient instances and 6 distinct `PgBouncer` connection pools, multiplying idle DB connections by 6x–7x per API pod and complicating distributed transactions between normal and system actions. | Single PrismaClient connection pool compatible with transaction-mode pooling (`SET LOCAL` resets cleanly at `COMMIT`/`ROLLBACK`). |
-| **Migration & Secret Overhead** | Every new table requires explicit `GRANT` matrices across 7 DB roles and managing/rotating 6 separate DB credentials in Secrets Manager. | Single runtime credential in Secrets Manager; `restrict_sys_*` `DO $$` block automatically covers all `public` tables by default until explicitly allowlisted. |
+| Dimension                                       | Option A: Dedicated PostgreSQL Roles (`sms_webhook`, `sms_privacy`, etc.)                                                                                                                                                 | Option B: Single `sms_app` (`NOBYPASSRLS`) + Scoped Transaction GUCs + `AS RESTRICTIVE` Policies (Chosen for Phase 3)                                                                                                                                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SQL Injection / App Compromise Blast Radius** | Strongest OS/DB isolation: table/column `GRANT` privileges physically block access even before RLS evaluation.                                                                                                            | Enforced by `FORCE ROW LEVEL SECURITY` + `AS RESTRICTIVE` policies on every table in `public`; compromised app code executing raw SQL outside `withRlsContext` gets 0 rows, though arbitrary raw SQL _inside_ `sms_app` could call `set_config` unless constrained to parameterized Prisma queries. |
+| **Connection Pooling (`PgBouncer` / Prisma)**   | Requires 6 separate PrismaClient instances and 6 distinct `PgBouncer` connection pools, multiplying idle DB connections by 6x–7x per API pod and complicating distributed transactions between normal and system actions. | Single PrismaClient connection pool compatible with transaction-mode pooling (`SET LOCAL` resets cleanly at `COMMIT`/`ROLLBACK`).                                                                                                                                                                   |
+| **Migration & Secret Overhead**                 | Every new table requires explicit `GRANT` matrices across 7 DB roles and managing/rotating 6 separate DB credentials in Secrets Manager.                                                                                  | Single runtime credential in Secrets Manager; `restrict_sys_*` `DO $$` block automatically covers all `public` tables by default until explicitly allowlisted.                                                                                                                                      |
 
 **Architectural Decision:** Keep **Option B** for Phase 3 velocity with layered mitigations (`AS RESTRICTIVE` default-deny across all `public` tables, parameterized `$executeRaw` only in `PrismaService.withRlsContext`, static AST guardrail tests forbidding system role names outside allowlisted repositories, and automated "nothing outside the allowlist" E2E tests per context). **Before Phase 4 multi-pod production scaling**, evaluate splitting `PUBLIC_*` and `SYSTEM_WEBHOOK` onto separate ingress workers/DB credentials if compliance audits require physical connection-pool separation.
 
 ---
 
-## 6. Encryption, File Storage & Privacy Compliance
+## 6. Encryption, File Storage & Privacy Technical Controls
 
 - **Field-Level Encryption (`CryptoService`):**
   - Algorithm: `AES-256-GCM` with random 12-byte IV and 16-byte auth tag, serialized as `v1:<kid>:<iv_b64>:<tag_b64>:<cipher_b64>`.

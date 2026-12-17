@@ -9,6 +9,15 @@ To guarantee deterministic supply-chain builds and prevent accidental floating s
 4. **Toolchain & Infrastructure Pinning:** `.nvmrc` pins Node.js (`26.3.1`), root `package.json` declares `"packageManager": "pnpm@11.8.0"`, Dockerfiles ([docker/api.Dockerfile](../docker/api.Dockerfile), [docker/web.Dockerfile](../docker/web.Dockerfile)), [docker-compose.yml](../docker-compose.yml), and [.github/workflows/ci.yml](../.github/workflows/ci.yml) pin every Docker base/service image by `@sha256:...` digest, every GitHub Action `uses:` by 40-character commit SHA, and CI verifies `gitleaks v8.30.1`. Dependabot ([.github/dependabot.yml](../.github/dependabot.yml)) checks `npm`, `docker`, and `github-actions` weekly.
 5. **Next.js 15.x Backport Status & Upgrade Path:** Verified via `npm view next dist-tags --json` (`2026-12-13`): `15.5.29` is the latest published `15.x` Maintenance LTS patch release (`dist-tags.backport = "15.5.29"`), pinned in [apps/web/package.json](../apps/web/package.json). Per Vercel's Next.js 15 support schedule, security backports for Next.js 15.x remain active through **January 31, 2027**. Planned Next.js 16.x upgrade path before `2027-01-31`: (1) bump `next` + `eslint-config-next` + `react`/`react-dom` together on a dedicated branch, (2) verify `apps/web/src/middleware.ts` (Next 16 `proxy.ts` / async request APIs) against the Playwright E2E + CSP suite, and (3) run Dependabot PR validation before merging.
 
+### 1.1 Backlog: Prisma 7 Migration (`review-by: 2027-03-01`)
+
+- **Dependabot Policy:** [.github/dependabot.yml](../.github/dependabot.yml) ignores `version-update:semver-major` for `prisma` and `@prisma/client` so weekly security/patch updates (`6.19.x`) flow cleanly without auto-merging breaking Prisma 7 PRs.
+- **Prisma 7 Spike Findings (`prisma@7.10.1` tested on throwaway spike):**
+  1. `prisma@7.x` removes `url = env("DATABASE_URL")` and `directUrl = env("DIRECT_MIGRATION_URL")` from `datasource db` in `prisma/schema.prisma` (`P1012` schema validation failure), moving connection configuration into `prisma.config.ts`.
+  2. Runtime client initialization in [PrismaService](../apps/api/src/common/prisma/prisma.service.ts), [seed.ts](../apps/api/prisma/seed.ts), [seed-benchmark.ts](../apps/api/prisma/seed-benchmark.ts), [rotate-encryption-keys.ts](../apps/api/prisma/rotate-encryption-keys.ts), and `reapply-erasure-manifest.ts` must adopt driver adapters (`@prisma/adapter-pg` + `pg.Pool`) alongside coordinated `@prisma/client` `7.x` upgrades.
+  3. **Mandatory Merge Gate:** Any Prisma 7 PR must pass the full suite **including** PostgreSQL `pg_policies` / `FORCE ROW LEVEL SECURITY` verification (`apps/api/test/rls-snapshot.e2e-spec.ts`) and single-connection `SET LOCAL` pooling safety (`apps/api/test/rls-pooling.e2e-spec.ts`) with `@prisma/adapter-pg` before merge.
+- **Review-By Date:** `2027-03-01`.
+
 ---
 
 ## 2. Dependency License Audit (`pnpm licenses list --json`)

@@ -25,7 +25,7 @@ async function expectAuthErrorCode(promise: Promise<unknown>, Ctor: new (...args
 describe('AuthService Unit Tests', () => {
   const config = {
     get: (key: string) => {
-      if (key === 'JWT_ACCESS_SECRET') return 'test_jwt_secret_min_32_characters_long';
+      if (key === 'JWT_ACCESS_SECRET') return 'j'.repeat(36);
       if (key === 'JWT_ISSUER') return 'sms-api';
       if (key === 'JWT_AUDIENCE') return 'sms-web';
       if (key === 'JWT_ACCESS_TTL_SECONDS') return 900;
@@ -269,7 +269,7 @@ describe('AuthService Unit Tests', () => {
         purpose: 'mfa_setup',
       }),
       expect.objectContaining({
-        secret: 'test_jwt_secret_min_32_characters_long',
+        secret: 'j'.repeat(36),
         algorithm: 'HS256',
         issuer: 'sms-api',
         audience: 'sms-web',

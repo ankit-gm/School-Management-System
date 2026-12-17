@@ -1,0 +1,80 @@
+groups:
+  - name: school_management_system_ops
+    rules:
+      - alert: SmsFailedLoginSpike
+        expr: increase(sms_auth_login_failures_total[5m]) > 25
+        for: 2m
+        labels:
+          severity: warning
+          team: security
+        annotations:
+          summary: "Spike in failed login / MFA attempts ({{ $value }} in 5m)"
+          description: "More than 25 failed authentication or MFA attempts occurred within 5 minutes. Check audit_logs for credential-stuffing or brute-force IPs."
+          runbook: "docs/OPERATIONS_RUNBOOK.md#alert-response-playbooks"
+
+      - alert: SmsRazorpayWebhookFailures
+        expr: increase(sms_razorpay_webhook_failures_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          team: finance-ops
+        annotations:
+          summary: "Razorpay webhook failure detected ({{ $value }} in 5m)"
+          description: "Invalid HMAC signature or webhook processing failure occurred. Verify RAZORPAY_WEBHOOK_SECRET and inspect payment_webhook_events."
+          runbook: "docs/OPERATIONS_RUNBOOK.md#alert-response-playbooks"
+
+      - alert: SmsReconciliationExceptionsOpen
+        expr: sms_reconciliation_exceptions_open > 0
+        for: 10m
+        labels:
+          severity: warning
+          team: finance
+        annotations:
+          summary: "{{ $value }} OPEN payment reconciliation exception(s) awaiting review"
+          description: "Captured webhook amount mismatch, late payment after concession/void, or overpayment needs Accountant resolution."
+          runbook: "docs/OPERATIONS_RUNBOOK.md#alert-response-playbooks"
+
+      - alert: SmsBullMqQueueBacklog
+        expr: sms_bullmq_queue_waiting > 500 or sms_bullmq_queue_failed > 10
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "BullMQ backlog/failures on queue {{ $labels.queue }}"
+          description: "Waiting/delayed jobs exceeded 500 or failed jobs exceeded 10 for 5 minutes. Check worker health, Mail/SMS relay, and Redis memory."
+          runbook: "docs/OPERATIONS_RUNBOOK.md#alert-response-playbooks"
+
+      - alert: SmsHttp5xxErrorRateHigh
+        expr: |
+          sum(rate(sms_http_5xx_responses_total[5m]))
+          / clamp_min(sum(rate(sms_http_requests_total[5m])), 0.001) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "API 5xx error rate above 1%"
+          description: "Over 1% of HTTP requests returned 5xx errors in the past 5 minutes. Inspect structured Pino logs by requestId and /ready dependency checks."
+          runbook: "docs/OPERATIONS_RUNBOOK.md#alert-response-playbooks"
+
+      - alert: SmsAuditWriteFailure
+        expr: increase(sms_audit_write_failures_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          service: sms-api
+        annotations:
+          summary: "Audit log persistence failed (fail-closed enforced)"
+          description: "One or more audit_logs inserts failed and triggered fail-closed action abort."
+
+      - alert: SmsPostgresConnectionSaturation
+        expr: (sms_db_pool_active_connections / clamp_min(sms_db_max_connections, 1)) > 0.8
+        for: 3m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "PostgreSQL connections above 80% saturation"
+          description: "Active connections exceeded 80% of max_connections. Check PgBouncer pooling, long-running reports, or idle-in-transaction locks."
+          runbook: "docs/OPERATIONS_RUNBOOK.md#alert-response-playbooks"

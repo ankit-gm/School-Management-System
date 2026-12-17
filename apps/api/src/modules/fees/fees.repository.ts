@@ -732,6 +732,16 @@ export class FeesRepository {
     });
   }
 
+  async countOpenReconciliationExceptions(): Promise<number> {
+    const webhookActor: RlsActorContext = {
+      userId: '00000000-0000-0000-0000-000000000000',
+      roleCodes: ['SYSTEM_WEBHOOK'],
+    };
+    return this.prisma.withRlsContext(webhookActor, (tx) =>
+      tx.reconciliationException.count({ where: { status: 'OPEN' } }),
+    );
+  }
+
   async findReceiptDetail(actor: RlsActorContext, receiptId: string) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.receipt.findUnique({

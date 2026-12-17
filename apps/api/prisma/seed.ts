@@ -267,24 +267,24 @@ async function main(): Promise<void> {
     },
   });
 
-  // Guardian & Students
-  const guardian = await prisma.guardian.upsert({
-    where: { userId: userMap.get('parent@school.local')! },
-    update: {},
-    create: {
-      userId: userMap.get('parent@school.local')!,
-      firstName: 'Ananya',
-      lastName: 'Rao',
-      phone: '+91-9876543210',
-      email: 'parent@school.local',
-      occupation: 'Architect',
-    },
-  });
-
+  // Guardian & Students (seeded under PRINCIPAL RLS context)
   const principalId = userMap.get('principal@school.local')!;
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.user_id', ${principalId}, true)`;
     await tx.$executeRaw`SELECT set_config('app.role_codes', 'PRINCIPAL', true)`;
+
+    const guardian = await tx.guardian.upsert({
+      where: { userId: userMap.get('parent@school.local')! },
+      update: {},
+      create: {
+        userId: userMap.get('parent@school.local')!,
+        firstName: 'Ananya',
+        lastName: 'Rao',
+        phone: '+91-9876543210',
+        email: 'parent@school.local',
+        occupation: 'Architect',
+      },
+    });
 
     const student1 = await tx.student.upsert({
       where: { admissionNumber: 'ADM-2026-001' },

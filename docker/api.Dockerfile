@@ -30,4 +30,4 @@ COPY --from=build --chown=sms:sms /app/apps/api/prisma ./apps/api/prisma
 COPY --from=build --chown=sms:sms /app/apps/api/package.json ./apps/api/package.json
 USER sms
 EXPOSE 4000
-CMD ["node", "apps/api/dist/main.js"]
+CMD ["node", "apps/api/dist/src/main.js"]

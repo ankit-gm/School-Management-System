@@ -7,6 +7,7 @@ import { createGuardrails, generateSync } from 'otplib';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module';
+import { registerRootProbes } from '../src/common/health/register-root-probes';
 import { PrismaService } from '../src/common/prisma/prisma.service';
 
 const DEMO_DEV_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
@@ -22,6 +23,7 @@ describe('Vertical Slice Security, RBAC, MFA & PostgreSQL RLS (e2e)', () => {
 
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('api/v1');
+    registerRootProbes(app);
     app.use(cookieParser());
     await app.init();
 
@@ -369,5 +371,27 @@ describe('Vertical Slice Security, RBAC, MFA & PostgreSQL RLS (e2e)', () => {
         .send({ grants: coordBefore.grants })
         .expect(200);
     }
+  });
+
+  it('serves /health, /ready, /metrics and /api/v1/health/{live,ready,metrics} with live Postgres & Redis checks', async () => {
+    const server = app.getHttpServer();
+
+    const liveRoot = await request(server).get('/health').expect(200);
+    expect(liveRoot.body.status).toBe('ok');
+
+    const readyRoot = await request(server).get('/ready').expect(200);
+    expect(readyRoot.body).toEqual({ status: 'ready', db: 'up', redis: 'PONG' });
+
+    const apiReady = await request(server).get('/api/v1/health/ready').expect(200);
+    expect(apiReady.body).toEqual({ status: 'ready', db: 'up', redis: 'PONG' });
+
+    const metricsRoot = await request(server).get('/metrics').expect(200);
+    expect(metricsRoot.headers['content-type']).toContain('text/plain');
+    expect(metricsRoot.text).toContain('sms_db_pool_active_connections');
+    expect(metricsRoot.text).toContain('sms_bullmq_queue_waiting{queue="notifications"}');
+    expect(metricsRoot.text).toContain('sms_reconciliation_exceptions_open');
+
+    const apiMetrics = await request(server).get('/api/v1/health/metrics').expect(200);
+    expect(apiMetrics.text).toContain('sms_http_5xx_responses_total');
   });
 });

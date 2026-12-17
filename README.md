@@ -60,11 +60,18 @@ Multi-role School Management System with defense-in-depth authorization (NestJS 
 - `pnpm test:mutation` — Stryker mutation testing on guards, auth, roles, and fees (`82%` CI break threshold)
 - `pnpm audit --audit-level=high` — Workspace dependency vulnerability gate
 - `apps/api/prisma/seed-benchmark.ts` — Synthetic scale seeder (2,000 students, 5 years / 1.8M attendance rows) used for `EXPLAIN ANALYZE` and `autocannon` load testing
+- **Wiki Secret Scan (`gitleaks`):** Clone `https://github.com/ankit-gm/School-Management-System.wiki.git` and run `gitleaks git . -v --redact` before pushing wiki edits (GitHub Actions scans the code repo via `.gitleaks.toml`; the `.wiki.git` repo is scanned separately because GitHub hosts wikis as a sibling git repository).
 
-## Demo Accounts (Seeded)
+## Security & Legal Posture
 
-All seeded accounts share the development password `DemoPass!2026`.  
-Accounts with `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT` roles enforce TOTP MFA (`seed.ts` logs the dev TOTP secret to stdout during seeding).
+Code-level and DB-level controls (CASL RBAC, PostgreSQL `FORCE ROW LEVEL SECURITY`, TOTP MFA, field encryption, CSRF, rate limiting, secret scanning, and DSAR/consent workflows) are implemented in the repository. **Full system assurance remains pending** until completion of:
+1. Independent penetration testing,
+2. Formal legal review of DPDP Act / TRAI SMS DLT policies and notices, and
+3. Production deployment hardening ([docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)) plus closing [DEFERRED_CHECKS.md](DEFERRED_CHECKS.md) (`DC-1..DC-4`).
+
+## Demo Accounts (Local Development Only)
+
+For local development accounts, check the **local seed output** printed when running `pnpm --filter @sms/api prisma:seed` (the script outputs the development password and TOTP secret for mandatory-MFA accounts such as `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT`). `seed.ts` refuses to run when `NODE_ENV=production`.
 
 | Role                 | Email                      |
 | -------------------- | -------------------------- |
@@ -82,13 +89,18 @@ Accounts with `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT` roles enforce TOTP MF
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture, RLS patterns, and deployment topology
-- [SECURITY.md](SECURITY.md) — Security controls, system-context DB permissions, SPF/DKIM/DMARC, DLT, CSP, and breach runbook
+- [SECURITY.md](SECURITY.md) — Implemented security controls, system-context DB permissions, DPDP/DLT engineering safeguards (pending legal review & pen test), and breach runbook
 - [DEFERRED_CHECKS.md](DEFERRED_CHECKS.md) — Open pre-production gates (`DC-1..DC-4`: container suite, CI green run, gitleaks, GitHub repo protections)
 - [docs/THREAT_MODEL_STRIDE.md](docs/THREAT_MODEL_STRIDE.md) — STRIDE threat model including insider, backup-theft, and supply-chain threats
 - [docs/OWASP_ASVS_L2_CHECKLIST.md](docs/OWASP_ASVS_L2_CHECKLIST.md) — OWASP ASVS Level 2 verification evidence
 - [docs/ENDPOINT_ROLE_SCOPE_MATRIX.md](docs/ENDPOINT_ROLE_SCOPE_MATRIX.md) — Generated per-endpoint role & scope matrix
 - [docs/PERMISSION_MATRIX.md](docs/PERMISSION_MATRIX.md) — Role-to-resource permission and scope definitions
 - [docs/PERFORMANCE_BENCHMARKS.md](docs/PERFORMANCE_BENCHMARKS.md) — Synthetic scale `EXPLAIN ANALYZE`, `InitPlan`, 1-conn pooling, and `autocannon` latency results
+- [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) — Production Docker images, TLS reverse proxy (`infra/nginx/sms-proxy.conf`), Secrets Manager, PostgreSQL role separation, ClamAV, S3, SMTP/DLT, and `ProductionSecurityGuard` checklist
+- [docs/OPERATIONS_RUNBOOK.md](docs/OPERATIONS_RUNBOOK.md) — Pino PII-redacted logging, audit hash-chain & fail-closed behavior, internal-only `/metrics` & `/ready`, Alertmanager routing, `1.8M`-row `AES-256-GCM` backup/restore drill & external erasure ledger, comprehensive key rotation, and breach runbook (`[LEGAL REVIEW PLACEHOLDER]`)
+- [docs/PENTEST_SCOPE.md](docs/PENTEST_SCOPE.md) — External penetration testing scope featuring the 26 intentionally broader DB-policy priority tables and Group B security flows
+- [docs/GO_LIVE_CHECKLIST.md](docs/GO_LIVE_CHECKLIST.md) — 3-stage pilot rollout plan, support escalation table, and mandatory pre-go-live gates (blocking real PII until closed)
+- [docs/ONBOARDING_EN.md](docs/ONBOARDING_EN.md) & [docs/ONBOARDING_HI.md](docs/ONBOARDING_HI.md) — Bilingual English and Hindi onboarding guides for Administrators, Teachers, and Parents
 - [docs/DEPENDENCY_LICENSES_AND_PINNING.md](docs/DEPENDENCY_LICENSES_AND_PINNING.md) — Dependency licenses, exact pinning policy, audit triage, and Next 15 LTS plan
 - [docs/ERD.md](docs/ERD.md) — Database schema and entity relationships
 - [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md) — Monorepo layout

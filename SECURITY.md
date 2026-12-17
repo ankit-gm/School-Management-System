@@ -1,8 +1,11 @@
-# Security Architecture & Compliance (`SECURITY.md`)
+# Security Controls & Privacy Engineering (`SECURITY.md`)
+
+> [!IMPORTANT]
+> **Assurance Status:** This document describes technical controls **implemented in application code, PostgreSQL policies, and tests**. It does **not** certify that any deployed instance is secure or legally compliant. Before loading real student data or switching to production, an **independent penetration test**, **formal legal review** (DPDP Act, 2023 & TRAI SMS DLT), **production deployment hardening** ([docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)), and all open gates in [DEFERRED_CHECKS.md](DEFERRED_CHECKS.md) must be completed and signed off.
 
 ## 1. Standards Baseline
 
-This system is engineered to meet **OWASP Top 10 (2021)** and **OWASP ASVS Level 2** controls:
+Technical controls are implemented with reference to **OWASP Top 10 (2021)** and **OWASP ASVS Level 2** guidance (verified against code and tests in [docs/OWASP_ASVS_L2_CHECKLIST.md](docs/OWASP_ASVS_L2_CHECKLIST.md); deployment controls and external pentest remain pending):
 
 - **Deny-by-Default Authorization:** Every NestJS route is protected by global `JwtAuthGuard` and `PoliciesGuard`. Routes lacking `@CheckPolicies(...)` fail closed (`403 Forbidden`) unless explicitly marked `@Public()` or `@SkipPolicyCheck()`.
 - **Edge Middleware vs. Authoritative API Authorization:** Next.js edge middleware (`apps/web/src/middleware.ts`) checks `sms_access` cookie presence strictly as a **UX optimization** (pre-render redirect avoiding UI flicker) and issues per-request CSP nonces (`script-src 'self' 'nonce-...'`, zero `'unsafe-eval'`). Cryptographic JWT validation, session revocation, CASL RBAC/ABAC checks, and PostgreSQL RLS enforcement inside the NestJS API are always **authoritative**.
@@ -11,8 +14,8 @@ This system is engineered to meet **OWASP Top 10 (2021)** and **OWASP ASVS Level
   - Migrations run under a dedicated privileged role (`sms_migrator` / DB owner).
   - The runtime API connects as `sms_app`, a **non-owner role without `BYPASSRLS`** (`NOBYPASSRLS`).
   - Every repository query executes inside a transaction setting `SET LOCAL app.user_id` and `SET LOCAL app.role_codes`. Tables with `FORCE ROW LEVEL SECURITY` deny access when session context is missing or does not match policy rules.
-- **CSRF & Cookie Security:**
-  - Access (`sms_access`) and Refresh (`sms_refresh`) cookies use `httpOnly`, `Secure` (in production/HTTPS), and `SameSite=Lax` / `SameSite=Strict`.
+- **CSRF & Cookie Attributes:**
+  - Access (`sms_access`) and Refresh (`sms_refresh`) cookies set `httpOnly`, `Secure` (when `COOKIE_SECURE=true` behind TLS), and `SameSite=Lax` / `SameSite=Strict`.
   - Mutating endpoints (`POST`, `PUT`, `PATCH`, `DELETE`) enforce **both** strict `Origin`/`Referer` validation against the configured web origin **and** a double-submit CSRF token (`sms_csrf` cookie matched against `X-CSRF-Token` header), except signed external webhooks (e.g., Razorpay) which use cryptographic HMAC verification.
 - **Mandatory MFA for Privileged & Financial Roles:**
   - TOTP MFA (`otplib` + encrypted secret + Argon2id-hashed backup codes) is **mandatory** for `SUPER_ADMIN`, `PRINCIPAL`, and `ACCOUNTANT`. Users in these roles without MFA configured receive a restricted setup token only allowing `/auth/mfa/setup` and `/auth/mfa/enable`.
@@ -26,29 +29,44 @@ This system is engineered to meet **OWASP Top 10 (2021)** and **OWASP ASVS Level
 
 ### 1.1 Exact Per-Table PostgreSQL Permissions for Every System & Public Context
 
-All 6 internal system / anonymous public contexts run through `PrismaService.withRlsContext` under `sms_app` (`NOBYPASSRLS`) and are constrained by PostgreSQL **`AS RESTRICTIVE`** policies (`restrict_sys_select` / `restrict_sys_insert` / `restrict_sys_update` / `restrict_sys_delete`) across **every table in `public`**. No operation outside the table below is allowed for any system or public context (verified by automated "nothing outside the list" E2E tests and static code guardrails proving `app.role_codes` can never be influenced by client input).
+All 7 internal system / anonymous public contexts run through `PrismaService.withRlsContext` under `sms_app` (`NOBYPASSRLS`) and are constrained by PostgreSQL **`AS RESTRICTIVE`** policies (`restrict_sys_select` / `restrict_sys_insert` / `restrict_sys_update` / `restrict_sys_delete`) across **every table in `public`**. No operation outside the table below is allowed for any system or public context (verified by automated "nothing outside the list" E2E tests and static code guardrails proving `app.role_codes` can never be influenced by client input).
 
-| Context (`app.role_codes`) | Table | `SELECT` | `INSERT` | `UPDATE` | `DELETE` | Policy / Enforcement Scope |
-| --- | --- | --- | --- | --- | --- | --- |
-| `SYSTEM_WEBHOOK` | `payment_webhook_events` | Allowed | Allowed | **Denied** | **Denied** | Webhook idempotency events only (`UPDATE`/`DELETE` revoked). |
-| `SYSTEM_WEBHOOK` | `financial_sequences` | Allowed | Allowed | Allowed | **Denied** | Atomic gapless `RCPT`/`CN` sequence increments. |
-| `SYSTEM_WEBHOOK` | `receipts` | Allowed | Allowed | **Denied** | **Denied** | Immutable append-only receipt issuance (`UPDATE`/`DELETE` revoked). |
-| `SYSTEM_WEBHOOK` | `credit_notes` | Allowed | Allowed | **Denied** | **Denied** | Immutable append-only credit notes (`UPDATE`/`DELETE` revoked). |
-| `SYSTEM_WEBHOOK` | `invoices` | Allowed | **Denied** | Allowed | **Denied** | Credit payment totals/status only. |
-| `SYSTEM_WEBHOOK` | `payments` | Allowed | **Denied** | Allowed | **Denied** | Update status/webhook capture state only. |
-| `SYSTEM_WEBHOOK` | `reconciliation_exceptions` | Allowed | Allowed | **Denied** | **Denied** | Record mismatch exceptions for Accountant review. |
-| `SYSTEM_PRIVACY` | `users`, `user_sessions`, `guardians`, `students`, `student_documents`, `admission_applications`, `notifications`, `data_privacy_requests` | Allowed | **Denied** | Allowed | **Denied** | DSAR Export projection + dual-approved PII anonymization & manifest persistence. |
-| `SYSTEM_PRIVACY` | `parental_consents` | Allowed | Allowed | Allowed | **Denied** | Consent export and withdrawal record maintenance. |
-| `SYSTEM_PRIVACY` | `student_guardians`, `attendance_records`, `report_cards`, `invoices`, `payments`, `receipts`, `credit_notes`, `book_loans`, `book_copies`, `books`, `audit_logs` | Allowed | **Denied** | **Denied** | **Denied** | Read-only export assembly & statutory retention count calculation (`retentionExceptions`). |
-| `SYSTEM_RETENTION` | `admission_applications` | Allowed | **Denied** | **Denied** | Allowed | Restricted strictly to `status IN ('REJECTED', 'DRAFT')` past retention cutoff. |
-| `SYSTEM_RETENTION` | `announcements`, `notifications` | Allowed | **Denied** | **Denied** | Allowed | Purge expired notices/messages (`expiresAt <= NOW()`). |
-| `SYSTEM_NOTIF_WORKER` | `notifications` | Allowed | **Denied** | Allowed | **Denied** | Queue worker updates `deliveryStatus`/`providerMessageId` only; cannot read or mutate other tables. |
-| `PUBLIC_ADMISSIONS_INTAKE` | `academic_years`, `grade_levels` | Allowed | **Denied** | **Denied** | **Denied** | FK existence validation for public admissions intake. |
-| `PUBLIC_ADMISSIONS_INTAKE` | `admission_enquiries` | **Denied** | Allowed | **Denied** | **Denied** | Blind `INSERT`-only intake; zero read access to submitted enquiries. |
-| `PUBLIC_STATUS_LOOKUP` | `admission_enquiries` | Allowed | **Denied** | **Denied** | **Denied** | Restricted strictly to row matching both `app.lookup_ref` and `app.lookup_contact`. |
-| **Any context** | **All unlisted tables** (`roles`, `permissions`, `role_permissions`, `school_settings`, `staff_profiles`, `fee_structures`, `fee_items`, `fee_adjustment_requests`, `exam_results`, `library_fines`, etc.) | **Denied (0 rows)** | **Denied** | **Denied** | **Denied** | Enforced by table-level `AS RESTRICTIVE` policies on every `public` table (`_prisma_migrations` revoked from `sms_app`). |
+| Context (`app.role_codes`) | Table                                                                                                                                                                                                      | `SELECT`            | `INSERT`   | `UPDATE`   | `DELETE`   | Policy / Enforcement Scope                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ---------- | ---------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `SYSTEM_AUDIT`             | `audit_logs`                                                                                                                                                                                               | **Denied**          | Allowed    | **Denied** | **Denied** | Blind append-only audit write via `AuditService.log()` (`$executeRaw` `INSERT`, zero `SELECT`); reads allowed only for `SUPER_ADMIN`, `PRINCIPAL`, `SYSTEM_PRIVACY`. |
+| `SYSTEM_WEBHOOK`           | `payment_webhook_events`                                                                                                                                                                                   | Allowed             | Allowed    | **Denied** | **Denied** | Webhook idempotency events only (`UPDATE`/`DELETE` revoked).                                                             |
+| `SYSTEM_WEBHOOK`           | `financial_sequences`                                                                                                                                                                                      | Allowed             | Allowed    | Allowed    | **Denied** | Atomic gapless `RCPT`/`CN` sequence increments.                                                                          |
+| `SYSTEM_WEBHOOK`           | `receipts`                                                                                                                                                                                                 | Allowed             | Allowed    | **Denied** | **Denied** | Immutable append-only receipt issuance (`UPDATE`/`DELETE` revoked).                                                      |
+| `SYSTEM_WEBHOOK`           | `credit_notes`                                                                                                                                                                                             | Allowed             | Allowed    | **Denied** | **Denied** | Immutable append-only credit notes (`UPDATE`/`DELETE` revoked).                                                          |
+| `SYSTEM_WEBHOOK`           | `invoices`                                                                                                                                                                                                 | Allowed             | **Denied** | Allowed    | **Denied** | Credit payment totals/status only.                                                                                       |
+| `SYSTEM_WEBHOOK`           | `payments`                                                                                                                                                                                                 | Allowed             | **Denied** | Allowed    | **Denied** | Update status/webhook capture state only.                                                                                |
+| `SYSTEM_WEBHOOK`           | `reconciliation_exceptions`                                                                                                                                                                                | Allowed             | Allowed    | **Denied** | **Denied** | Record mismatch exceptions for Accountant review.                                                                        |
+| `SYSTEM_PRIVACY`           | `users`, `user_sessions`, `guardians`, `students`, `student_documents`, `admission_applications`, `notifications`, `data_privacy_requests`                                                                 | Allowed             | **Denied** | Allowed    | **Denied** | DSAR Export projection + dual-approved PII anonymization & manifest persistence.                                         |
+| `SYSTEM_PRIVACY`           | `parental_consents`                                                                                                                                                                                        | Allowed             | Allowed    | Allowed    | **Denied** | Consent export and withdrawal record maintenance.                                                                        |
+| `SYSTEM_PRIVACY`           | `student_guardians`, `attendance_records`, `report_cards`, `invoices`, `payments`, `receipts`, `credit_notes`, `book_loans`, `book_copies`, `books`, `audit_logs`                                          | Allowed             | **Denied** | **Denied** | **Denied** | Read-only export assembly & statutory retention count calculation (`retentionExceptions`).                               |
+| `SYSTEM_RETENTION`         | `admission_applications`                                                                                                                                                                                   | Allowed             | **Denied** | **Denied** | Allowed    | Restricted strictly to `status IN ('REJECTED', 'DRAFT')` past retention cutoff.                                          |
+| `SYSTEM_RETENTION`         | `announcements`, `notifications`                                                                                                                                                                           | Allowed             | **Denied** | **Denied** | Allowed    | Purge expired notices/messages (`expiresAt <= NOW()`).                                                                   |
+| `SYSTEM_NOTIF_WORKER`      | `notifications`                                                                                                                                                                                            | Allowed             | **Denied** | Allowed    | **Denied** | Queue worker updates `deliveryStatus`/`providerMessageId` only; cannot read or mutate other tables.                      |
+| `PUBLIC_ADMISSIONS_INTAKE` | `academic_years`, `grade_levels`                                                                                                                                                                           | Allowed             | **Denied** | **Denied** | **Denied** | FK existence validation for public admissions intake.                                                                    |
+| `PUBLIC_ADMISSIONS_INTAKE` | `admission_enquiries`                                                                                                                                                                                      | **Denied**          | Allowed    | **Denied** | **Denied** | Blind `INSERT`-only intake; zero read access to submitted enquiries.                                                     |
+| `PUBLIC_STATUS_LOOKUP`     | `admission_enquiries`                                                                                                                                                                                      | Allowed             | **Denied** | **Denied** | **Denied** | Restricted strictly to row matching both `app.lookup_ref` and `app.lookup_contact`.                                      |
+| **Any context**            | **All unlisted tables** (`roles`, `permissions`, `role_permissions`, `school_settings`, `staff_profiles`, `fee_structures`, `fee_items`, `fee_adjustment_requests`, `exam_results`, `library_fines`, etc.) | **Denied (0 rows)** | **Denied** | **Denied** | **Denied** | Enforced by table-level `AS RESTRICTIVE` policies on every `public` table (`_prisma_migrations` revoked from `sms_app`). |
 
 > **Public-Schema `FORCE ROW LEVEL SECURITY` Invariant & Allowlist:** Automated tests query `pg_catalog.pg_class` and fail CI if **any** table in `public` lacks `relrowsecurity = true` and `relforcerowsecurity = true`, except the explicit allowlist `['_prisma_migrations']` (whose access is completely revoked from `sms_app`).
+
+#### 1.1.1 Complete 56-Table Inventory: Remaining Tables Where DB Policy Is Broader Than API Permissions
+
+All **29** domain tables with fine-grained row/role RLS (`admission_applications`, `admission_documents`, `admission_enquiries`, `attendance_records`, `attendance_sessions`, `audit_logs`, `book_loans`, `credit_notes`, `data_privacy_requests`, `exam_results`, `fee_adjustment_requests`, `financial_sequences`, `guardians`, `invoices`, `library_fines`, `notification_preferences`, `parental_consents`, `payment_webhook_events`, `payments`, `receipts`, `reconciliation_exceptions`, `report_cards`, `report_export_jobs`, `school_settings`, `staff_profiles`, `student_documents`, `student_guardians`, `students`, `timetable_slots`, `timetable_substitutions` — 30 tables including `_prisma_migrations` revoked from `sms_app`) enforce strict per-role/relationship scoping at the database layer.
+
+The remaining **26** `public` tables still carry intentionally broader DB-level policies (`NOT SYSTEM_WEBHOOK` + `restrict_sys_*` or staff-superset policies), where fine-grained authorization is enforced at the NestJS API / CASL layer:
+
+| Group | Tables | DB Policy Scope | API Authorization / Compensating Control |
+| --- | --- | --- | --- |
+| Auth / RBAC / Session Bootstrap (`7`) | `users`, `user_roles`, `user_sessions`, `roles`, `permissions`, `role_permissions`, `user_invite_tokens` | `NOT SYSTEM_WEBHOOK` + `restrict_sys_*` (`user_invite_tokens` omits `sms_current_user_id() IS NOT NULL` for public invite redemption) | Required before `JwtAuthGuard` resolves `app.role_codes`. API restricts management/listing to `SUPER_ADMIN`, `PRINCIPAL`, or `OWN` (`auth.service.ts` / `roles.controller.ts`), hashed tokens only. |
+| Academic & Fee Reference Catalogs (`11`) | `academic_years`, `terms`, `grade_levels`, `grade_scales`, `class_sections`, `class_subject_teachers`, `subjects`, `exams`, `exam_subjects`, `fee_structures`, `fee_items` | Authenticated / non-webhook read+write (`NOT SYSTEM_WEBHOOK`) + `restrict_sys_*` | Read shared across portal roles for dropdown/FK resolution; API restricts mutations strictly to `PRINCIPAL`, `ACADEMIC_COORDINATOR`, or `ACCOUNTANT` via `PoliciesGuard`. |
+| Child / Join Tables (`2`) | `student_enrollments`, `invoice_line_items` | `NOT SYSTEM_WEBHOOK` + `restrict_sys_*` rather than parent FK scoping matching `students` / `invoices` | API only exposes these via parent `students` and `fees` services which enforce teacher-class, parent-child, and own-student ABAC scoping. |
+| Directory / Library Catalog / Notification Queue (`4`) | `books`, `book_copies`, `teacher_directory`, `notifications` | `books`, `book_copies`, `teacher_directory`: writes scoped (`LIBRARIAN`/`PRINCIPAL` or `SUPER_ADMIN`/`PRINCIPAL`), `SELECT` open to authenticated non-webhook users. `notifications`: `INSERT` open to authenticated non-webhook users (`SELECT`/`UPDATE` own-recipient only). | `teacher_directory` has no parent/student list API; library catalog API restricts read to `LIBRARY_CATALOG` roles; `notifications` cross-recipient `INSERT` supports billing/attendance alerts. |
+| Coarse Staff Policies (`4` overlaps above noted for API ABAC depth) | `announcements`, `admission_applications`, `invoices`, `payments` | DB allows a named staff role superset across reads/writes | API enforces stricter ABAC & workflow gates (`announcements`: Principal approval + Teacher `OWN_CLASSES`; `admission_applications`: Admissions create-only; `invoices`/`payments`: Maker-Checker thresholds). |
 
 ### 1.2 Trust-Proxy Deployment Assumption & Startup Fail-Closed Guard
 
@@ -57,7 +75,7 @@ All 6 internal system / anonymous public contexts run through `PrismaService.wit
 
 ---
 
-## 2. Digital Personal Data Protection Act, 2023 (India) — Compliance Note
+## 2. Digital Personal Data Protection Act, 2023 (India) — Technical Safeguards (Pending Legal Review)
 
 Schools processing student and staff personal data in India act as **Data Fiduciaries** under the **DPDP Act, 2023**. Children under 18 require heightened safeguards under **Section 9**:
 
@@ -75,7 +93,7 @@ Schools processing student and staff personal data in India act as **Data Fiduci
 5. **Security Safeguards & Breach Logging:**
    - Encryption at rest, RLS isolation, Argon2id hashing, token reuse detection, and immutable `audit_logs` provide technical safeguards; any detected token reuse or unauthorized access attempt generates a traceable security incident record.
 
-### 2.1 India TRAI / SMS DLT Compliance Requirements
+### 2.1 India TRAI / SMS DLT Integration Requirements (Pending DLT Registration & Legal Review)
 
 Any SMS notification sent to Indian mobile numbers in production must satisfy the Telecom Commercial Communications Customer Preference Regulations (**TCCCPR, 2018**) / **TRAI DLT** framework:
 
@@ -122,7 +140,9 @@ Do not open public issues for security vulnerabilities. Report issues privately 
 
 ---
 
-## 6. Data Retention, Backup Replay & Breach-Response Runbook (DPDP Act, India)
+- **Wiki Repository Secret Scanning (`gitleaks`):** Because GitHub hosts repository wikis in a separate `.wiki.git` repository that main-repo `.github/workflows/ci.yml` does not check out automatically, scan cloned wiki changes locally before every push (`gitleaks git . -v --redact` against the cloned wiki working tree) and store zero credentials, default demo passwords, TOTP secrets, or internal tunnel targets in wiki pages.
+
+## 6. Data Retention, Backup Replay & Breach-Response Runbook (Design Controls)
 
 - **Multi-Store Retention Windows:**
   - **PostgreSQL Operational Tables & Encrypted Backups (`pg_dump` / PITR):** Backups retain encrypted daily snapshots for `35` days (`docs/BACKUP_RESTORE.md`).
@@ -136,10 +156,10 @@ Do not open public issues for security vulnerabilities. Report issues privately 
   - Erasure requires a first reviewer (`APPROVE_ERASURE`), a legal-hold check (`students.legalHold`), a configurable grace period (`ERASURE_GRACE_PERIOD_DAYS=14`), and a **second distinct approver** (`COMPLETE`, Maker != Checker). Execution writes a structured `anonymisationManifest` and preserves statutory accounting ledgers (`retentionExceptions`).
 - **Post-Restore Erasure Re-Application Protocol:**
   1. **Quarantine Restore Target:** Bring restored PostgreSQL snapshot up offline without public ingress or active `sms-api` traffic.
-  2. **Replay Completed Erasure Manifest Ledger:** Extract all `data_privacy_requests` (`type = 'ERASURE'`, `status = 'COMPLETED'`, `anonymisationManifest`) completed *since the backup timestamp* (stored in the append-only erasure ledger / external audit archive) and re-execute transactional anonymization (`SYSTEM_PRIVACY`) + S3 object deletions before unblocking traffic.
+  2. **Replay Completed Erasure Manifest Ledger:** Extract all `data_privacy_requests` (`type = 'ERASURE'`, `status = 'COMPLETED'`, `anonymisationManifest`) completed _since the backup timestamp_ (stored in the append-only erasure ledger / external audit archive) and re-execute transactional anonymization (`SYSTEM_PRIVACY`) + S3 object deletions before unblocking traffic.
   3. **Verify & Sign Off:** Confirm scrubbed PII fields remain null/`Anonymized` and log `POST_RESTORE_ERASURE_REAPPLIED` in `audit_logs`.
-- **Breach-Response Runbook:**
-  1. **Contain (0–1h):** Rotate compromised secrets (`JWT_ACCESS_SECRET`, `COOKIE_SIGNING_SECRET`, `WEBHOOK_SECRET`), revoke all active sessions in `user_sessions` and Redis, and pause outbound queues if messaging abuse is suspected.
-  2. **Preserve & Investigate (1–6h):** Export tamper-evident `audit_logs`, inspect PostgreSQL RLS access logs and `reconciliation_exceptions`, and identify affected data principals and categories.
-  3. **Notify (<= 72h per DPDP Act / Cert-In):** Notify the Data Protection Board of India and affected parents/guardians/staff with clear factual scope, mitigation taken, and protective guidance; log notification completion in the incident record.
-  4. **Remediate & Close:** Patch root cause, add regression E2E test, and require `PRINCIPAL` + `SUPER_ADMIN` sign-off before lifting incident lock.
+- **Breach-Response Runbook ([docs/OPERATIONS_RUNBOOK.md §5](docs/OPERATIONS_RUNBOOK.md#5-incident--breach-response-runbook)):**
+  1. **Contain (`0–60m`):** Rotate compromised secrets (`JWT_ACCESS_SECRET`, `CSRF_SECRET`, `RAZORPAY_WEBHOOK_SECRET`), revoke active sessions in `user_sessions` and Redis, and pause affected BullMQ queues if abuse is suspected.
+  2. **Preserve & Investigate (`1–6h`):** Snapshot immutable `audit_logs`, Pino logs (redacted PII), `reconciliation_exceptions`, and `payment_webhook_events`, and quantify affected Data Principals and fields.
+  3. **Notify (`[LEGAL REVIEW PLACEHOLDER]`):** Notify CERT-In, the Data Protection Board of India (DPDP Act, 2023), and affected parents/guardians/staff in accordance with statutory timelines approved by legal counsel prior to go-live (`[LEGAL REVIEW PLACEHOLDER — see docs/OPERATIONS_RUNBOOK.md §5.4]`).
+  4. **Remediate & Close:** Patch root cause, add regression test coverage, replay `reapply-erasure-manifest.ts` if restoring from backup, and require `PRINCIPAL` + Security Lead sign-off before closure.

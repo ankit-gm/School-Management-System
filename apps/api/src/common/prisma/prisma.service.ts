@@ -33,11 +33,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         throw new Error(`Invalid RLS role code format: ${code}`);
       }
     }
-    return this.$transaction(async (tx) => {
-      const rolesCsv = actor.roleCodes.join(',');
-      await tx.$executeRaw`SELECT set_config('app.user_id', ${actor.userId}, true)`;
-      await tx.$executeRaw`SELECT set_config('app.role_codes', ${rolesCsv}, true)`;
-      return fn(tx);
-    });
+    return this.$transaction(
+      async (tx) => {
+        const rolesCsv = actor.roleCodes.join(',');
+        await tx.$executeRaw`SELECT set_config('app.user_id', ${actor.userId}, true)`;
+        await tx.$executeRaw`SELECT set_config('app.role_codes', ${rolesCsv}, true)`;
+        return fn(tx);
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
   }
 }

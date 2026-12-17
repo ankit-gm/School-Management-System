@@ -9,6 +9,7 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
 import type { AppEnv } from './common/config/env.config';
+import { registerRootProbes } from './common/health/register-root-probes';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -20,6 +21,7 @@ async function bootstrap(): Promise<void> {
   app.set('trust proxy', 1);
 
   app.setGlobalPrefix('api/v1');
+  registerRootProbes(app);
 
   app.use((req: Request & { requestId?: string }, res: Response, next: NextFunction) => {
     const reqId = (req.headers['x-request-id'] as string) || randomUUID();

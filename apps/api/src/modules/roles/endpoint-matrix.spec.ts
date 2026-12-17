@@ -75,6 +75,7 @@ const EXPECTED_PUBLIC_ROUTES = new Set<string>([
   'POST /api/v1/auth/accept-invite',
   'GET /api/v1/health/live',
   'GET /api/v1/health/ready',
+  'GET /api/v1/health/metrics',
   'GET /api/v1/admissions/public/captcha',
   'POST /api/v1/admissions/public/otp/request',
   'POST /api/v1/admissions/public/otp/verify',
