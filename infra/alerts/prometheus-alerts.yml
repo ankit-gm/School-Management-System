@@ -68,6 +68,20 @@ groups:
           summary: "Audit log persistence failed (fail-closed enforced)"
           description: "One or more audit_logs inserts failed and triggered fail-closed action abort."
 
+      - alert: SmsAuditExportMissed
+        expr: |
+          (sms_audit_last_export_timestamp_seconds == 0)
+          or ((time() - sms_audit_last_export_timestamp_seconds) > 93600)
+          or increase(sms_audit_export_failures_total[24h]) > 0
+        for: 15m
+        labels:
+          severity: critical
+          team: security
+        annotations:
+          summary: "Daily audit-chain export missed or failed (>26h since last verified export)"
+          description: "AuditExportProcessor has not completed a verified hash-chain archive export within 26 hours or recorded a failure. Verify Redis/BullMQ worker health and AUDIT_ARCHIVE_DIR storage."
+          runbook: "docs/OPERATIONS_RUNBOOK.md#alert-response-playbooks"
+
       - alert: SmsPostgresConnectionSaturation
         expr: (sms_db_pool_active_connections / clamp_min(sms_db_max_connections, 1)) > 0.8
         for: 3m

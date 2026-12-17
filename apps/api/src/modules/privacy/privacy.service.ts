@@ -45,6 +45,7 @@ const DSAR_RATE_LIMIT_PER_WINDOW = 5;
 export class PrivacyService {
   private readonly erasureGraceDays: number;
   private readonly erasureLedgerPath?: string;
+  private readonly erasureLedgerHmacSecret: string;
 
   constructor(
     private readonly repo: PrivacyRepository,
@@ -57,6 +58,9 @@ export class PrivacyService {
     this.erasureGraceDays = config.get('ERASURE_GRACE_PERIOD_DAYS', { infer: true });
     this.erasureLedgerPath =
       config.get('ERASURE_LEDGER_PATH', { infer: true }) ?? process.env['ERASURE_LEDGER_PATH'];
+    this.erasureLedgerHmacSecret =
+      config.get('ERASURE_LEDGER_HMAC_SECRET', { infer: true }) ??
+      config.get('BLIND_INDEX_HMAC_SECRET', { infer: true });
   }
 
   listDsarRequests(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
@@ -458,6 +462,7 @@ export class PrivacyService {
         targetUserId: dsar.targetUserId,
         targetStudentId: dsar.targetStudentId,
         executedAt: updated.completedAt?.toISOString() ?? new Date().toISOString(),
+        hmacSecret: process.env['ERASURE_LEDGER_HMAC_SECRET'] ?? this.erasureLedgerHmacSecret,
       });
     }
 

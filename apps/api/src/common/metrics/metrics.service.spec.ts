@@ -9,6 +9,11 @@ describe('MetricsService Prometheus exposition', () => {
     const mockRedisClient = {
       llen: vi.fn().mockResolvedValue(7),
       zcard: vi.fn().mockResolvedValue(2),
+      get: vi.fn(async (key: string) => {
+        if (key === 'metrics:audit_export:last_success_ts') return '1797500000';
+        if (key === 'metrics:audit_export:failures') return '1';
+        return null;
+      }),
     };
     const mockRedis = { getClient: () => mockRedisClient };
 
@@ -42,8 +47,11 @@ describe('MetricsService Prometheus exposition', () => {
     expect(text).toContain('sms_reconciliation_exceptions_open 3');
     expect(text).toContain('sms_db_pool_active_connections 14');
     expect(text).toContain('sms_db_max_connections 100');
+    expect(text).toContain('sms_audit_last_export_timestamp_seconds 1797500000');
+    expect(text).toContain('sms_audit_export_failures_total 1');
     expect(text).toContain('sms_bullmq_queue_waiting{queue="notifications"} 11');
     expect(text).toContain('sms_bullmq_queue_failed{queue="fees-reconciliation"} 2');
+    expect(text).toContain('sms_bullmq_queue_waiting{queue="audit-export"} 11');
   });
 
   it('guarantees zero UUIDs, emails, phone numbers, query strings, or student/user IDs appear in Prometheus metric labels', async () => {

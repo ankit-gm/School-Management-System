@@ -105,3 +105,26 @@ Executed against compiled production NestJS bundle (`NODE_ENV=test`, `connection
 | **API CPU Contention (Argon2id)** | Single-process Node.js + local Postgres competing on same Mac CPU (`Login Storm`: `37.5 req/s`) | Horizontal scaling of stateless API replicas behind load balancer to meet institutional login burst targets (Argon2id is intentionally CPU/memory-hard per OWASP) |
 | **External Gateway & Queue Latency** | Local Razorpay test stub (`rzp_test_placeholder`) & Redis on `localhost` | Live Razorpay Sandbox HTTP round-trips (network RTT ~80–250ms), Mailpit/SES SMTP throughput, and BullMQ worker backlog drain under sustained absentee alerts |
 | **Network & TLS Overhead** | Loopback HTTP (`127.0.0.1:4200`) | Reverse-proxy TLS termination (TLS 1.3 handshake + HTTP/2 multiplexing + real internet RTT) |
+
+---
+
+## 6. Post-Hardening Re-Benchmark With Audit SHA-256 Hash Chain & Hardened RLS (`2026-12-17`)
+
+Re-executed all four load scenarios via `apps/api/prisma/run-load-benchmarks.ts` (`autocannon`, `8s` sustained windows against `sms_bench` as non-owner `sms_app` with `FORCE RLS`, isolated Redis DB `3`, distinct `X-Forwarded-For` per simulated actor) **after** enabling the synchronous `audit_logs` SHA-256 hash-chain trigger (`pg_advisory_xact_lock`) and role-scoped `guardians`/`audit_logs` RLS policies.
+
+### Hotspot Found & Fixed During Re-Run
+- **Symptom on Initial Re-Run:** `3a` (`GET /fees/invoices?limit=20`, `c=30`) suffered `50.00%` timeouts (`p50=2018ms`, `p95=7993ms`, `3.5 req/s`) and `3b` (`POST /fees/invoices/:id/razorpay-order`) degraded to `0.13 req/s` (`7959ms`).
+- **Root Cause (`psql` timing + `pg_policies` inspection):** Hardening `guardians_select_policy` introduced a 6-table `TEACHER` branch (`student_guardians -> student_enrollments -> class_sections -> staff_profiles -> class_subject_teachers`). Because `students`, `invoices`, `payments`, `credit_notes`, and `receipts` queried `guardians` inline without `SECURITY DEFINER`, PostgreSQL expanded that multi-table RLS AST recursively across all 5 child queries in `listInvoices` (`receipts` alone burned `347.4ms`, `credit_notes` `114.5ms`, `payments` `53.4ms`; total `577ms` uncontended per call).
+- **Fix (`20261217140000_rls_fee_initplan_helpers`):** Added pinned-`search_path` (`public, pg_temp`) `SECURITY DEFINER STABLE` helper functions `sms_is_student_parent_or_self(text)`, `sms_can_access_invoice(text)`, and `sms_can_access_payment(text)` and rewrote `students_select_policy`, `invoices_select_policy`, `payments_select_policy`, `payments_insert_policy`, `credit_notes_select_policy`, and `receipts_select_policy` with `(SELECT ...)` InitPlan wrappers. Verified zero cross-role regressions via `rls-snapshot.e2e-spec.ts` (`3/3`), `fees.e2e-spec.ts` (`6/6`), and `audit-chain.e2e-spec.ts` (`3/3`, including `pg_proc.proconfig` `search_path` pinning).
+
+### Before vs. After Comparison (Active Audit Hash Chain vs. Item 4 Baseline)
+
+| Scenario | Item 4 Baseline | Initial Post-Hardening (Before `140000`) | Post-Fix (`20261217140000` + Hash Chain) | Error Rate |
+| --- | --- | --- | --- | --- |
+| **1. Morning Attendance** (`c=25`, 40 students/req) | `125.0 req/s`, p50 `229.8ms`, p95 `1005.4ms` | `49.4 req/s`, p50 `386ms`, p95 `1319ms`, p99 `1428ms` | **`144.8 req/s`**, p50 **`144ms`**, p95 **`482ms`**, p99 **`600ms`** (`1158` ok) | **0.00%** |
+| **2. Report-Card Publication** (`c=50`, `?limit=20`) | `500.0 req/s`, p50 `153.8ms`, p95 `204.5ms` | `201.5 req/s`, p50 `199ms`, p95 `925ms`, p99 `1171ms` | **`190.9 req/s`**, p50 **`248ms`**, p95 **`385ms`**, p99 **`462ms`** (`1527` ok) | **0.00%** |
+| **3a. Fee Invoice List** (`c=30`, `?limit=20`) | `187.5 req/s`, p50 `132.4ms`, p95 `719.8ms` | `3.5 req/s`, p50 `2018ms`, p95 `7993ms` (**50.00% err**) | **`21.5 req/s`**, p50 **`1221ms`**, p95 **`2834ms`**, p99 **`3390ms`** (`172` ok) | **0.00%** |
+| **3b. Razorpay Order Creation** (`c=10`) | `62.5 req/s`, p50 `289.7ms`, p95 `688.6ms` | `0.13 req/s`, p50 `7959ms` (`1` ok) | **`28.6 req/s`**, p50 **`245ms`**, p95 **`1535ms`**, p99 **`1646ms`** (`229` ok) | **0.00%** |
+| **4. Login Storm** (`c=20`, Argon2id + Audit Chain) | `37.5 req/s`, p50 `585.0ms`, p95 `958.9ms` | `34.3 req/s`, p50 `556ms`, p95 `763ms`, p99 `811ms` | **`34.0 req/s`**, p50 **`528ms`**, p95 **`1097ms`**, p99 **`1141ms`** (`272` ok) | **0.00%** |
+
+> **Note:** `AuditService.log()` hash-chain advisory lock (`pg_advisory_xact_lock(78901234)`) adds zero failures across 20-way concurrent writes (`audit-chain.e2e-spec.ts`) and `0.00%` error rate under sustained attendance/login/order load. Remaining `3a` latency under 30 concurrent `listInvoices` calls reflects Prisma's multi-table `include` (`student` + `lineItems` + `creditNotes` + `payments` + `receipt`) plus `students.guardians` `scopeWhere` filtering when paginated at 20 invoices/parent on a single local Node worker.

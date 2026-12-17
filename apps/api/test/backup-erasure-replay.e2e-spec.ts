@@ -107,15 +107,29 @@ describe('Encrypted Old-Backup Restore + External Erasure Ledger Replay (E2E)', 
         ),
       ).toThrow();
 
-      // 4. Simulate erasure occurring AFTER T0 (at T1 > T0): appended ONLY to external append-only NDJSON ledger
+      // 4. Simulate erasure occurring AFTER T0 (at T1 > T0): appended ONLY to external append-only pseudonymous NDJSON ledger
+      const hmacSecret =
+        process.env['ERASURE_LEDGER_HMAC_SECRET'] ??
+        process.env['BLIND_INDEX_HMAC_SECRET'] ??
+        'local_dev_hmac_secret_for_blind_index';
       appendExternalErasureLedger(ledgerPath, {
         dsarId: '00000000-0000-0000-0000-000000000777',
         targetUserId: target.userId!,
         targetStudentId: target.id,
         executedAt: new Date().toISOString(),
+        hmacSecret,
       });
+      const rawLedgerText = readFileSync(ledgerPath, 'utf8');
+      expect(rawLedgerText).not.toContain(target.id);
+      expect(rawLedgerText).not.toContain(target.userId!);
+      expect(rawLedgerText).not.toContain('Kabir');
+      expect(rawLedgerText).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+
       const parsedLedger = readExternalErasureLedger(ledgerPath);
       expect(parsedLedger).toHaveLength(1);
+      expect(parsedLedger[0]!.version).toBe('dpdp-erasure-ledger-v2');
+      expect(parsedLedger[0]!.subjectUserHash).toMatch(/^[a-f0-9]{64}$/);
+      expect(parsedLedger[0]!.subjectStudentHash).toMatch(/^[a-f0-9]{64}$/);
       expect(parsedLedger[0]!.recordHash).toMatch(/^[a-f0-9]{64}$/);
 
       // 5. Restore OLD T0 backup into scratch DB and replay external erasure ledger
@@ -126,6 +140,7 @@ describe('Encrypted Old-Backup Restore + External Erasure Ledger Replay (E2E)', 
           env: {
             ...process.env,
             BACKUP_ENCRYPTION_KEY: backupPassphrase,
+            BLIND_INDEX_HMAC_SECRET: hmacSecret,
             DIRECT_ADMIN_URL: maintUrl,
           },
           encoding: 'utf8',

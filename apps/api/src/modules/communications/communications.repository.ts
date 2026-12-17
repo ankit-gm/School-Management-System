@@ -304,6 +304,53 @@ export class CommunicationsRepository {
     );
   }
 
+  async markNotificationFailed(notificationId: string) {
+    await this.prisma.withRlsContext(
+      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_NOTIF_WORKER'] },
+      (tx) =>
+        tx.notification.updateMany({
+          where: { id: notificationId },
+          data: { deliveryStatus: 'FAILED' },
+        }),
+    );
+  }
+
+  async updateDeliveryStatusByProviderMessageId(
+    providerMessageId: string,
+    deliveryStatus: 'SENT' | 'FAILED',
+  ): Promise<number> {
+    return this.prisma.withRlsContext(
+      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_NOTIF_WORKER'] },
+      async (tx) => {
+        const res = await tx.notification.updateMany({
+          where: { providerMessageId },
+          data: { deliveryStatus },
+        });
+        return res.count;
+      },
+    );
+  }
+
+  async findNotificationRecipientPhone(notificationId: string): Promise<string | null> {
+    return this.prisma.withRlsContext(
+      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_NOTIF_WORKER'] },
+      async (tx) => {
+        const row = await tx.notification.findUnique({
+          where: { id: notificationId },
+          select: {
+            recipientUser: {
+              select: {
+                phone: true,
+                guardian: { select: { phone: true } },
+              },
+            },
+          },
+        });
+        return row?.recipientUser?.guardian?.phone ?? row?.recipientUser?.phone ?? null;
+      },
+    );
+  }
+
   async getMyPreferences(actor: RlsActorContext) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const pref = await tx.notificationPreference.findUnique({

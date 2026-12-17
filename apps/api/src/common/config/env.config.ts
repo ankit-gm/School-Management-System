@@ -43,6 +43,32 @@ const envSchema = z.object({
   SMTP_HOST: z.string().min(1).default('localhost'),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
   SMTP_FROM: z.string().email().default('no-reply@school.local'),
+  MAIL_PROVIDER: z.enum(['sandbox', 'smtp_tls', 'http_api']).default('sandbox'),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_TLS: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  SMTP_TLS_REJECT_UNAUTHORIZED: z
+    .string()
+    .optional()
+    .transform((v) => v !== 'false'),
+  MAIL_API_URL: z.string().url().optional(),
+  MAIL_API_KEY: z.string().optional(),
+
+  SMS_PROVIDER: z.enum(['sandbox', 'trai_dlt_http']).default('sandbox'),
+  SMS_API_URL: z.string().url().optional(),
+  SMS_API_KEY: z.string().optional(),
+  SMS_DLT_ENTITY_ID: z.string().optional(),
+  SMS_DLT_SENDER_ID: z.string().optional(),
+  SMS_DLT_TEMPLATE_OTP: z.string().default('1107000000000000001'),
+  SMS_DLT_TEMPLATE_NOTICE: z.string().default('1107000000000000002'),
+  SMS_DLT_TEMPLATE_INVITE: z.string().default('1107000000000000003'),
+
+  COMM_WEBHOOK_SECRET: z.string().min(16).default('dev-comm-webhook-secret-change-me'),
+  COMM_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(5000),
+
   CAPTCHA_SECRET: z.string().min(16).default('dev-captcha-hmac-secret-change-me'),
   CAPTCHA_PROVIDER: z.enum(['builtin_hmac', 'turnstile', 'hcaptcha']).default('builtin_hmac'),
   CLAMAV_HOST: z.string().optional(),
@@ -51,6 +77,9 @@ const envSchema = z.object({
   REJECTED_APPLICATION_RETENTION_DAYS: z.coerce.number().int().min(1).default(90),
   ERASURE_GRACE_PERIOD_DAYS: z.coerce.number().int().min(1).max(90).default(14),
   ERASURE_LEDGER_PATH: z.string().min(1).optional(),
+  ERASURE_LEDGER_HMAC_SECRET: z.string().min(16).optional(),
+  AUDIT_ARCHIVE_DIR: z.string().min(1).optional(),
+  AUDIT_EXPORT_CRON: z.string().min(5).default('15 2 * * *'),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });

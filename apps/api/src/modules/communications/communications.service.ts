@@ -7,7 +7,9 @@ import {
   HttpStatus,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import {
   ACTIONS,
@@ -50,6 +52,7 @@ const SENDER_RATE_LIMIT_PER_MINUTE = 10;
 @Injectable()
 export class CommunicationsService {
   private readonly retentionDays: number;
+  private readonly commWebhookSecret: string;
 
   constructor(
     private readonly repo: CommunicationsRepository,
@@ -60,6 +63,110 @@ export class CommunicationsService {
     @InjectQueue('notifications') private readonly notificationsQueue: Queue,
   ) {
     this.retentionDays = config.get('MESSAGE_RETENTION_DAYS', { infer: true });
+    this.commWebhookSecret = config.get('COMM_WEBHOOK_SECRET', { infer: true });
+  }
+
+  private async verifyDeliveryWebhookSignature(
+    rawBody: Buffer,
+    signatureHeader: string | undefined,
+  ): Promise<void> {
+    const providedHex = (signatureHeader ?? '').trim().replace(/^sha256=/i, '').toLowerCase();
+    const expectedHex = createHmac('sha256', this.commWebhookSecret)
+      .update(rawBody)
+      .digest('hex')
+      .toLowerCase();
+
+    const providedBuf = Buffer.from(providedHex, 'utf8');
+    const expectedBuf = Buffer.from(expectedHex, 'utf8');
+    if (
+      providedBuf.length === 0 ||
+      providedBuf.length !== expectedBuf.length ||
+      !timingSafeEqual(providedBuf, expectedBuf)
+    ) {
+      await this.audit
+        .log({
+          action: 'COMM_DELIVERY_CALLBACK_REJECTED',
+          resource: RESOURCES.ANNOUNCEMENTS,
+          status: 'DENIED',
+          metadata: { reason: 'invalid_hmac_signature' },
+        })
+        .catch(() => undefined);
+      throw new UnauthorizedException({
+        code: ERROR_CODES.UNAUTHORIZED,
+        message: 'Invalid delivery callback signature',
+      });
+    }
+  }
+
+  async handleDeliveryCallbackRaw(
+    rawBody: Buffer,
+    signatureHeader: string | undefined,
+    schema: {
+      safeParse: (input: unknown) =>
+        | { success: true; data: { providerMessageId: string; event: 'DELIVERED' | 'FAILED' | 'BOUNCED'; reasonCode?: string } }
+        | { success: false };
+    },
+  ): Promise<{ received: true; updatedCount: number; status: 'SENT' | 'FAILED' }> {
+    await this.verifyDeliveryWebhookSignature(rawBody, signatureHeader);
+
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Invalid JSON payload for delivery callback',
+      });
+    }
+    const validated = schema.safeParse(parsedJson);
+    if (!validated.success) {
+      throw new BadRequestException({
+        code: ERROR_CODES.VALIDATION_ERROR,
+        message: 'Invalid delivery callback schema',
+      });
+    }
+
+    return this.applyDeliveryCallbackStatus(validated.data);
+  }
+
+  async handleDeliveryCallback(
+    rawBody: Buffer,
+    signatureHeader: string | undefined,
+    payload: {
+      providerMessageId: string;
+      event: 'DELIVERED' | 'FAILED' | 'BOUNCED';
+      reasonCode?: string;
+    },
+  ): Promise<{ received: true; updatedCount: number; status: 'SENT' | 'FAILED' }> {
+    await this.verifyDeliveryWebhookSignature(rawBody, signatureHeader);
+    return this.applyDeliveryCallbackStatus(payload);
+  }
+
+  private async applyDeliveryCallbackStatus(payload: {
+    providerMessageId: string;
+    event: 'DELIVERED' | 'FAILED' | 'BOUNCED';
+    reasonCode?: string;
+  }): Promise<{ received: true; updatedCount: number; status: 'SENT' | 'FAILED' }> {
+    const mappedStatus: 'SENT' | 'FAILED' = payload.event === 'DELIVERED' ? 'SENT' : 'FAILED';
+    const updatedCount = await this.repo.updateDeliveryStatusByProviderMessageId(
+      payload.providerMessageId,
+      mappedStatus,
+    );
+
+    await this.audit.log({
+      action: 'COMM_DELIVERY_CALLBACK_PROCESSED',
+      resource: RESOURCES.ANNOUNCEMENTS,
+      resourceId: payload.providerMessageId,
+      status: 'SUCCESS',
+      metadata: {
+        event: payload.event,
+        mappedStatus,
+        updatedCount,
+        ...(payload.reasonCode ? { reasonCode: payload.reasonCode } : {}),
+      },
+    });
+
+    return { received: true, updatedCount, status: mappedStatus };
   }
 
   listAnnouncements(actor: AuthenticatedUser, query?: Partial<PaginationQuery>) {
@@ -509,14 +616,23 @@ export class CommunicationsService {
           .catch(() => undefined);
       }
       await this.notificationsQueue
-        .add('communications-dispatch', {
-          notificationId: notif.id,
-          recipientEmail: rec?.email ?? null,
-          recipientHasPhone: Boolean(rec?.phone),
-          channel: notif.channel,
-          title,
-          body,
-        })
+        .add(
+          'communications-dispatch',
+          {
+            notificationId: notif.id,
+            recipientEmail: rec?.email ?? null,
+            recipientHasPhone: Boolean(rec?.phone),
+            channel: notif.channel,
+            title,
+            body,
+          },
+          {
+            attempts: 4,
+            backoff: { type: 'exponential', delay: 5000 },
+            removeOnComplete: 500,
+            removeOnFail: 500,
+          },
+        )
         .catch(() => undefined);
     }
 

@@ -8,12 +8,15 @@ const MONITORED_QUEUES = [
   'fees-reconciliation',
   'reports-export',
   'privacy-retention',
+  'audit-export',
 ] as const;
 
 export interface LiveGaugeSnapshot {
   dbActiveConnections: number;
   dbMaxConnections: number;
   openReconciliationExceptions: number;
+  auditLastExportTimestampSeconds: number;
+  auditExportFailures: number;
   queues: Record<string, { waiting: number; failed: number }>;
 }
 
@@ -138,10 +141,25 @@ export class MetricsService {
       }
     }
 
+    let auditLastExportTimestampSeconds = 0;
+    let auditExportFailures = 0;
+    try {
+      const [rawTs, rawFailures] = await Promise.all([
+        typeof client.get === 'function' ? client.get('metrics:audit_export:last_success_ts') : null,
+        typeof client.get === 'function' ? client.get('metrics:audit_export:failures') : null,
+      ]);
+      auditLastExportTimestampSeconds = rawTs ? Number(rawTs) || 0 : 0;
+      auditExportFailures = rawFailures ? Number(rawFailures) || 0 : 0;
+    } catch {
+      // Fall back gracefully if Redis read fails
+    }
+
     return {
       dbActiveConnections,
       dbMaxConnections,
       openReconciliationExceptions,
+      auditLastExportTimestampSeconds,
+      auditExportFailures,
       queues,
     };
   }
@@ -195,6 +213,12 @@ export class MetricsService {
       '# HELP sms_db_max_connections Configured PostgreSQL max_connections ceiling.',
       '# TYPE sms_db_max_connections gauge',
       `sms_db_max_connections ${gauges.dbMaxConnections}`,
+      '# HELP sms_audit_last_export_timestamp_seconds Unix epoch seconds of the most recent verified audit-chain export.',
+      '# TYPE sms_audit_last_export_timestamp_seconds gauge',
+      `sms_audit_last_export_timestamp_seconds ${gauges.auditLastExportTimestampSeconds}`,
+      '# HELP sms_audit_export_failures_total Total failed scheduled audit-chain export runs.',
+      '# TYPE sms_audit_export_failures_total counter',
+      `sms_audit_export_failures_total ${gauges.auditExportFailures}`,
       '# HELP sms_bullmq_queue_waiting Queued/delayed jobs waiting in BullMQ.',
       '# TYPE sms_bullmq_queue_waiting gauge',
       '# HELP sms_bullmq_queue_failed Failed jobs retained in BullMQ.',

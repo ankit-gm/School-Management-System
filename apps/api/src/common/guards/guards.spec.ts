@@ -643,7 +643,19 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
         guardEmptyPolicies.canActivate({
           getHandler: () => handler,
           getClass: () => cls,
-          switchToHttp: () => ({ getRequest: () => ({}) }),
+          switchToHttp: () => ({
+            getRequest: () => ({
+              user: {
+                userId: 'u-empty',
+                email: 'u@school.local',
+                sessionId: 's1',
+                roleCodes: ['TEACHER'],
+                permissions: [],
+                mfaVerified: true,
+                tokenPurpose: 'access',
+              },
+            }),
+          }),
         } as unknown as ExecutionContext),
         ForbiddenException,
         ERROR_CODES.FORBIDDEN,

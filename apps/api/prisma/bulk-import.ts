@@ -1,5 +1,16 @@
-import { createCipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createCipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 import { PrismaClient, type Gender, type RelationshipType } from '@prisma/client';
 import * as argon2 from 'argon2';
@@ -24,6 +35,9 @@ export interface RollbackManifest {
   batchId: string;
   entity: ImportEntityType;
   actorUserId: string;
+  actorEmail: string;
+  actorRoles: string[];
+  sourceCsvSha256: string;
   executedAt: string;
   createdIds: {
     consentIds: string[];
@@ -42,6 +56,8 @@ export interface BulkImportResult {
   batchId: string;
   entity: ImportEntityType;
   dryRun: boolean;
+  sourceCsvSha256: string;
+  actorEmail: string;
   totalRows: number;
   validRows: number;
   importedRows: number;
@@ -49,6 +65,27 @@ export interface BulkImportResult {
   errors: ImportRowError[];
   rollbackManifestPath?: string;
   errorReportPath?: string;
+}
+
+export function shredSourceCsvFile(filePath: string): void {
+  if (!existsSync(filePath)) return;
+  const size = statSync(filePath).size;
+  if (size > 0) {
+    const fd = openSync(filePath, 'r+');
+    try {
+      const zeroBuf = Buffer.alloc(Math.min(size, 65_536), 0);
+      let offset = 0;
+      while (offset < size) {
+        const len = Math.min(zeroBuf.length, size - offset);
+        writeSync(fd, zeroBuf, 0, len, offset);
+        offset += len;
+      }
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  }
+  unlinkSync(filePath);
 }
 
 const studentCsvRowSchema = z.object({
@@ -185,27 +222,51 @@ export async function executeBulkImport(
   },
 ): Promise<BulkImportResult> {
   const batchId = options.batchId ?? `import-${randomUUID().slice(0, 8)}`;
+  const sourceCsvSha256 = createHash('sha256').update(options.csvContent, 'utf8').digest('hex');
   const rawRows = parseCsvRecords(options.csvContent);
   const errors: ImportRowError[] = [];
 
   const actor = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.user_id', '00000000-0000-0000-0000-000000000000', true)`;
-    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SUPER_ADMIN,PRINCIPAL', true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SYSTEM_AUTH', true)`;
     return tx.user.findUnique({
       where: { email: options.actorEmail },
-      select: { id: true, email: true },
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        deletedAt: true,
+        userRoles: {
+          include: {
+            role: { select: { code: true } },
+          },
+        },
+      },
     });
   });
 
-  if (!actor) {
-    throw new Error(`Import actor email "${options.actorEmail}" not found`);
+  if (!actor || actor.deletedAt !== null || actor.status !== 'ACTIVE') {
+    throw new Error(`Import actor email "${options.actorEmail}" not found or inactive`);
   }
+
+  const actorRoles = actor.userRoles
+    .map((ur) => ur.role.code)
+    .filter((code) => code.length > 0);
+  if (!actorRoles.includes('PRINCIPAL') && !actorRoles.includes('SUPER_ADMIN')) {
+    throw new Error(
+      `Unauthorized bulk import operator "${options.actorEmail}": active PRINCIPAL or SUPER_ADMIN role required`,
+    );
+  }
+  const actorRoleCodesCsv = actorRoles.join(',');
 
   const manifest: RollbackManifest = {
     version: 'sms-bulk-import-v1',
     batchId,
     entity: options.entity,
     actorUserId: actor.id,
+    actorEmail: actor.email,
+    actorRoles,
+    sourceCsvSha256,
     executedAt: new Date().toISOString(),
     createdIds: {
       consentIds: [],
@@ -275,7 +336,7 @@ export async function executeBulkImport(
     await prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.user_id', ${actor.id}, true)`;
-        await tx.$executeRaw`SELECT set_config('app.role_codes', 'SUPER_ADMIN,PRINCIPAL,ADMISSIONS', true)`;
+        await tx.$executeRaw`SELECT set_config('app.role_codes', ${actorRoleCodesCsv}, true)`;
 
         for (const { rowNumber, data } of validatedRows) {
           const existing = await tx.student.findUnique({
@@ -438,7 +499,7 @@ export async function executeBulkImport(
         for (const issue of parsed.error.issues) {
           errors.push({
             rowNumber,
-            identifier: raw['employeeCode'] || raw['email'] || `row-${rowNumber}`,
+            identifier: raw['employeeCode'] || `row-${rowNumber}`,
             field: issue.path.join('.') || 'row',
             code: 'VALIDATION_ERROR',
             message: issue.message,
@@ -468,7 +529,7 @@ export async function executeBulkImport(
     await prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.user_id', ${actor.id}, true)`;
-        await tx.$executeRaw`SELECT set_config('app.role_codes', 'SUPER_ADMIN,PRINCIPAL', true)`;
+        await tx.$executeRaw`SELECT set_config('app.role_codes', ${actorRoleCodesCsv}, true)`;
 
         for (const { rowNumber, data } of validatedRows) {
           const dupUser = await tx.user.findUnique({ where: { email: data.email }, select: { id: true } });
@@ -563,20 +624,33 @@ export async function executeBulkImport(
 
   const importedRows = !options.dryRun && errors.length === 0 ? validCount : 0;
 
-  // Persist structured error report if requested
+  // Persist structured error report if requested (0o600, no PII values in report)
   if (options.errorReportPath) {
     mkdirSync(dirname(options.errorReportPath), { recursive: true });
     writeFileSync(
       options.errorReportPath,
-      JSON.stringify({ batchId, dryRun: options.dryRun, errors }, null, 2),
-      'utf8',
+      JSON.stringify(
+        {
+          batchId,
+          dryRun: options.dryRun,
+          sourceCsvSha256,
+          actorEmail: actor.email,
+          errors,
+        },
+        null,
+        2,
+      ),
+      { encoding: 'utf8', mode: 0o600 },
     );
   }
 
-  // Persist rollback manifest on committed runs
+  // Persist rollback manifest on committed runs (0o600)
   if (options.rollbackManifestPath && importedRows > 0) {
     mkdirSync(dirname(options.rollbackManifestPath), { recursive: true });
-    writeFileSync(options.rollbackManifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+    writeFileSync(options.rollbackManifestPath, JSON.stringify(manifest, null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
   }
 
   // Record audit entry under blind INSERT-only SYSTEM_AUDIT context
@@ -592,6 +666,9 @@ export async function executeBulkImport(
     const meta = JSON.stringify({
       batchId,
       entity: options.entity,
+      actorEmail: actor.email,
+      actorRoles,
+      sourceCsvSha256,
       totalRows: rawRows.length,
       validRows: validCount,
       importedRows,
@@ -605,7 +682,7 @@ export async function executeBulkImport(
         gen_random_uuid()::text,
         ${actor.id},
         ${actor.email},
-        'PRINCIPAL',
+        ${actorRoleCodesCsv},
         ${action},
         ${options.entity},
         ${batchId},
@@ -620,6 +697,8 @@ export async function executeBulkImport(
     batchId,
     entity: options.entity,
     dryRun: options.dryRun,
+    sourceCsvSha256,
+    actorEmail: actor.email,
     totalRows: rawRows.length,
     validRows: validCount,
     importedRows,
@@ -636,13 +715,40 @@ export async function rollbackBulkImport(
   prisma: PrismaClient,
   manifest: RollbackManifest,
 ): Promise<{ batchId: string; removedStudents: number; removedStaff: number }> {
+  if (!manifest.actorUserId || manifest.actorUserId === '00000000-0000-0000-0000-000000000000') {
+    throw new Error('Rollback manifest requires a valid non-system operator actorUserId');
+  }
+
+  const verifiedActor = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.user_id', '00000000-0000-0000-0000-000000000000', true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SYSTEM_AUTH', true)`;
+    return tx.user.findUnique({
+      where: { id: manifest.actorUserId },
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        deletedAt: true,
+        userRoles: { include: { role: { select: { code: true } } } },
+      },
+    });
+  });
+  if (!verifiedActor || verifiedActor.deletedAt !== null || verifiedActor.status !== 'ACTIVE') {
+    throw new Error(`Rollback operator "${manifest.actorUserId}" not found or inactive`);
+  }
+  const actorRoles = verifiedActor.userRoles.map((ur) => ur.role.code).filter((c) => c.length > 0);
+  if (!actorRoles.includes('PRINCIPAL') && !actorRoles.includes('SUPER_ADMIN')) {
+    throw new Error(`Unauthorized rollback operator "${verifiedActor.email}"`);
+  }
+  const actorRoleCodesCsv = actorRoles.join(',');
+
   let removedStudents = 0;
   let removedStaff = 0;
 
   await prisma.$transaction(
     async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.user_id', ${manifest.actorUserId}, true)`;
-      await tx.$executeRaw`SELECT set_config('app.role_codes', 'SUPER_ADMIN,PRINCIPAL,ADMISSIONS', true)`;
+      await tx.$executeRaw`SELECT set_config('app.user_id', ${verifiedActor.id}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.role_codes', ${actorRoleCodesCsv}, true)`;
 
       if (manifest.createdIds.studentIds.length > 0) {
         const invCount = await tx.invoice.count({
@@ -695,21 +801,25 @@ export async function rollbackBulkImport(
   );
 
   await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.user_id', ${manifest.actorUserId}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${verifiedActor.id}, true)`;
     await tx.$executeRaw`SELECT set_config('app.role_codes', 'SYSTEM_AUDIT', true)`;
     const meta = JSON.stringify({
       batchId: manifest.batchId,
+      actorEmail: verifiedActor.email,
+      actorRoles,
+      sourceCsvSha256: manifest.sourceCsvSha256,
       removedStudents,
       removedStaff,
     });
     await tx.$executeRaw`
       INSERT INTO "audit_logs" (
-        "id", "actorUserId", "actorRole",
+        "id", "actorUserId", "actorEmail", "actorRole",
         "action", "resource", "resourceId", "status", "metadata", "createdAt"
       ) VALUES (
         gen_random_uuid()::text,
-        ${manifest.actorUserId},
-        'PRINCIPAL',
+        ${verifiedActor.id},
+        ${verifiedActor.email},
+        ${actorRoleCodesCsv},
         'PILOT_BULK_IMPORT_ROLLED_BACK',
         ${manifest.entity},
         ${manifest.batchId},
@@ -729,6 +839,7 @@ async function main(): Promise<void> {
   let csvPath: string | undefined;
   let actorEmail = 'principal@school.local';
   let dryRun = false;
+  let shredSource = false;
   let errorReportPath: string | undefined;
   let rollbackManifestPath: string | undefined;
   let rollbackFile: string | undefined;
@@ -743,6 +854,8 @@ async function main(): Promise<void> {
       actorEmail = args[++i] ?? actorEmail;
     } else if (a === '--dry-run') {
       dryRun = true;
+    } else if (a === '--shred-source') {
+      shredSource = true;
     } else if (a === '--error-report') {
       errorReportPath = args[++i];
     } else if (a === '--rollback-manifest') {
@@ -765,7 +878,7 @@ async function main(): Promise<void> {
     }
 
     if (!csvPath) {
-      throw new Error('Usage: bulk-import.ts --entity students|staff --csv <file> [--dry-run] [--error-report <path>] [--rollback-manifest <path>] | --rollback <manifest>');
+      throw new Error('Usage: bulk-import.ts --entity students|staff --csv <file> [--actor-email <email>] [--dry-run] [--shred-source] [--error-report <path>] [--rollback-manifest <path>] | --rollback <manifest>');
     }
     const result = await executeBulkImport(prisma, {
       entity,
@@ -775,7 +888,10 @@ async function main(): Promise<void> {
       errorReportPath,
       rollbackManifestPath,
     });
-    console.log(JSON.stringify(result, null, 2));
+    if (shredSource && !dryRun && result.errorCount === 0 && result.importedRows > 0) {
+      shredSourceCsvFile(csvPath);
+    }
+    console.log(JSON.stringify({ ...result, sourceShredded: shredSource && !dryRun && result.errorCount === 0 && result.importedRows > 0 }, null, 2));
     if (result.errorCount > 0) {
       process.exitCode = 1;
     }

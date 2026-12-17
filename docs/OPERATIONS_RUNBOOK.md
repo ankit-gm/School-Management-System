@@ -18,7 +18,8 @@ Structured JSON logs emit via `nestjs-pino` (`pino@10.4.0`) configured in [pino-
 - **Cryptographic Hash Chain (`20261217120000_audit_hash_chain`):**
   - A `BEFORE INSERT` trigger (`sms_audit_logs_hash_chain_trigger()`) acquires a transaction advisory lock, assigns monotonic gapless `"chainSeq"`, sets `"prevHash"` from the prior entry, and writes deterministic `SHA-256` `"entryHash"` (`chainSeq|prevHash|id|actorRole|action|resource|resourceId|status|createdAt`).
   - Verified live by [audit-chain.e2e-spec.ts](../apps/api/test/audit-chain.e2e-spec.ts) and unit-tested for tamper detection in [audit.service.spec.ts](../apps/api/src/modules/audit/audit.service.spec.ts).
-- **Write-Once Audit Archival Export ([export-audit-chain.ts](../apps/api/prisma/export-audit-chain.ts)):** Verifies full continuity from `chainSeq = 1` and writes an exclusive-create (`wx`) JSONL snapshot + `.manifest.json` (`sha256`, `headHash`) for replication to an S3 Object Lock (`COMPLIANCE` mode) WORM archive bucket.
+- **Write-Once Audit Archival Export ([export-audit-chain.ts](../apps/api/prisma/export-audit-chain.ts) & [AuditExportProcessor](../apps/api/src/modules/audit/audit-export.processor.ts)):** Verifies full continuity from `chainSeq = 1` and writes an exclusive-create (`wx`, `0o600`) JSONL snapshot + `.manifest.json` (`sha256`, `headHash`). `AuditExportProcessor` schedules a daily repeatable BullMQ job (`audit-export` queue, `AUDIT_EXPORT_CRON`, default `15 2 * * *`), updates `sms_audit_last_export_timestamp_seconds`, and increments `sms_audit_export_failures_total` on failure (`SmsAuditExportMissed` fires if `>26h` passes without a verified export or if any failure occurs).
+- **Pseudonymous External Erasure Ledger (`dpdp-erasure-ledger-v2` in [erasure-ledger.ts](../apps/api/src/modules/privacy/erasure-ledger.ts)):** Stores keyed HMAC-SHA256 pseudonyms (`dsarHash`, `subjectUserHash`, `subjectStudentHash`, `recordHash` using `ERASURE_LEDGER_HMAC_SECRET` / `BLIND_INDEX_HMAC_SECRET`) — **zero raw UUIDs or PII** — while `reapply-erasure-manifest.ts` resolves hashes inside an in-memory `SYSTEM_PRIVACY` transaction during restore drills.
 
 ### 1.3 Multi-Store Retention & External Erasure Ledger
 
@@ -42,7 +43,7 @@ Structured JSON logs emit via `nestjs-pino` (`pino@10.4.0`) configured in [pino-
 - **Zero-PII Metric Labels Invariant (`MetricsService.sanitizeMetricRoute`):** Unmatched 404 probes collapse to `/_unmatched`, query strings are stripped, and UUIDs/emails/phone numbers are replaced with `:uuid`/`:redacted_email`/`:id`. Verified by automated label-hygiene assertions in [metrics.service.spec.ts](../apps/api/src/common/metrics/metrics.service.spec.ts).
 
 ### 2.2 Prometheus Alerts & Alertmanager Routing
-- Rules: [infra/alerts/prometheus-alerts.yml](../infra/alerts/prometheus-alerts.yml) (`SmsFailedLoginSpike`, `SmsRazorpayWebhookFailures`, `SmsReconciliationExceptionsOpen`, `SmsBullMqQueueBacklog`, `SmsHttp5xxErrorRateHigh`, `SmsAuditWriteFailure`, `SmsPostgresConnectionSaturation`).
+- Rules: [infra/alerts/prometheus-alerts.yml](../infra/alerts/prometheus-alerts.yml) (`SmsFailedLoginSpike`, `SmsRazorpayWebhookFailures`, `SmsReconciliationExceptionsOpen`, `SmsBullMqQueueBacklog`, `SmsHttp5xxErrorRateHigh`, `SmsAuditWriteFailure`, `SmsAuditExportMissed`, `SmsPostgresConnectionSaturation`).
 - Routing ([infra/alerts/alertmanager.yml](../infra/alerts/alertmanager.yml)):
   - `severity="critical"` -> **PagerDuty** (24×7 immediate page) + **On-Call Email** (`OPS_ONCALL_EMAIL`) + `#sms-ops-alerts`
   - `team="finance"` -> **Slack `#sms-finance-alerts`** + **Finance Controller Email** (`FINANCE_CONTROLLER_EMAIL`)
@@ -140,5 +141,5 @@ Because `students.govIdHmac` and `admission_applications.govIdHmac` are determin
 | External append-only erasure ledger + `AES-256-GCM` old-backup replay | `backup-erasure-replay.e2e-spec.ts` (`SMSBAK02` GCM tamper test + OLD `T0` restore + external NDJSON replay) | Offsite S3 WORM mirror of erasure ledger & nightly cloud cron |
 | `1.8M`-row encrypted backup + timed restore drill (`819 MB` `sms_bench`) | Executed live: `6,509 ms` backup, `36,238 ms` full restore + RLS + erasure replay | Staging cluster drill (`GL-5`) |
 | Key rotation (`k1 -> k2`) + blind-index HMAC recompute | `key-rotation.spec.ts`, `key-rotation.e2e-spec.ts`, `rotate-blind-index-hmac.ts` | Production 90/180-day Secrets Manager schedule |
-| Pilot CSV bulk import (`--dry-run`, error JSON, RLS, audit, `--rollback`) | `bulk-import.e2e-spec.ts` | Stage 1–3 school onboarding rollout |
+| Pilot CSV bulk import (`--dry-run`, error JSON `0o600`, `--shred-source`, `sourceCsvSha256` audit, `--rollback`) | `bulk-import.e2e-spec.ts`, `rls-context.guardrail.spec.ts` | Stage 1–3 school onboarding rollout (`GO_LIVE_CHECKLIST.md §1`) |
 | Breach notification deadlines | Runbook structure & contacts table | `[LEGAL REVIEW PLACEHOLDER]` statutory SLAs (`GOV-1`) |

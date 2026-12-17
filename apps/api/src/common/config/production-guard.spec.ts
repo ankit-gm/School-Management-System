@@ -17,26 +17,56 @@ describe('ProductionSecurityGuard startup checks', () => {
     ).not.toThrow();
   });
 
-  it('refuses production boot with builtin_hmac CAPTCHA, stub scanner, sandbox mail, or rzp_test keys', () => {
+  it('refuses production boot with builtin_hmac CAPTCHA, stub scanner, sandbox mail/SMS, unauthenticated SMTP, or rzp_test keys', () => {
     expect(() =>
       assertProductionSecurityConfig({
         NODE_ENV: 'production',
         CAPTCHA_PROVIDER: 'builtin_hmac',
         CLAMAV_HOST: undefined,
         SMTP_HOST: 'mailpit',
+        MAIL_PROVIDER: 'sandbox',
+        SMS_PROVIDER: 'sandbox',
+        COMM_WEBHOOK_SECRET: 'dev-comm-webhook-secret-change-me',
         RAZORPAY_MODE: 'test',
         RAZORPAY_KEY_ID: 'rzp_test_1234',
       }),
     ).toThrow(/Refusing production startup/);
-  });
 
-  it('passes in production only when external Turnstile/ClamAV/SMTP/Razorpay live configs are set', () => {
+    // Missing SMTP auth / TLS or missing DLT entity/sender also rejected
     expect(() =>
       assertProductionSecurityConfig({
         NODE_ENV: 'production',
         CAPTCHA_PROVIDER: 'turnstile',
         CLAMAV_HOST: 'clamav.internal',
         SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com',
+        MAIL_PROVIDER: 'smtp_tls',
+        SMTP_TLS: false,
+        SMS_PROVIDER: 'trai_dlt_http',
+        SMS_API_URL: 'http://insecure.sms.example/send',
+        COMM_WEBHOOK_SECRET: 'prod-comm-webhook-hmac-secret-at-least-32-chars',
+        RAZORPAY_MODE: 'live',
+        RAZORPAY_KEY_ID: 'rzp_live_123456',
+      }),
+    ).toThrow(/SMTP_TLS=true|SMS_DLT_ENTITY_ID/);
+  });
+
+  it('passes in production only when external Turnstile/ClamAV/TLS Mail/TRAI DLT SMS/Razorpay live configs are set', () => {
+    expect(() =>
+      assertProductionSecurityConfig({
+        NODE_ENV: 'production',
+        CAPTCHA_PROVIDER: 'turnstile',
+        CLAMAV_HOST: 'clamav.internal',
+        SMTP_HOST: 'email-smtp.ap-south-1.amazonaws.com',
+        MAIL_PROVIDER: 'smtp_tls',
+        SMTP_TLS: true,
+        SMTP_USER: 'AKIAEXAMPLE',
+        SMTP_PASS: 'mock-smtp-secret-value-not-real',
+        SMS_PROVIDER: 'trai_dlt_http',
+        SMS_API_URL: 'https://dlt-gateway.example.org/v1/send',
+        SMS_API_KEY: 'mock-dlt-api-key-not-real',
+        SMS_DLT_ENTITY_ID: '1101000000000000001',
+        SMS_DLT_SENDER_ID: 'SCHSMS',
+        COMM_WEBHOOK_SECRET: 'prod-comm-webhook-hmac-secret-at-least-32-chars',
         RAZORPAY_MODE: 'live',
         RAZORPAY_KEY_ID: 'rzp_live_123456',
       }),

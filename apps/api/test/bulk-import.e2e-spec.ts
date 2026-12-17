@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   executeBulkImport,
   rollbackBulkImport,
+  shredSourceCsvFile,
   type RollbackManifest,
 } from '../prisma/bulk-import';
 
@@ -99,14 +100,39 @@ describe('Pilot Bulk CSV Import Tooling (Dry-Run, Error Report, RLS, Audit & Rol
       await tx.$executeRaw`SELECT set_config('app.user_id', '00000000-0000-0000-0000-000000000000', true)`;
       await tx.$executeRaw`SELECT set_config('app.role_codes', 'PRINCIPAL', true)`;
       const s1 = await tx.student.findUniqueOrThrow({ where: { admissionNumber: adm1 } });
-      const audits = await tx.auditLog.count({
+      const audits = await tx.auditLog.findMany({
         where: { action: 'PILOT_BULK_IMPORT_EXECUTED', resourceId: liveRes.batchId },
       });
       return { s1, audits };
     });
     expect(verifyCreated.s1.govIdEncrypted).toMatch(/^v1:k1:/);
     expect(verifyCreated.s1.govIdHmac).toMatch(/^[a-f0-9]{64}$/);
-    expect(verifyCreated.audits).toBe(1);
+    expect(verifyCreated.audits).toHaveLength(1);
+    expect(verifyCreated.audits[0]!.actorEmail).toBe('principal@school.local');
+    expect(verifyCreated.audits[0]!.actorRole).toContain('PRINCIPAL');
+    expect(
+      (verifyCreated.audits[0]!.metadata as { sourceCsvSha256?: string }).sourceCsvSha256,
+    ).toBe(liveRes.sourceCsvSha256);
+
+    // Artifact files written with owner-only 0o600 permissions
+    expect(statSync(manifestPath).mode & 0o777).toBe(0o600);
+
+    // Shredding overwrites and removes source CSV file cleanly
+    const tempCsvPath = join(workDir, 'source-students.csv');
+    writeFileSync(tempCsvPath, validCsv, 'utf8');
+    expect(existsSync(tempCsvPath)).toBe(true);
+    shredSourceCsvFile(tempCsvPath);
+    expect(existsSync(tempCsvPath)).toBe(false);
+
+    // Reject non-Principal/SuperAdmin operator before any DB writes
+    await expect(
+      executeBulkImport(prisma, {
+        entity: 'students',
+        csvContent: validCsv,
+        actorEmail: 'teacher@school.local',
+        dryRun: true,
+      }),
+    ).rejects.toThrow(/Unauthorized bulk import operator/i);
 
     // Clean rollback of pilot batch
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as RollbackManifest;

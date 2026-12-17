@@ -1,4 +1,4 @@
-import { subject } from '@casl/ability';
+import { AbilityBuilder, createMongoAbility, subject } from '@casl/ability';
 import { ACTIONS, DEFAULT_ROLE_DEFINITIONS, RESOURCES, ROLE_CODES } from '@sms/shared';
 import { describe, expect, it } from 'vitest';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
@@ -172,5 +172,22 @@ describe('CaslAbilityFactory', () => {
     expect(manageOnly.can('read', RESOURCES.ADMISSIONS)).toBe(false);
     expect(manageOnly.can('delete', RESOURCES.ADMISSIONS)).toBe(false);
     expect(manageOnly.can('approve', RESOURCES.ADMISSIONS)).toBe(false);
+  });
+
+  it('verifies @casl/ability v7 field-level rules, Mongo query matchers, and relevantRuleFor parity', () => {
+    const { can, cannot, build } = new AbilityBuilder(createMongoAbility);
+    can('read', 'Student', ['firstName', 'healthAlert'], { sectionId: 'sec-5a' });
+    cannot('read', 'Student', ['govIdEncrypted']);
+    const fieldAbility = build();
+
+    expect(fieldAbility.can('read', subject('Student', { sectionId: 'sec-5a' }), 'firstName')).toBe(true);
+    expect(fieldAbility.can('read', subject('Student', { sectionId: 'sec-5a' }), 'govIdEncrypted')).toBe(false);
+    expect(fieldAbility.can('read', subject('Student', { sectionId: 'sec-6a' }), 'firstName')).toBe(false);
+    expect(fieldAbility.rulesFor('read', 'Student', 'healthAlert').length).toBeGreaterThan(0);
+
+    // CaslAbilityFactory blocks 'all' wildcard lookups even if raw rules contain manage
+    const ability = factory.createForUser(userForRole(ROLE_CODES.PRINCIPAL));
+    expect(ability.can('read', 'all' as never)).toBe(false);
+    expect(ability.relevantRuleFor('read' as never, RESOURCES.STUDENTS)).not.toBeNull();
   });
 });

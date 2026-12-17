@@ -1,4 +1,13 @@
+import type { Job } from 'bullmq';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  AUDIT_EXPORT_FAILURES_KEY,
+  AUDIT_EXPORT_LAST_SUCCESS_KEY,
+  AuditExportProcessor,
+} from './audit-export.processor';
 import { AuditService, computeAuditEntryHash } from './audit.service';
 
 describe('AuditService fail-closed policy & hash chain verification', () => {
@@ -108,5 +117,102 @@ describe('AuditService fail-closed policy & hash chain verification', () => {
     expect(badRes.valid).toBe(false);
     expect(badRes.brokenAtSeq).toBe(2);
     expect(badRes.reason).toContain('tampered row');
+  });
+
+  it('AuditExportProcessor verifies hash chain, exports archive+manifest, and tracks Redis success/failure timestamps', async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'sms-audit-export-'));
+    try {
+      const t1 = new Date('2026-12-17T08:00:00.123Z');
+      const prev0 = '0'.repeat(64);
+      const h1 = computeAuditEntryHash({
+        chainSeq: 1,
+        prevHash: prev0,
+        id: 'id-1',
+        actorRole: 'PRINCIPAL',
+        action: 'LOGIN',
+        resource: 'auth',
+        resourceId: null,
+        status: 'SUCCESS',
+        createdAt: t1,
+      });
+
+      const validRow = {
+        chainSeq: 1,
+        prevHash: prev0,
+        entryHash: h1,
+        id: 'id-1',
+        actorUserId: 'u-1',
+        actorRole: 'PRINCIPAL',
+        action: 'LOGIN',
+        resource: 'auth',
+        resourceId: null,
+        status: 'SUCCESS',
+        requestId: 'req-1',
+        metadata: null,
+        createdAt: t1,
+      };
+
+      const prismaOk = {
+        withRlsContext: vi.fn(async (_actor, fn) =>
+          fn({ auditLog: { findMany: async () => [validRow] } }),
+        ),
+      };
+      const auditSvc = new AuditService(prismaOk as never);
+      const redisClient = { set: vi.fn().mockResolvedValue('OK'), incr: vi.fn().mockResolvedValue(1) };
+      const config = {
+        get: vi.fn((key: string) => {
+          if (key === 'AUDIT_ARCHIVE_DIR') return tmpDir;
+          if (key === 'AUDIT_EXPORT_CRON') return '0 2 * * *';
+          return undefined;
+        }),
+      };
+      const processor = new AuditExportProcessor(
+        { upsertJobScheduler: vi.fn() } as never,
+        prismaOk as never,
+        auditSvc,
+        { getClient: () => redisClient } as never,
+        config as never,
+      );
+
+      const res = await processor.process({} as Job);
+      expect(res.valid).toBe(true);
+      expect(res.checkedCount).toBe(1);
+      expect(res.headHash).toBe(h1);
+      expect(res.exportedPath).toBeTruthy();
+      expect(existsSync(res.exportedPath!)).toBe(true);
+      expect(existsSync(`${res.exportedPath!}.manifest.json`)).toBe(true);
+      const manifest = JSON.parse(readFileSync(`${res.exportedPath!}.manifest.json`, 'utf8')) as {
+        sha256: string;
+        exportedCount: number;
+      };
+      expect(manifest.sha256).toBe(res.sha256);
+      expect(manifest.exportedCount).toBe(1);
+      expect(redisClient.set).toHaveBeenCalledWith(
+        AUDIT_EXPORT_LAST_SUCCESS_KEY,
+        expect.stringMatching(/^\d+$/),
+      );
+
+      // Broken chain triggers failure metric counter in Redis
+      const badAuditSvc = {
+        verifyHashChain: vi.fn().mockResolvedValue({
+          valid: false,
+          checkedCount: 1,
+          headHash: null,
+          brokenAtSeq: 1,
+          reason: 'tampered',
+        }),
+      };
+      const badProcessor = new AuditExportProcessor(
+        { upsertJobScheduler: vi.fn() } as never,
+        prismaOk as never,
+        badAuditSvc as never,
+        { getClient: () => redisClient } as never,
+        config as never,
+      );
+      await expect(badProcessor.process({} as Job)).rejects.toThrow(/verification failed/i);
+      expect(redisClient.incr).toHaveBeenCalledWith(AUDIT_EXPORT_FAILURES_KEY);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
