@@ -1,14 +1,22 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { createGuardrails, generateSync } from 'otplib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   executeBulkImport,
   rollbackBulkImport,
-  shredSourceCsvFile,
   type RollbackManifest,
 } from '../prisma/bulk-import';
+
+const TEST_TOTP_GUARDRAILS = createGuardrails({ MIN_SECRET_BYTES: 10 });
+const DEMO_PASSWORD = process.env['DEMO_SEED_PASSWORD'] ?? 'DemoPass!2026';
+const DEMO_TOTP_SECRET = process.env['DEMO_DEV_TOTP_SECRET'] ?? 'JBSWY3DPEHPK3PXP';
+
+function currentDemoTotp(): string {
+  return generateSync({ secret: DEMO_TOTP_SECRET, guardrails: TEST_TOTP_GUARDRAILS });
+}
 
 describe('Pilot Bulk CSV Import Tooling (Dry-Run, Error Report, RLS, Audit & Rollback E2E)', () => {
   const dbUrl =
@@ -41,6 +49,8 @@ describe('Pilot Bulk CSV Import Tooling (Dry-Run, Error Report, RLS, Audit & Rol
       entity: 'students',
       csvContent: badCsv,
       actorEmail: 'principal@school.local',
+      actorPassword: DEMO_PASSWORD,
+      actorTotp: currentDemoTotp(),
       dryRun: true,
       errorReportPath,
     });
@@ -79,6 +89,8 @@ describe('Pilot Bulk CSV Import Tooling (Dry-Run, Error Report, RLS, Audit & Rol
       entity: 'students',
       csvContent: validCsv,
       actorEmail: 'principal@school.local',
+      actorPassword: DEMO_PASSWORD,
+      actorTotp: currentDemoTotp(),
       dryRun: true,
     });
     expect(dryRes.validRows).toBe(2);
@@ -89,6 +101,8 @@ describe('Pilot Bulk CSV Import Tooling (Dry-Run, Error Report, RLS, Audit & Rol
       entity: 'students',
       csvContent: validCsv,
       actorEmail: 'principal@school.local',
+      actorPassword: DEMO_PASSWORD,
+      actorTotp: currentDemoTotp(),
       dryRun: false,
       rollbackManifestPath: manifestPath,
     });
@@ -117,26 +131,66 @@ describe('Pilot Bulk CSV Import Tooling (Dry-Run, Error Report, RLS, Audit & Rol
     // Artifact files written with owner-only 0o600 permissions
     expect(statSync(manifestPath).mode & 0o777).toBe(0o600);
 
-    // Shredding overwrites and removes source CSV file cleanly
-    const tempCsvPath = join(workDir, 'source-students.csv');
-    writeFileSync(tempCsvPath, validCsv, 'utf8');
-    expect(existsSync(tempCsvPath)).toBe(true);
-    shredSourceCsvFile(tempCsvPath);
-    expect(existsSync(tempCsvPath)).toBe(false);
+    // Reject wrong password, wrong TOTP, non-MFA user, and non-Principal MFA user before any DB writes
+    await expect(
+      executeBulkImport(prisma, {
+        entity: 'students',
+        csvContent: validCsv,
+        actorEmail: 'principal@school.local',
+        actorPassword: 'WrongPassword!999',
+        actorTotp: currentDemoTotp(),
+        dryRun: true,
+      }),
+    ).rejects.toThrow(/invalid password/i);
 
-    // Reject non-Principal/SuperAdmin operator before any DB writes
+    await expect(
+      executeBulkImport(prisma, {
+        entity: 'students',
+        csvContent: validCsv,
+        actorEmail: 'principal@school.local',
+        actorPassword: DEMO_PASSWORD,
+        actorTotp: '000000',
+        dryRun: true,
+      }),
+    ).rejects.toThrow(/invalid TOTP/i);
+
     await expect(
       executeBulkImport(prisma, {
         entity: 'students',
         csvContent: validCsv,
         actorEmail: 'teacher@school.local',
+        actorPassword: DEMO_PASSWORD,
+        actorTotp: currentDemoTotp(),
+        dryRun: true,
+      }),
+    ).rejects.toThrow(/TOTP MFA enabled/i);
+
+    await expect(
+      executeBulkImport(prisma, {
+        entity: 'students',
+        csvContent: validCsv,
+        actorEmail: 'accountant@school.local',
+        actorPassword: DEMO_PASSWORD,
+        actorTotp: currentDemoTotp(),
         dryRun: true,
       }),
     ).rejects.toThrow(/Unauthorized bulk import operator/i);
 
-    // Clean rollback of pilot batch
+    // Clean rollback requires re-authenticated operator credentials
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as RollbackManifest;
-    const rbRes = await rollbackBulkImport(prisma, manifest);
+    await expect(
+      rollbackBulkImport(prisma, manifest, {
+        actorEmail: 'principal@school.local',
+        actorPassword: DEMO_PASSWORD,
+        actorTotp: '000000',
+      }),
+    ).rejects.toThrow(/invalid TOTP/i);
+
+    const rbRes = await rollbackBulkImport(prisma, manifest, {
+      actorEmail: 'principal@school.local',
+      actorPassword: DEMO_PASSWORD,
+      actorTotp: currentDemoTotp(),
+    });
     expect(rbRes.removedStudents).toBe(2);
 
     const afterRollback = await prisma.$transaction(async (tx) => {

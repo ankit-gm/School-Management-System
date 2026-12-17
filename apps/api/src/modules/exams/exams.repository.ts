@@ -238,11 +238,15 @@ export class ExamsRepository {
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.examResult.findMany({
         where: {
-          ...scopeWhere,
-          examSubject: {
-            examId,
-            ...(publishedOnly ? { exam: { publishedAt: { not: null } } } : {}),
-          },
+          AND: [
+            scopeWhere,
+            {
+              examSubject: {
+                examId,
+                ...(publishedOnly ? { exam: { publishedAt: { not: null } } } : {}),
+              },
+            },
+          ],
         },
         orderBy: [{ student: { firstName: 'asc' } }],
         skip,
@@ -376,9 +380,13 @@ export class ExamsRepository {
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.reportCard.findMany({
         where: {
-          examId,
-          ...scopeWhere,
-          ...(publishedOnly ? { publishedAt: { not: null } } : {}),
+          AND: [
+            scopeWhere,
+            {
+              examId,
+              ...(publishedOnly ? { publishedAt: { not: null } } : {}),
+            },
+          ],
         },
         orderBy: [{ rank: 'asc' }],
         skip,
@@ -412,10 +420,14 @@ export class ExamsRepository {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const card = await tx.reportCard.findFirst({
         where: {
-          examId,
-          studentId,
-          ...scopeWhere,
-          ...(publishedOnly ? { publishedAt: { not: null } } : {}),
+          AND: [
+            scopeWhere,
+            {
+              examId,
+              studentId,
+              ...(publishedOnly ? { publishedAt: { not: null } } : {}),
+            },
+          ],
         },
         include: {
           exam: { include: { term: { include: { academicYear: true } } } },

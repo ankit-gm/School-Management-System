@@ -22,9 +22,20 @@ interface SnapshotPolicy {
   with_check: string | null;
 }
 
+interface SnapshotFunction {
+  proname: string;
+  args: string;
+  prosecdef: boolean;
+  owner: string;
+  owner_bypassrls: boolean;
+  proacl: string[];
+  proconfig: string[];
+}
+
 interface RlsSnapshot {
   tables: SnapshotTable[];
   policies: SnapshotPolicy[];
+  functions: SnapshotFunction[];
 }
 
 describe('Database-Level PostgreSQL RLS Policy Snapshot (e2e)', () => {
@@ -54,7 +65,7 @@ describe('Database-Level PostgreSQL RLS Policy Snapshot (e2e)', () => {
       : join(process.cwd(), 'test/rls-policies.snapshot.json');
     const expected = JSON.parse(readFileSync(snapPath, 'utf8')) as RlsSnapshot;
 
-    const [roleRows, liveTables, livePolicies] = await Promise.all([
+    const [roleRows, liveTables, livePolicies, liveFunctions] = await Promise.all([
       appPrisma.$queryRaw<
         Array<{ current_user: string; rolsuper: boolean; rolbypassrls: boolean }>
       >`SELECT current_user::text AS current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`,
@@ -78,6 +89,21 @@ describe('Database-Level PostgreSQL RLS Policy Snapshot (e2e)', () => {
         WHERE schemaname = 'public'
         ORDER BY tablename, policyname, cmd, permissive
       `,
+      migratorPrisma.$queryRaw<SnapshotFunction[]>`
+        SELECT
+          p.proname::text AS proname,
+          pg_get_function_identity_arguments(p.oid)::text AS args,
+          p.prosecdef AS prosecdef,
+          r.rolname::text AS owner,
+          r.rolbypassrls AS owner_bypassrls,
+          ARRAY(SELECT a::text FROM unnest(p.proacl) AS a ORDER BY a) AS proacl,
+          COALESCE(p.proconfig, ARRAY[]::text[]) AS proconfig
+        FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+        WHERE n.nspname = 'public'
+        ORDER BY p.proname, args
+      `,
     ]);
 
     expect(roleRows[0]).toEqual({
@@ -92,9 +118,25 @@ describe('Database-Level PostgreSQL RLS Policy Snapshot (e2e)', () => {
     );
     expect(unprotected).toEqual([]);
 
-    // Snapshot comparison across every table and policy in pg_catalog.pg_policies
+    // Every SECURITY DEFINER helper must:
+    //  1. take zero arguments (identity strictly from session GUCs),
+    //  2. be owned by a role WITHOUT BYPASSRLS,
+    //  3. revoke EXECUTE from PUBLIC and grant only to sms_app (plus owner),
+    //  4. pin search_path = public, pg_temp.
+    const secDefFunctions = liveFunctions.filter((fn) => fn.prosecdef);
+    expect(secDefFunctions.length).toBeGreaterThan(0);
+    for (const fn of secDefFunctions) {
+      expect(fn.args).toBe('');
+      expect(fn.owner_bypassrls).toBe(false);
+      expect(fn.proacl.some((acl) => acl.startsWith('='))).toBe(false);
+      expect(fn.proacl.some((acl) => acl.startsWith('sms_app='))).toBe(true);
+      expect(fn.proconfig).toContain('search_path=public, pg_temp');
+    }
+
+    // Snapshot comparison across every table, policy, and function in pg_catalog
     expect(liveTables).toEqual(expected.tables);
     expect(livePolicies).toEqual(expected.policies);
+    expect(liveFunctions).toEqual(expected.functions);
   });
 
   it('fails closed under sms_app when session GUCs are unset across critical PII/ledger tables', async () => {
@@ -312,6 +354,258 @@ describe('Database-Level PostgreSQL RLS Policy Snapshot (e2e)', () => {
         await tx.student.deleteMany({ where: { id: s6AId } });
         await tx.guardian.deleteMany({ where: { id: g6AId } });
         await tx.$executeRaw`DELETE FROM audit_logs WHERE action = 'RLS_SNAPSHOT_PROBE'`;
+      });
+    }
+  });
+
+  it('prevents cross-user leakage across SECURITY DEFINER helpers and scoped tables when switching users', async () => {
+    const actorSystem = '00000000-0000-0000-0000-000000000000';
+    const tag = randomUUID().slice(0, 8);
+    const parentBUserId = randomUUID();
+    const guardianBId = randomUUID();
+    const studentBId = randomUUID();
+    const invoiceBId = randomUUID();
+    const teacher2UserId = randomUUID();
+    const teacher2StaffId = randomUUID();
+
+    const setup = await migratorPrisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.user_id', ${actorSystem}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.role_codes', 'PRINCIPAL,ADMISSIONS,ACCOUNTANT,ACADEMIC_COORDINATOR,SYSTEM_AUTH', true)`;
+
+      const parentAUser = await tx.user.findUniqueOrThrow({
+        where: { email: 'parent@school.local' },
+        select: { id: true },
+      });
+      const parentAGuardian = await tx.guardian.findFirstOrThrow({
+        where: { userId: parentAUser.id },
+        select: { id: true },
+      });
+      const studentA = await tx.student.findFirstOrThrow({
+        where: { guardians: { some: { guardianId: parentAGuardian.id } } },
+        select: { id: true, userId: true },
+      });
+      const teacher1User = await tx.user.findUniqueOrThrow({
+        where: { email: 'teacher@school.local' },
+        select: { id: true },
+      });
+      const sec6A = await tx.classSection.findFirstOrThrow({
+        where: { gradeLevel: { code: 'GRADE_6' }, deletedAt: null },
+        select: { id: true, academicYearId: true },
+      });
+      const feeStructureAny = await tx.feeStructure.findFirstOrThrow({ select: { id: true } });
+      const subjectIso = await tx.subject.create({
+        data: { code: `ISO-${tag}`, name: `Isolation Subject ${tag}` },
+        select: { id: true },
+      });
+
+      // Parent B + Guardian B + Student B in Grade 6-A + Invoice B
+      await tx.user.create({
+        data: {
+          id: parentBUserId,
+          email: `parent-b-${tag}@school.local`,
+          passwordHash: 'not-used',
+          firstName: 'ParentB',
+          lastName: `Iso-${tag}`,
+        },
+      });
+      await tx.guardian.create({
+        data: {
+          id: guardianBId,
+          userId: parentBUserId,
+          firstName: 'ParentB',
+          lastName: `Iso-${tag}`,
+          phone: `+919800${Math.floor(100000 + Math.random() * 899999)}`,
+        },
+      });
+      await tx.student.create({
+        data: {
+          id: studentBId,
+          admissionNumber: `ISO-B-${tag}`,
+          firstName: 'StudentB',
+          lastName: 'Isolated',
+          dob: new Date('2015-03-03T00:00:00Z'),
+          gender: 'MALE',
+        },
+      });
+      await tx.studentGuardian.create({
+        data: { studentId: studentBId, guardianId: guardianBId, relationship: 'FATHER', isPrimary: true },
+      });
+      await tx.studentEnrollment.create({
+        data: {
+          studentId: studentBId,
+          academicYearId: sec6A.academicYearId,
+          classSectionId: sec6A.id,
+          status: 'ACTIVE',
+        },
+      });
+      await tx.invoice.create({
+        data: {
+          id: invoiceBId,
+          invoiceNumber: `INV-ISO-${tag}`,
+          studentId: studentBId,
+          academicYearId: sec6A.academicYearId,
+          feeStructureId: feeStructureAny.id,
+          dueDate: new Date('2026-12-31T00:00:00Z'),
+          subtotal: '500.00',
+          totalAmount: '500.00',
+          status: 'ISSUED',
+        },
+      });
+
+      // Teacher 2 assigned ONLY to Grade 6-A
+      await tx.user.create({
+        data: {
+          id: teacher2UserId,
+          email: `teacher-2-${tag}@school.local`,
+          passwordHash: 'not-used',
+          firstName: 'Teacher2',
+          lastName: 'Grade6',
+        },
+      });
+      await tx.staffProfile.create({
+        data: {
+          id: teacher2StaffId,
+          userId: teacher2UserId,
+          employeeCode: `EMP-ISO-${tag}`,
+          designation: 'Teacher',
+          joiningDate: new Date('2024-04-01T00:00:00Z'),
+        },
+      });
+      await tx.classSubjectTeacher.create({
+        data: {
+          staffProfileId: teacher2StaffId,
+          classSectionId: sec6A.id,
+          subjectId: subjectIso.id,
+        },
+      });
+
+      return {
+        parentAUserId: parentAUser.id,
+        parentAGuardianId: parentAGuardian.id,
+        studentA,
+        teacher1UserId: teacher1User.id,
+        subjectIsoId: subjectIso.id,
+      };
+    });
+
+    type HelperIds = {
+      guardians: string[];
+      guardianStudents: string[];
+      accessibleStudents: string[];
+      teacherStudents: string[];
+      teacherGuardians: string[];
+      invoices: string[];
+      payments: string[];
+    };
+
+    const readHelpers = async (userId: string, roleCodes: string[]): Promise<HelperIds> =>
+      appPrisma.withRlsContext({ userId, roleCodes }, async (tx) => {
+        const rows = await tx.$queryRaw<Array<{
+          guardians: string[] | null;
+          guardian_students: string[] | null;
+          accessible_students: string[] | null;
+          teacher_students: string[] | null;
+          teacher_guardians: string[] | null;
+          invoices: string[] | null;
+          payments: string[] | null;
+        }>>`
+          SELECT
+            public.sms_my_guardian_ids() AS guardians,
+            public.sms_my_guardian_student_ids() AS guardian_students,
+            public.sms_my_accessible_student_ids() AS accessible_students,
+            public.sms_my_teacher_student_ids() AS teacher_students,
+            public.sms_my_teacher_guardian_ids() AS teacher_guardians,
+            public.sms_my_accessible_invoice_ids() AS invoices,
+            public.sms_my_accessible_payment_ids() AS payments
+        `;
+        const row = rows[0]!;
+        return {
+          guardians: row.guardians ?? [],
+          guardianStudents: row.guardian_students ?? [],
+          accessibleStudents: row.accessible_students ?? [],
+          teacherStudents: row.teacher_students ?? [],
+          teacherGuardians: row.teacher_guardians ?? [],
+          invoices: row.invoices ?? [],
+          payments: row.payments ?? [],
+        };
+      });
+
+    try {
+      const parentAHelpers = await readHelpers(setup.parentAUserId, [ROLE_CODES.PARENT]);
+      expect(parentAHelpers.guardians).toEqual([setup.parentAGuardianId]);
+      expect(parentAHelpers.guardianStudents).toContain(setup.studentA.id);
+      expect(parentAHelpers.guardianStudents).not.toContain(studentBId);
+      expect(parentAHelpers.accessibleStudents).not.toContain(studentBId);
+      expect(parentAHelpers.invoices).not.toContain(invoiceBId);
+      expect(parentAHelpers.teacherStudents).toEqual([]);
+
+      const parentBHelpers = await readHelpers(parentBUserId, [ROLE_CODES.PARENT]);
+      expect(parentBHelpers.guardians).toEqual([guardianBId]);
+      expect(parentBHelpers.guardianStudents).toEqual([studentBId]);
+      expect(parentBHelpers.accessibleStudents).toEqual([studentBId]);
+      expect(parentBHelpers.invoices).toEqual([invoiceBId]);
+      expect(parentBHelpers.guardianStudents).not.toContain(setup.studentA.id);
+
+      const teacher1Helpers = await readHelpers(setup.teacher1UserId, [ROLE_CODES.TEACHER]);
+      expect(teacher1Helpers.teacherStudents).toContain(setup.studentA.id);
+      expect(teacher1Helpers.teacherStudents).not.toContain(studentBId);
+      expect(teacher1Helpers.teacherGuardians).toContain(setup.parentAGuardianId);
+      expect(teacher1Helpers.teacherGuardians).not.toContain(guardianBId);
+      expect(teacher1Helpers.invoices).toEqual([]);
+
+      const teacher2Helpers = await readHelpers(teacher2UserId, [ROLE_CODES.TEACHER]);
+      expect(teacher2Helpers.teacherStudents).toContain(studentBId);
+      expect(teacher2Helpers.teacherStudents).not.toContain(setup.studentA.id);
+      expect(teacher2Helpers.teacherGuardians).toContain(guardianBId);
+      expect(teacher2Helpers.teacherGuardians).not.toContain(setup.parentAGuardianId);
+
+      if (setup.studentA.userId) {
+        const studentAHelpers = await readHelpers(setup.studentA.userId, [ROLE_CODES.STUDENT]);
+        expect(studentAHelpers.guardians).toEqual([]);
+        expect(studentAHelpers.accessibleStudents).toEqual([setup.studentA.id]);
+        expect(studentAHelpers.accessibleStudents).not.toContain(studentBId);
+        expect(studentAHelpers.invoices).not.toContain(invoiceBId);
+      }
+
+      // Direct table queries as Parent B vs Parent A remain strictly disjoint
+      const [parentBVisibleInvoices, parentAVisibleStudentB] = await Promise.all([
+        appPrisma.withRlsContext({ userId: parentBUserId, roleCodes: [ROLE_CODES.PARENT] }, (tx) =>
+          tx.invoice.findMany({ select: { id: true } }),
+        ),
+        appPrisma.withRlsContext({ userId: setup.parentAUserId, roleCodes: [ROLE_CODES.PARENT] }, (tx) =>
+          tx.student.findMany({ where: { id: studentBId }, select: { id: true } }),
+        ),
+      ]);
+      expect(parentBVisibleInvoices.map((i) => i.id)).toEqual([invoiceBId]);
+      expect(parentAVisibleStudentB).toEqual([]);
+
+      // Unset session GUCs across helpers return zero IDs
+      const unset = await appPrisma.$transaction(async (tx) => {
+        const [r] = await tx.$queryRaw<Array<{ g: string[] | null; s: string[] | null; i: string[] | null }>>`
+          SELECT
+            public.sms_my_guardian_ids() AS g,
+            public.sms_my_accessible_student_ids() AS s,
+            public.sms_my_accessible_invoice_ids() AS i
+        `;
+        return r!;
+      });
+      expect(unset.g ?? []).toEqual([]);
+      expect(unset.s ?? []).toEqual([]);
+      expect(unset.i ?? []).toEqual([]);
+    } finally {
+      await migratorPrisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.user_id', ${actorSystem}, true)`;
+        await tx.$executeRaw`SELECT set_config('app.role_codes', 'PRINCIPAL,ADMISSIONS,ACCOUNTANT,ACADEMIC_COORDINATOR,SYSTEM_AUTH', true)`;
+        await tx.classSubjectTeacher.deleteMany({ where: { staffProfileId: teacher2StaffId } });
+        await tx.subject.deleteMany({ where: { id: setup.subjectIsoId } });
+        await tx.staffProfile.deleteMany({ where: { id: teacher2StaffId } });
+        await tx.user.deleteMany({ where: { id: teacher2UserId } });
+        await tx.invoice.deleteMany({ where: { id: invoiceBId } });
+        await tx.studentEnrollment.deleteMany({ where: { studentId: studentBId } });
+        await tx.studentGuardian.deleteMany({ where: { studentId: studentBId } });
+        await tx.student.deleteMany({ where: { id: studentBId } });
+        await tx.guardian.deleteMany({ where: { id: guardianBId } });
+        await tx.user.deleteMany({ where: { id: parentBUserId } });
       });
     }
   });

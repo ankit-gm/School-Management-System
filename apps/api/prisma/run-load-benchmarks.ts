@@ -61,12 +61,14 @@ const SCRATCH_MANIFEST =
   process.env['BENCH_MANIFEST_PATH'] ??
   '/Users/ankityadav/.gemini/antigravity/brain/fa6787ef-9035-434c-883f-e14a68d568e4/scratch/bench-manifest.json';
 
-const API_ROOT = join(__dirname, '..');
+const API_ROOT = process.env['BENCH_API_ROOT'] ?? join(__dirname, '..');
+const DIST_MAIN =
+  process.env['BENCH_DIST_MAIN'] ?? join(API_ROOT, 'dist', 'src', 'main.js');
 const BENCH_PORT = Number(process.env['BENCH_PORT'] ?? '4105');
 const BASE_URL = `http://127.0.0.1:${BENCH_PORT}`;
 const BENCH_DB_URL =
   process.env['BENCH_DATABASE_URL'] ??
-  'postgresql://sms_app:dev_app_pass_change_me@localhost:5432/sms_bench?schema=public';
+  'postgresql://sms_app:dev_app_pass_change_me@localhost:5432/sms_bench?schema=public&connection_limit=20';
 const BENCH_REDIS_URL = process.env['BENCH_REDIS_URL'] ?? 'redis://localhost:6379/3';
 
 async function waitForHealth(timeoutMs = 20_000): Promise<void> {
@@ -187,13 +189,12 @@ async function main(): Promise<void> {
   }
 
   const manifest = JSON.parse(readFileSync(SCRATCH_MANIFEST, 'utf8')) as BenchManifest;
-  const distMain = join(API_ROOT, 'dist', 'src', 'main.js');
-  if (!existsSync(distMain)) {
-    throw new Error('Built dist/src/main.js not found. Run pnpm --filter @sms/api build first.');
+  if (!existsSync(DIST_MAIN)) {
+    throw new Error(`Built dist main not found at ${DIST_MAIN}. Run pnpm --filter @sms/api build first.`);
   }
 
-  // Isolate benchmark API on sms_bench + Redis DB 3
-  const child: ChildProcess = spawn('node', [distMain], {
+  // Isolate benchmark API on target DB + Redis DB 3
+  const child: ChildProcess = spawn('node', [DIST_MAIN], {
     cwd: API_ROOT,
     env: {
       ...process.env,
@@ -240,11 +241,11 @@ async function main(): Promise<void> {
       parentSessions.push(sess);
     }
 
-    // Scenario 1: Morning Attendance Bulk Entry (25 concurrent teachers -> 40 students/request)
+    // Scenario 1: Morning Attendance Bulk Entry (50 concurrent connections -> 40 students/request)
     let tIdx = 0;
     const sc1 = await runAutocannonScenario({
-      title: 'Scenario 1: Morning Attendance Bulk (sms_bench 1.8M + audit hash chain)',
-      connections: 25,
+      title: 'Scenario 1: Morning Attendance Bulk',
+      connections: 50,
       duration: 8,
       requests: [
         {
@@ -274,11 +275,11 @@ async function main(): Promise<void> {
       ],
     });
 
-    // Scenario 2: Report-Card Publication Day (50 concurrent parents)
+    // Scenario 2: Report-Card Publication Day (100 concurrent parents)
     let pIdx2 = 0;
     const sc2 = await runAutocannonScenario({
       title: 'Scenario 2: Report-Card Publication Day (paginated ?limit=20)',
-      connections: 50,
+      connections: 100,
       duration: 8,
       requests: [
         {
@@ -298,11 +299,11 @@ async function main(): Promise<void> {
       ],
     });
 
-    // Scenario 3a: Fee Due-Date Invoice List
+    // Scenario 3a: Fee Due-Date Invoice List (50 concurrent parents)
     let pIdx3a = 0;
     const sc3a = await runAutocannonScenario({
       title: 'Scenario 3a: Fee Due-Date Invoice Listing (?limit=20)',
-      connections: 30,
+      connections: 50,
       duration: 8,
       requests: [
         {
@@ -322,12 +323,12 @@ async function main(): Promise<void> {
       ],
     });
 
-    // Scenario 3b: Fee Due-Date Razorpay Test-Mode Order Creation
+    // Scenario 3b: Fee Due-Date Razorpay Test-Mode Order Creation (25 concurrent parents)
     const parentsWithInv = parentSessions.filter((s) => Boolean(s.invoiceId));
     let pIdx3b = 0;
     const sc3b = await runAutocannonScenario({
       title: 'Scenario 3b: Fee Due-Date Razorpay Order Creation',
-      connections: 10,
+      connections: 25,
       duration: 8,
       requests: [
         {
@@ -363,8 +364,8 @@ async function main(): Promise<void> {
     const loginCsrfCookie = parseSetCookies(loginCsrfRes);
 
     const sc4 = await runAutocannonScenario({
-      title: 'Scenario 4: Login Storm (Argon2id + audit hash chain)',
-      connections: 20,
+      title: 'Scenario 4: Login Storm (Argon2id + audit)',
+      connections: 25,
       duration: 8,
       requests: [
         {

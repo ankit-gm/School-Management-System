@@ -43,13 +43,20 @@ export class MailTransportService {
     const timeoutMs = this.config.get('COMM_PROVIDER_TIMEOUT_MS', { infer: true }) ?? 5000;
 
     if (mode === 'smtp_tls') {
+      const port = this.config.get('SMTP_PORT', { infer: true });
+      const rejectUnauthorized =
+        this.config.get('SMTP_TLS_REJECT_UNAUTHORIZED', { infer: true }) !== false;
+      if (nodeEnv === 'production' && (!rejectUnauthorized || port === 25)) {
+        throw new Error(
+          'Production SMTP_TLS requires TLS certificate verification and submission port 587/465',
+        );
+      }
       return new SmtpTlsMailProvider({
         host: this.config.get('SMTP_HOST', { infer: true }),
-        port: this.config.get('SMTP_PORT', { infer: true }),
+        port,
         user: this.config.get('SMTP_USER', { infer: true }) ?? '',
         pass: this.config.get('SMTP_PASS', { infer: true }) ?? '',
-        rejectUnauthorized:
-          this.config.get('SMTP_TLS_REJECT_UNAUTHORIZED', { infer: true }) !== false,
+        rejectUnauthorized,
         timeoutMs,
       });
     }

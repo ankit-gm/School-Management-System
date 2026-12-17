@@ -1,6 +1,9 @@
+import { containsCrLfOrNull } from '@sms/shared';
 import { randomUUID } from 'node:crypto';
 import * as net from 'node:net';
-import * as tls from 'node:tls';
+import nodemailer, { type Transporter } from 'nodemailer';
+import type SMTPTransport from 'nodemailer/lib/smtp-transport';
+import { readBoundedResponseText, validateExternalHttpsUrl } from '../security/ssrf-url';
 
 export interface MailSendRequest {
   from: string;
@@ -20,51 +23,14 @@ export interface MailProvider {
   send(request: MailSendRequest): Promise<MailSendResult>;
 }
 
-function readSmtpReply(socket: net.Socket | tls.TLSSocket, timeoutMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let buffer = '';
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error(`SMTP TLS response timeout after ${timeoutMs}ms`));
-    }, timeoutMs);
-
-    const onData = (chunk: Buffer) => {
-      buffer += chunk.toString('utf8');
-      const lines = buffer.split('\r\n').filter(Boolean);
-      const last = lines[lines.length - 1];
-      if (last && /^\d{3}\s/.test(last)) {
-        cleanup();
-        resolve(buffer);
-      }
-    };
-    const onErr = (err: Error) => {
-      cleanup();
-      reject(new Error(`SMTP TLS socket error: ${err.message}`));
-    };
-    const cleanup = () => {
-      clearTimeout(timer);
-      socket.off('data', onData);
-      socket.off('error', onErr);
-    };
-
-    socket.on('data', onData);
-    socket.on('error', onErr);
-  });
-}
-
-async function sendSmtpCommand(
-  socket: net.Socket | tls.TLSSocket,
-  command: string,
-  expectedPrefix: string,
-  timeoutMs: number,
-): Promise<string> {
-  socket.write(`${command}\r\n`);
-  const reply = await readSmtpReply(socket, timeoutMs);
-  if (!reply.startsWith(expectedPrefix)) {
-    const code = reply.slice(0, 3);
-    throw new Error(`SMTP TLS command rejected with status ${code || 'unknown'}`);
+function assertSafeMailHeaders(request: MailSendRequest): void {
+  if (
+    containsCrLfOrNull(request.from) ||
+    containsCrLfOrNull(request.to) ||
+    containsCrLfOrNull(request.subject)
+  ) {
+    throw new Error('Header injection characters (CR/LF/NULL) are forbidden in mail headers');
   }
-  return reply;
 }
 
 export interface SmtpTlsConfig {
@@ -74,11 +40,13 @@ export interface SmtpTlsConfig {
   pass: string;
   rejectUnauthorized: boolean;
   timeoutMs: number;
+  createTransportFn?: (options: SMTPTransport.Options) => Transporter<SMTPTransport.SentMessageInfo>;
 }
 
 /**
- * Authenticated SMTP over TLS (direct SMTPS on 465 or STARTTLS upgrade on 587/25).
- * Never logs message bodies, credentials, or full recipient email addresses.
+ * Authenticated SMTP over TLS via nodemailer (SMTPS on 465 or STARTTLS-enforced submission on 587).
+ * Enforces TLS 1.2+ minimum protocol, mandatory AUTH strictly after TLS, strict certificate
+ * validation in production, and CRLF header-injection blocking without logging PII/bodies.
  */
 export class SmtpTlsMailProvider implements MailProvider {
   readonly modeName = 'smtp_tls' as const;
@@ -86,91 +54,55 @@ export class SmtpTlsMailProvider implements MailProvider {
   constructor(private readonly cfg: SmtpTlsConfig) {}
 
   async send(request: MailSendRequest): Promise<MailSendResult> {
+    assertSafeMailHeaders(request);
+
     if (!this.cfg.user || !this.cfg.pass) {
       throw new Error('SMTP_USER and SMTP_PASS are required for smtp_tls mail provider');
     }
 
     const messageId = `<${randomUUID()}@sms.local>`;
-    const useImplicitTls = this.cfg.port === 465;
+    const transportFactory =
+      this.cfg.createTransportFn ??
+      ((opts: SMTPTransport.Options) => nodemailer.createTransport(opts));
 
-    let socket: net.Socket | tls.TLSSocket = useImplicitTls
-      ? tls.connect({
-          host: this.cfg.host,
-          port: this.cfg.port,
-          servername: this.cfg.host,
-          rejectUnauthorized: this.cfg.rejectUnauthorized,
-        })
-      : net.connect({ host: this.cfg.host, port: this.cfg.port });
-
-    socket.setTimeout(this.cfg.timeoutMs);
+    const transporter = transportFactory({
+      host: this.cfg.host,
+      port: this.cfg.port,
+      secure: this.cfg.port === 465,
+      requireTLS: true,
+      auth: {
+        user: this.cfg.user,
+        pass: this.cfg.pass,
+      },
+      tls: {
+        minVersion: 'TLSv1.2',
+        servername: this.cfg.host,
+        rejectUnauthorized: this.cfg.rejectUnauthorized,
+      },
+      connectionTimeout: this.cfg.timeoutMs,
+      greetingTimeout: this.cfg.timeoutMs,
+      socketTimeout: this.cfg.timeoutMs,
+    });
 
     try {
-      await new Promise<void>((resolve, reject) => {
-        const eventName = useImplicitTls ? 'secureConnect' : 'connect';
-        const timer = setTimeout(
-          () => reject(new Error(`SMTP TLS connect timeout after ${this.cfg.timeoutMs}ms`)),
-          this.cfg.timeoutMs,
-        );
-        socket.once(eventName, () => {
-          clearTimeout(timer);
-          resolve();
-        });
-        socket.once('error', (err) => {
-          clearTimeout(timer);
-          reject(err);
-        });
+      const info = await transporter.sendMail({
+        from: request.from,
+        to: request.to,
+        subject: request.subject,
+        text: request.text,
+        ...(request.html ? { html: request.html } : {}),
+        messageId,
       });
 
-      const greeting = await readSmtpReply(socket, this.cfg.timeoutMs);
-      if (!greeting.startsWith('220')) {
-        throw new Error(`SMTP TLS unexpected greeting code ${greeting.slice(0, 3)}`);
-      }
-
-      await sendSmtpCommand(socket, 'EHLO sms-api.local', '250', this.cfg.timeoutMs);
-
-      if (!useImplicitTls) {
-        await sendSmtpCommand(socket, 'STARTTLS', '220', this.cfg.timeoutMs);
-        socket = await new Promise<tls.TLSSocket>((resolve, reject) => {
-          const upgraded = tls.connect(
-            {
-              socket,
-              servername: this.cfg.host,
-              rejectUnauthorized: this.cfg.rejectUnauthorized,
-            },
-            () => resolve(upgraded),
-          );
-          upgraded.once('error', reject);
-        });
-        await sendSmtpCommand(socket, 'EHLO sms-api.local', '250', this.cfg.timeoutMs);
-      }
-
-      const authPlain = Buffer.from(`\u0000${this.cfg.user}\u0000${this.cfg.pass}`, 'utf8').toString(
-        'base64',
-      );
-      await sendSmtpCommand(socket, `AUTH PLAIN ${authPlain}`, '235', this.cfg.timeoutMs);
-      await sendSmtpCommand(socket, `MAIL FROM:<${request.from}>`, '250', this.cfg.timeoutMs);
-      await sendSmtpCommand(socket, `RCPT TO:<${request.to}>`, '250', this.cfg.timeoutMs);
-      await sendSmtpCommand(socket, 'DATA', '354', this.cfg.timeoutMs);
-
-      const safeBody = request.text.replace(/\r?\n\./g, '\r\n..').replace(/\r?\n/g, '\r\n');
-      const payload = [
-        `Message-ID: ${messageId}`,
-        `From: <${request.from}>`,
-        `To: <${request.to}>`,
-        `Subject: ${request.subject}`,
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=utf-8',
-        '',
-        safeBody,
-        '.',
-      ].join('\r\n');
-
-      await sendSmtpCommand(socket, payload, '250', this.cfg.timeoutMs);
-      socket.write('QUIT\r\n');
-
-      return { providerMessageId: messageId, mode: 'smtp-tls' };
+      return {
+        providerMessageId: info.messageId ?? messageId,
+        mode: 'smtp-tls',
+      };
+    } catch (err) {
+      const code = (err as { responseCode?: number; code?: string })?.responseCode ?? (err as { code?: string })?.code ?? 'error';
+      throw new Error(`SMTP TLS delivery failed (${String(code)})`, { cause: err });
     } finally {
-      socket.destroy();
+      transporter.close?.();
     }
   }
 }
@@ -191,11 +123,15 @@ export class HttpMailProvider implements MailProvider {
   constructor(private readonly cfg: HttpMailConfig) {}
 
   async send(request: MailSendRequest): Promise<MailSendResult> {
+    assertSafeMailHeaders(request);
+
     if (!this.cfg.apiUrl || !this.cfg.apiKey) {
       throw new Error('MAIL_API_URL and MAIL_API_KEY are required for http_api mail provider');
     }
+    const targetUrl = validateExternalHttpsUrl(this.cfg.apiUrl, 'MAIL_API_URL');
+
     const fetchImpl = this.cfg.fetchFn ?? fetch;
-    const response = await fetchImpl(this.cfg.apiUrl, {
+    const response = await fetchImpl(targetUrl.toString(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -208,16 +144,19 @@ export class HttpMailProvider implements MailProvider {
         text: request.text,
         ...(request.html ? { html: request.html } : {}),
       }),
+      redirect: 'error',
       signal: AbortSignal.timeout(this.cfg.timeoutMs),
     });
 
     if (!response.ok) {
+      await response.body?.cancel?.().catch(() => undefined);
       throw new Error(`HTTP mail provider returned status ${response.status}`);
     }
 
+    const rawText = await readBoundedResponseText(response);
     let parsedId: string | undefined;
     try {
-      const data = (await response.json()) as { id?: string; messageId?: string };
+      const data = JSON.parse(rawText) as { id?: string; messageId?: string };
       parsedId = data.id ?? data.messageId;
     } catch {
       parsedId = undefined;

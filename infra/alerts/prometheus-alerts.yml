@@ -78,8 +78,8 @@ groups:
           severity: critical
           team: security
         annotations:
-          summary: "Daily audit-chain export missed or failed (>26h since last verified export)"
-          description: "AuditExportProcessor has not completed a verified hash-chain archive export within 26 hours or recorded a failure. Verify Redis/BullMQ worker health and AUDIT_ARCHIVE_DIR storage."
+          summary: "Daily audit-chain export or offsite WORM upload missed/failed"
+          description: "AuditExportProcessor has not completed a verified hash-chain archive export and separate-system WORM upload within 26 hours, or recorded an export/upload failure (sms_audit_export_failures_total). Verify BullMQ worker, AUDIT_ARCHIVE_DIR, and AUDIT_WORM_S3_URI."
           runbook: "docs/OPERATIONS_RUNBOOK.md#alert-response-playbooks"
 
       - alert: SmsPostgresConnectionSaturation

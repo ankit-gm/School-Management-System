@@ -100,14 +100,18 @@ describe('System Context & GUC Static Security Guardrail', () => {
       }
     }
 
-    // Operator role verification & RLS binding on real operator UUID + DB roles
+    // Operator authentication (password + TOTP MFA) & RLS binding on real operator UUID + DB roles
     expect(content).toContain("actorRoles.includes('PRINCIPAL')");
     expect(content).toContain("actorRoles.includes('SUPER_ADMIN')");
+    expect(content).toContain('argon2.verify');
+    expect(content).toContain('totpSecretEncrypted');
+    expect(content).toContain('verifySync');
     expect(content).toContain("set_config('app.user_id', ${actor.id}, true)");
     expect(content).toContain("set_config('app.role_codes', ${actorRoleCodesCsv}, true)");
     expect(content).toContain('sourceCsvSha256');
     expect(content).toContain('mode: 0o600');
-    expect(content).toContain('shredSourceCsvFile');
+    expect(content).not.toContain('shredSourceCsvFile');
+    expect(content).not.toContain('--shred-source');
     // Audit log inserts must attribute operator UUID (${actor.id} / ${verifiedActor.id}), never hardcoded nil UUID
     const auditInsertMatches = content.match(/INSERT INTO "audit_logs"[\s\S]*?\)\s*VALUES\s*\([\s\S]*?\);/g) ?? [];
     expect(auditInsertMatches.length).toBe(2);

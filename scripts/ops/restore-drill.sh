@@ -130,8 +130,20 @@ REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "audit_logs" FROM sms_app;
 REVOKE UPDATE, DELETE ON TABLE "receipts", "credit_notes", "payment_webhook_events" FROM sms_app;
 REVOKE DELETE ON TABLE "financial_sequences" FROM sms_app;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO sms_app;
-REVOKE ALL ON FUNCTION sms_is_own_guardian_record(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION sms_is_own_guardian_record(text) TO sms_app;
+DO $$
+DECLARE
+  fn RECORD;
+BEGIN
+  FOR fn IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.prosecdef
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', fn.sig);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO sms_app', fn.sig);
+  END LOOP;
+END $$;
 SQL
 
 # Verify FORCE ROW LEVEL SECURITY + non-owner role invariants

@@ -1,17 +1,33 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Job, Queue } from 'bullmq';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { promisify } from 'node:util';
 import type { AppEnv } from '../../common/config/env.config';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { AuditService, computeAuditEntryHash } from './audit.service';
 
+const execFileAsync = promisify(execFile);
+
 export const AUDIT_EXPORT_LAST_SUCCESS_KEY = 'metrics:audit_export:last_success_ts';
 export const AUDIT_EXPORT_FAILURES_KEY = 'metrics:audit_export:failures';
+export const AUDIT_WORM_UPLOADER = 'AUDIT_WORM_UPLOADER';
+
+export interface AuditWormUploadInput {
+  jsonlPath: string;
+  manifestPath: string;
+  sha256: string;
+  destinationUri: string;
+  retentionDays: number;
+}
+
+export type AuditWormUploader = (input: AuditWormUploadInput) => Promise<void>;
+
 const SYSTEM_AUDIT_READER = {
   userId: '00000000-0000-0000-0000-000000000000',
   roleCodes: ['SUPER_ADMIN'] as string[],
@@ -23,6 +39,7 @@ export interface AuditExportRunResult {
   headHash: string | null;
   exportedPath: string | null;
   sha256: string | null;
+  uploadedOffsite: boolean;
   completedAtEpochSeconds: number;
 }
 
@@ -32,6 +49,9 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
   private readonly logger = new Logger(AuditExportProcessor.name);
   private readonly archiveDir: string | undefined;
   private readonly cronPattern: string;
+  private readonly wormS3Uri: string | undefined;
+  private readonly wormRetentionDays: number;
+  private readonly uploader: AuditWormUploader;
 
   constructor(
     @InjectQueue('audit-export') private readonly auditExportQueue: Queue,
@@ -39,11 +59,56 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
     private readonly auditService: AuditService,
     private readonly redis: RedisService,
     config: ConfigService<AppEnv, true>,
+    @Optional() @Inject(AUDIT_WORM_UPLOADER) uploader?: AuditWormUploader,
   ) {
     super();
     const configuredDir = config.get('AUDIT_ARCHIVE_DIR', { infer: true });
     this.archiveDir = configuredDir && configuredDir.trim().length > 0 ? configuredDir.trim() : undefined;
     this.cronPattern = config.get('AUDIT_EXPORT_CRON', { infer: true }) ?? '0 2 * * *';
+    const configuredWorm = config.get('AUDIT_WORM_S3_URI', { infer: true });
+    this.wormS3Uri = configuredWorm && configuredWorm.trim().length > 0 ? configuredWorm.trim().replace(/\/+$/, '') : undefined;
+    this.wormRetentionDays = config.get('AUDIT_WORM_RETENTION_DAYS', { infer: true }) ?? 2555;
+    this.uploader = uploader ?? ((input) => this.uploadViaAwsCliObjectLock(input));
+  }
+
+  private async uploadViaAwsCliObjectLock(input: AuditWormUploadInput): Promise<void> {
+    const retainUntil = new Date(Date.now() + input.retentionDays * 86_400_000).toISOString();
+    for (const localPath of [input.jsonlPath, input.manifestPath]) {
+      const target = `${input.destinationUri}/${basename(localPath)}`;
+      await execFileAsync(
+        'aws',
+        [
+          's3',
+          'cp',
+          localPath,
+          target,
+          '--only-show-errors',
+          '--metadata',
+          `sha256=${input.sha256}`,
+        ],
+        { timeout: 60_000 },
+      );
+      const [, bucketAndKey] = target.split('s3://');
+      const slashIdx = bucketAndKey ? bucketAndKey.indexOf('/') : -1;
+      if (bucketAndKey && slashIdx > 0) {
+        const bucket = bucketAndKey.slice(0, slashIdx);
+        const key = bucketAndKey.slice(slashIdx + 1);
+        await execFileAsync(
+          'aws',
+          [
+            's3api',
+            'put-object-retention',
+            '--bucket',
+            bucket,
+            '--key',
+            key,
+            '--retention',
+            `Mode=COMPLIANCE,RetainUntilDate=${retainUntil}`,
+          ],
+          { timeout: 30_000 },
+        );
+      }
+    }
   }
 
   async onModuleInit(): Promise<void> {
@@ -71,11 +136,25 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
 
       let exportedPath: string | null = null;
       let sha256: string | null = null;
+      let uploadedOffsite = false;
 
       if (this.archiveDir) {
         const exported = await this.writeVerifiedArchive(this.archiveDir);
         exportedPath = exported.filePath;
         sha256 = exported.sha256;
+
+        if (this.wormS3Uri) {
+          await this.uploader({
+            jsonlPath: exported.filePath,
+            manifestPath: `${exported.filePath}.manifest.json`,
+            sha256: exported.sha256,
+            destinationUri: this.wormS3Uri,
+            retentionDays: this.wormRetentionDays,
+          });
+          uploadedOffsite = true;
+        }
+      } else if (this.wormS3Uri) {
+        throw new Error('AUDIT_ARCHIVE_DIR must be set when AUDIT_WORM_S3_URI is configured');
       }
 
       const completedAtEpochSeconds = Math.floor(Date.now() / 1000);
@@ -87,13 +166,14 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
         headHash: verification.headHash,
         exportedPath,
         sha256,
+        uploadedOffsite,
         completedAtEpochSeconds,
       };
     } catch (err) {
       await client.incr(AUDIT_EXPORT_FAILURES_KEY).catch(() => undefined);
       this.logger.error({
         err: err instanceof Error ? err.message : String(err),
-        msg: 'Scheduled audit-chain export failed',
+        msg: 'Scheduled audit-chain export or offsite WORM upload failed',
       });
       throw err;
     }

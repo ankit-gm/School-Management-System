@@ -25,6 +25,7 @@ export interface AuthenticatedUser {
   staffProfileId?: string;
   studentId?: string;
   guardianId?: string;
+  childStudentIds?: string[];
 }
 
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);

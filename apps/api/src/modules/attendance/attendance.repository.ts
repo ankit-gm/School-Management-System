@@ -120,19 +120,23 @@ export class AttendanceRepository {
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.attendanceRecord.findMany({
         where: {
-          ...params.scopeWhere,
-          ...(params.studentId ? { studentId: params.studentId } : {}),
-          session: {
-            ...(params.classSectionId ? { classSectionId: params.classSectionId } : {}),
-            ...(params.fromDate || params.toDate
-              ? {
-                  date: {
-                    ...(params.fromDate ? { gte: new Date(`${params.fromDate}T00:00:00.000Z`) } : {}),
-                    ...(params.toDate ? { lte: new Date(`${params.toDate}T00:00:00.000Z`) } : {}),
-                  },
-                }
-              : {}),
-          },
+          AND: [
+            params.scopeWhere,
+            {
+              ...(params.studentId ? { studentId: params.studentId } : {}),
+              session: {
+                ...(params.classSectionId ? { classSectionId: params.classSectionId } : {}),
+                ...(params.fromDate || params.toDate
+                  ? {
+                      date: {
+                        ...(params.fromDate ? { gte: new Date(`${params.fromDate}T00:00:00.000Z`) } : {}),
+                        ...(params.toDate ? { lte: new Date(`${params.toDate}T00:00:00.000Z`) } : {}),
+                      },
+                    }
+                  : {}),
+              },
+            },
+          ],
         },
         orderBy: [{ session: { date: 'desc' } }, { student: { firstName: 'asc' } }],
         skip,

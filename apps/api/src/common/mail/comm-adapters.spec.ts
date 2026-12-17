@@ -180,6 +180,77 @@ describe('PRE-LIVE-1 Email & TRAI DLT SMS Adapters (Mocked Providers, Retries, D
     ).rejects.toThrow(/timeout/i);
   });
 
+  it('HTTP providers enforce HTTPS-only, block SSRF internal/metadata targets, disallow redirects, and cap response size without logging bodies', async () => {
+    const logSpy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
+    for (const badUrl of [
+      'http://mail-api.example.org/v1/send',
+      'https://127.0.0.1/send',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://10.0.0.5/internal',
+      'https://192.168.1.10/relay',
+      'https://[::1]/send',
+      'https://metadata.google.internal/computeMetadata/v1',
+      'https://user:pass@mail-api.example.org/send',
+    ]) {
+      const ssrfMail = new HttpMailProvider({
+        apiUrl: badUrl,
+        apiKey: 'mock-key',
+        timeoutMs: 1000,
+        fetchFn: vi.fn() as unknown as typeof fetch,
+      });
+      await expect(
+        ssrfMail.send({ from: 'no-reply@school.example', to: 'p@example.org', subject: 'Hi', text: 'Body' }),
+      ).rejects.toThrow();
+
+      const ssrfSms = new TraiDltSmsProvider({
+        apiUrl: badUrl,
+        apiKey: 'mock-key',
+        peEntityId: '1101999999999999999',
+        senderId: 'SCHSMS',
+        timeoutMs: 1000,
+        fetchFn: vi.fn() as unknown as typeof fetch,
+      });
+      await expect(
+        ssrfSms.send({
+          toPhone: '+919876501234',
+          purpose: 'OTP',
+          dltTemplateId: '1107999',
+          variables: { var1: '123456' },
+          renderedText: 'OTP 123456',
+        }),
+      ).rejects.toThrow();
+    }
+
+    // Redirects rejected explicitly (redirect: 'error')
+    const redirectFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.redirect).toBe('error');
+      throw new TypeError('unexpected redirect');
+    });
+    const redirectProvider = new HttpMailProvider({
+      apiUrl: 'https://mail-api.example.org/v1/send',
+      apiKey: 'mock-key',
+      timeoutMs: 1000,
+      fetchFn: redirectFetch as unknown as typeof fetch,
+    });
+    await expect(
+      redirectProvider.send({ from: 'a@b.c', to: 'x@y.z', subject: 'Test', text: 'Body' }),
+    ).rejects.toThrow(/redirect/i);
+
+    // Oversized upstream body (> 64 KB) rejected and never echoed in errors or logs
+    const secretChunk = 'SENSITIVE-PROVIDER-LEAK-'.repeat(4000);
+    const oversizedProvider = new HttpMailProvider({
+      apiUrl: 'https://mail-api.example.org/v1/send',
+      apiKey: 'mock-key',
+      timeoutMs: 1000,
+      fetchFn: vi.fn().mockResolvedValue(new Response(secretChunk, { status: 200 })) as unknown as typeof fetch,
+    });
+    await expect(
+      oversizedProvider.send({ from: 'a@b.c', to: 'x@y.z', subject: 'Test', text: 'Body' }),
+    ).rejects.toThrow(/safety limit/i);
+    expect(JSON.stringify(logSpy.mock.calls)).not.toContain('SENSITIVE-PROVIDER-LEAK');
+  });
+
   it('refuses SandboxMailProvider and SandboxSmsProvider when NODE_ENV=production', async () => {
     const sbMail = new SandboxMailProvider('localhost', 1025, async () => undefined, 'production');
     await expect(
@@ -214,8 +285,52 @@ describe('PRE-LIVE-1 Email & TRAI DLT SMS Adapters (Mocked Providers, Retries, D
     );
   });
 
-  it('SmtpTlsMailProvider rejects unauthenticated STARTTLS / connection failure cleanly within timeout', async () => {
-    // Plain TCP server returning 500 when STARTTLS is requested -> verifies TLS upgrade requirement enforced
+  it('SmtpTlsMailProvider uses nodemailer with TLS 1.2+, AUTH strictly after TLS, cert verification, and CRLF injection blocking', async () => {
+    const capturedOpts: Array<Record<string, unknown>> = [];
+    const fakeSendMail = vi.fn().mockResolvedValue({ messageId: '<nm-msg-1@sms.local>' });
+    const fakeClose = vi.fn();
+
+    const smtpTls = new SmtpTlsMailProvider({
+      host: 'email-smtp.ap-south-1.amazonaws.com',
+      port: 587,
+      user: 'smtp-user',
+      pass: 'smtp-pass-value',
+      rejectUnauthorized: true,
+      timeoutMs: 2500,
+      createTransportFn: ((opts) => {
+        capturedOpts.push(opts as unknown as Record<string, unknown>);
+        return { sendMail: fakeSendMail, close: fakeClose } as never;
+      }),
+    });
+
+    const sent = await smtpTls.send({
+      from: 'no-reply@school.example',
+      to: 'parent@example.org',
+      subject: 'Hello',
+      text: 'Secret OTP 998877',
+    });
+    expect(sent).toEqual({ providerMessageId: '<nm-msg-1@sms.local>', mode: 'smtp-tls' });
+    expect(capturedOpts[0]).toMatchObject({
+      host: 'email-smtp.ap-south-1.amazonaws.com',
+      port: 587,
+      secure: false,
+      requireTLS: true,
+      auth: { user: 'smtp-user', pass: 'smtp-pass-value' },
+      tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
+    });
+    expect(fakeClose).toHaveBeenCalledTimes(1);
+
+    // Reject CRLF / header-injection attempts BEFORE hitting nodemailer transport
+    for (const badReq of [
+      { from: 'a@b.c', to: 'victim@example.org\r\nBcc: attacker@evil.test', subject: 'Hi', text: 'x' },
+      { from: 'a@b.c', to: 'victim@example.org', subject: 'Hi\nX-Injected: 1', text: 'x' },
+      { from: 'a@b.c\0bad', to: 'victim@example.org', subject: 'Hi', text: 'x' },
+    ]) {
+      await expect(smtpTls.send(badReq)).rejects.toThrow(/Header injection/i);
+    }
+    expect(fakeSendMail).toHaveBeenCalledTimes(1);
+
+    // Plain TCP server rejecting STARTTLS must still fail cleanly with real nodemailer transport
     const server = net.createServer((socket) => {
       socket.write('220 mock-smtp.local ESMTP\r\n');
       socket.on('data', (chunk) => {
@@ -231,22 +346,22 @@ describe('PRE-LIVE-1 Email & TRAI DLT SMS Adapters (Mocked Providers, Retries, D
     const addr = server.address() as net.AddressInfo;
 
     try {
-      const smtpTls = new SmtpTlsMailProvider({
+      const realSocketSmtp = new SmtpTlsMailProvider({
         host: '127.0.0.1',
         port: addr.port,
         user: 'smtp-user',
         pass: 'smtp-pass-value',
-        rejectUnauthorized: false,
-        timeoutMs: 1000,
+        rejectUnauthorized: true,
+        timeoutMs: 1500,
       });
       await expect(
-        smtpTls.send({
+        realSocketSmtp.send({
           from: 'no-reply@school.example',
           to: 'parent@example.org',
           subject: 'Hello',
           text: 'Secret OTP 998877',
         }),
-      ).rejects.toThrow(/SMTP TLS command rejected with status 454/);
+      ).rejects.toThrow(/SMTP TLS delivery failed/);
     } finally {
       server.close();
     }
@@ -327,18 +442,47 @@ describe('PRE-LIVE-1 Email & TRAI DLT SMS Adapters (Mocked Providers, Retries, D
     expect(JSON.stringify(errSpy.mock.calls)).not.toContain('Confidential student notice body');
   });
 
-  it('CommunicationsService verifies delivery webhook HMAC signature, rejects spoofed callbacks (401), and updates status', async () => {
+  it('CommunicationsService enforces timestamp window, replay protection, secret rotation, and monotonic transitions', async () => {
+    let currentState: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED' = 'QUEUED';
+    const seenKeys = new Set<string>();
+    const redisClient = {
+      set: vi.fn(async (key: string, _val: string, _ex: string, _ttl: number, _nx: string) => {
+        if (seenKeys.has(key)) return null;
+        seenKeys.add(key);
+        return 'OK';
+      }),
+    };
     const repo = {
-      updateDeliveryStatusByProviderMessageId: vi.fn().mockResolvedValue(1),
+      updateDeliveryStatusByProviderMessageId: vi.fn(
+        async (_id: string, next: 'SENT' | 'DELIVERED' | 'FAILED') => {
+          if (next === 'SENT' && currentState === 'QUEUED') {
+            currentState = 'SENT';
+            return 1;
+          }
+          if (
+            (next === 'DELIVERED' || next === 'FAILED') &&
+            (currentState === 'QUEUED' || currentState === 'SENT')
+          ) {
+            currentState = next;
+            return 1;
+          }
+          return 0;
+        },
+      ),
     };
     const audit = {
       log: vi.fn().mockResolvedValue(undefined),
     };
-    const webhookSecret = 'test-webhook-hmac-secret-32-chars-min';
+    const activeSecret = 'ses-active-secret-at-least-32-chars!!';
+    const previousSecret = 'ses-previous-secret-at-least-32-ch!';
     const config = {
       get: vi.fn((k: string) => {
         if (k === 'MESSAGE_RETENTION_DAYS') return 180;
-        if (k === 'COMM_WEBHOOK_SECRET') return webhookSecret;
+        if (k === 'COMM_WEBHOOK_SECRET') return 'fallback-secret-at-least-32-chars!!';
+        if (k === 'COMM_WEBHOOK_TOLERANCE_SECONDS') return 300;
+        if (k === 'COMM_WEBHOOK_SECRETS_JSON') {
+          return JSON.stringify({ ses: [activeSecret, previousSecret] });
+        }
         return undefined;
       }),
     };
@@ -347,36 +491,90 @@ describe('PRE-LIVE-1 Email & TRAI DLT SMS Adapters (Mocked Providers, Retries, D
       repo as never,
       audit as never,
       {} as never,
-      {} as never,
+      { getClient: () => redisClient } as never,
       config as never,
       {} as never,
     );
 
-    const payload = {
-      providerMessageId: 'dlt-msg-999',
-      event: 'BOUNCED' as const,
-      reasonCode: 'INVALID_NUMBER',
-    };
-    const rawBody = Buffer.from(JSON.stringify(payload), 'utf8');
+    const sign = (secret: string, ts: string, rawBody: Buffer) =>
+      createHmac('sha256', secret)
+        .update(Buffer.concat([Buffer.from(`${ts}.`, 'utf8'), rawBody]))
+        .digest('hex');
 
-    // Spoofed signature must fail with 401 and audit DENIED
+    const nowTs = String(Math.floor(Date.now() / 1000));
+    const deliveredPayload = { providerMessageId: 'dlt-msg-999', event: 'DELIVERED' as const };
+    const deliveredRaw = Buffer.from(JSON.stringify(deliveredPayload), 'utf8');
+
+    // 1. Spoofed signature -> 401 DENIED
     await expect(
-      commService.handleDeliveryCallback(rawBody, 'deadbeef'.repeat(8), payload),
+      commService.handleDeliveryCallback(
+        deliveredRaw,
+        { signature: 'deadbeef'.repeat(8), timestamp: nowTs, webhookId: 'evt-1', provider: 'ses' },
+        deliveredPayload,
+      ),
     ).rejects.toThrow(UnauthorizedException);
-    expect(audit.log).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'COMM_DELIVERY_CALLBACK_REJECTED',
-        status: 'DENIED',
-      }),
-    );
 
-    // Valid HMAC-SHA256 updates delivery status to FAILED
-    const validSig = createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-    const okRes = await commService.handleDeliveryCallback(rawBody, validSig, payload);
-    expect(okRes).toEqual({ received: true, updatedCount: 1, status: 'FAILED' });
-    expect(repo.updateDeliveryStatusByProviderMessageId).toHaveBeenCalledWith(
-      'dlt-msg-999',
-      'FAILED',
+    // 2. Expired timestamp (> 300s) -> 401 DENIED even with valid HMAC
+    const staleTs = String(Number(nowTs) - 600);
+    await expect(
+      commService.handleDeliveryCallback(
+        deliveredRaw,
+        { signature: sign(activeSecret, staleTs, deliveredRaw), timestamp: staleTs, webhookId: 'evt-2', provider: 'ses' },
+        deliveredPayload,
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+
+    // 3. Unknown provider -> 401 DENIED
+    await expect(
+      commService.handleDeliveryCallback(
+        deliveredRaw,
+        { signature: sign(activeSecret, nowTs, deliveredRaw), timestamp: nowTs, webhookId: 'evt-3', provider: 'rogue' },
+        deliveredPayload,
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+
+    // 4. Valid rotated (previous) secret transitions QUEUED -> DELIVERED
+    const deliveredRes = await commService.handleDeliveryCallback(
+      deliveredRaw,
+      {
+        signature: `sha256=${sign(previousSecret, nowTs, deliveredRaw)}`,
+        timestamp: nowTs,
+        webhookId: 'evt-delivered-1',
+        provider: 'ses',
+      },
+      deliveredPayload,
     );
+    expect(deliveredRes).toEqual({ received: true, updatedCount: 1, status: 'DELIVERED' });
+    expect(currentState).toBe('DELIVERED');
+
+    // 5. Exact replay of evt-delivered-1 -> 401 DENIED (Redis NX block)
+    await expect(
+      commService.handleDeliveryCallback(
+        deliveredRaw,
+        {
+          signature: sign(previousSecret, nowTs, deliveredRaw),
+          timestamp: nowTs,
+          webhookId: 'evt-delivered-1',
+          provider: 'ses',
+        },
+        deliveredPayload,
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+
+    // 6. Out-of-order late 'SENT' or 'BOUNCED' event with fresh webhookId MUST NOT overwrite DELIVERED
+    const lateSentPayload = { providerMessageId: 'dlt-msg-999', event: 'SENT' as const };
+    const lateSentRaw = Buffer.from(JSON.stringify(lateSentPayload), 'utf8');
+    const lateSentRes = await commService.handleDeliveryCallback(
+      lateSentRaw,
+      {
+        signature: sign(activeSecret, nowTs, lateSentRaw),
+        timestamp: nowTs,
+        webhookId: 'evt-late-sent',
+        provider: 'ses',
+      },
+      lateSentPayload,
+    );
+    expect(lateSentRes).toEqual({ received: true, updatedCount: 0, status: 'SENT' });
+    expect(currentState).toBe('DELIVERED');
   });
 });

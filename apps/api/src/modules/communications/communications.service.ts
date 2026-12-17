@@ -9,7 +9,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import {
   ACTIONS,
@@ -49,10 +49,22 @@ const MANDATORY_CATEGORIES: ReadonlySet<AnnouncementCategoryValue> = new Set([
 
 const SENDER_RATE_LIMIT_PER_MINUTE = 10;
 
+export type DeliveryWebhookEvent = 'SENT' | 'DELIVERED' | 'FAILED' | 'BOUNCED';
+export type MonotonicDeliveryStatus = 'SENT' | 'DELIVERED' | 'FAILED';
+
+export interface DeliveryWebhookHeaders {
+  signature?: string;
+  timestamp?: string;
+  webhookId?: string;
+  provider?: string;
+}
+
 @Injectable()
 export class CommunicationsService {
   private readonly retentionDays: number;
   private readonly commWebhookSecret: string;
+  private readonly commWebhookToleranceSeconds: number;
+  private readonly providerSecrets: ReadonlyMap<string, readonly string[]>;
 
   constructor(
     private readonly repo: CommunicationsRepository,
@@ -64,50 +76,116 @@ export class CommunicationsService {
   ) {
     this.retentionDays = config.get('MESSAGE_RETENTION_DAYS', { infer: true });
     this.commWebhookSecret = config.get('COMM_WEBHOOK_SECRET', { infer: true });
+    this.commWebhookToleranceSeconds = config.get('COMM_WEBHOOK_TOLERANCE_SECONDS', { infer: true }) ?? 300;
+    this.providerSecrets = this.parseProviderSecrets(
+      config.get('COMM_WEBHOOK_SECRETS_JSON', { infer: true }),
+    );
   }
 
-  private async verifyDeliveryWebhookSignature(
-    rawBody: Buffer,
-    signatureHeader: string | undefined,
-  ): Promise<void> {
-    const providedHex = (signatureHeader ?? '').trim().replace(/^sha256=/i, '').toLowerCase();
-    const expectedHex = createHmac('sha256', this.commWebhookSecret)
-      .update(rawBody)
-      .digest('hex')
-      .toLowerCase();
+  private parseProviderSecrets(rawJson?: string): Map<string, string[]> {
+    const map = new Map<string, string[]>();
+    if (!rawJson?.trim()) {
+      return map;
+    }
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    for (const [provider, val] of Object.entries(parsed)) {
+      const secrets = (Array.isArray(val) ? val : [val]).filter(
+        (s): s is string => typeof s === 'string' && s.trim().length > 0,
+      );
+      if (secrets.length > 0) {
+        map.set(provider.trim().toLowerCase(), secrets);
+      }
+    }
+    return map;
+  }
 
-    const providedBuf = Buffer.from(providedHex, 'utf8');
-    const expectedBuf = Buffer.from(expectedHex, 'utf8');
-    if (
-      providedBuf.length === 0 ||
-      providedBuf.length !== expectedBuf.length ||
-      !timingSafeEqual(providedBuf, expectedBuf)
-    ) {
-      await this.audit
-        .log({
-          action: 'COMM_DELIVERY_CALLBACK_REJECTED',
-          resource: RESOURCES.ANNOUNCEMENTS,
-          status: 'DENIED',
-          metadata: { reason: 'invalid_hmac_signature' },
-        })
-        .catch(() => undefined);
-      throw new UnauthorizedException({
-        code: ERROR_CODES.UNAUTHORIZED,
-        message: 'Invalid delivery callback signature',
-      });
+  private async rejectWebhook(reason: string, message: string): Promise<never> {
+    await this.audit
+      .log({
+        action: 'COMM_DELIVERY_CALLBACK_REJECTED',
+        resource: RESOURCES.ANNOUNCEMENTS,
+        status: 'DENIED',
+        metadata: { reason },
+      })
+      .catch(() => undefined);
+    throw new UnauthorizedException({
+      code: ERROR_CODES.UNAUTHORIZED,
+      message,
+    });
+  }
+
+  private resolveSecretsForProvider(providerKey: string): readonly string[] | null {
+    if (this.providerSecrets.size > 0) {
+      const direct = this.providerSecrets.get(providerKey);
+      if (direct && direct.length > 0) return direct;
+      if (providerKey === 'default') {
+        return this.providerSecrets.get('default') ?? (this.commWebhookSecret ? [this.commWebhookSecret] : null);
+      }
+      return null;
+    }
+    return this.commWebhookSecret ? [this.commWebhookSecret] : null;
+  }
+
+  private async verifyDeliveryWebhook(
+    rawBody: Buffer,
+    headers: DeliveryWebhookHeaders,
+  ): Promise<void> {
+    const tsRaw = (headers.timestamp ?? '').trim();
+    if (!/^\d{9,12}$/.test(tsRaw)) {
+      await this.rejectWebhook('missing_or_invalid_timestamp', 'Invalid delivery callback timestamp');
+    }
+    const tsSec = Number.parseInt(tsRaw, 10);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (Math.abs(nowSec - tsSec) > this.commWebhookToleranceSeconds) {
+      await this.rejectWebhook('timestamp_outside_window', 'Expired or skewed delivery callback timestamp');
+    }
+
+    const providerKey = (headers.provider ?? 'default').trim().toLowerCase() || 'default';
+    const candidateSecrets = this.resolveSecretsForProvider(providerKey);
+    if (!candidateSecrets || candidateSecrets.length === 0) {
+      await this.rejectWebhook('unknown_webhook_provider', 'Unknown delivery webhook provider');
+    }
+
+    const providedHex = (headers.signature ?? '').trim().replace(/^sha256=/i, '').toLowerCase();
+    const signedPayload = Buffer.concat([Buffer.from(`${tsRaw}.`, 'utf8'), rawBody]);
+    const isHexSha256 = /^[0-9a-f]{64}$/.test(providedHex);
+    const providedBuf = isHexSha256 ? Buffer.from(providedHex, 'hex') : Buffer.alloc(32);
+
+    let signatureMatched = false;
+    for (const secret of candidateSecrets!) {
+      const expectedBuf = createHmac('sha256', secret).update(signedPayload).digest();
+      if (isHexSha256 && providedBuf.length === expectedBuf.length && timingSafeEqual(providedBuf, expectedBuf)) {
+        signatureMatched = true;
+      }
+    }
+
+    if (!signatureMatched) {
+      await this.rejectWebhook('invalid_hmac_signature', 'Invalid delivery callback signature');
+    }
+
+    const webhookId = headers.webhookId?.trim().slice(0, 128);
+    const replayId =
+      webhookId && webhookId.length > 0
+        ? webhookId
+        : createHash('sha256').update(signedPayload).digest('hex');
+    const replayRedisKey = `comm:webhook:replay:${providerKey}:${replayId}`;
+    const replayTtl = this.commWebhookToleranceSeconds * 2;
+    const stored = await this.redis.getClient().set(replayRedisKey, '1', 'EX', replayTtl, 'NX');
+    if (stored !== 'OK') {
+      await this.rejectWebhook('replayed_webhook_callback', 'Delivery callback replay rejected');
     }
   }
 
   async handleDeliveryCallbackRaw(
     rawBody: Buffer,
-    signatureHeader: string | undefined,
+    headers: DeliveryWebhookHeaders,
     schema: {
       safeParse: (input: unknown) =>
-        | { success: true; data: { providerMessageId: string; event: 'DELIVERED' | 'FAILED' | 'BOUNCED'; reasonCode?: string } }
+        | { success: true; data: { providerMessageId: string; event: DeliveryWebhookEvent; reasonCode?: string } }
         | { success: false };
     },
-  ): Promise<{ received: true; updatedCount: number; status: 'SENT' | 'FAILED' }> {
-    await this.verifyDeliveryWebhookSignature(rawBody, signatureHeader);
+  ): Promise<{ received: true; updatedCount: number; status: MonotonicDeliveryStatus }> {
+    await this.verifyDeliveryWebhook(rawBody, headers);
 
     let parsedJson: unknown;
     try {
@@ -131,23 +209,28 @@ export class CommunicationsService {
 
   async handleDeliveryCallback(
     rawBody: Buffer,
-    signatureHeader: string | undefined,
+    headers: DeliveryWebhookHeaders,
     payload: {
       providerMessageId: string;
-      event: 'DELIVERED' | 'FAILED' | 'BOUNCED';
+      event: DeliveryWebhookEvent;
       reasonCode?: string;
     },
-  ): Promise<{ received: true; updatedCount: number; status: 'SENT' | 'FAILED' }> {
-    await this.verifyDeliveryWebhookSignature(rawBody, signatureHeader);
+  ): Promise<{ received: true; updatedCount: number; status: MonotonicDeliveryStatus }> {
+    await this.verifyDeliveryWebhook(rawBody, headers);
     return this.applyDeliveryCallbackStatus(payload);
   }
 
   private async applyDeliveryCallbackStatus(payload: {
     providerMessageId: string;
-    event: 'DELIVERED' | 'FAILED' | 'BOUNCED';
+    event: DeliveryWebhookEvent;
     reasonCode?: string;
-  }): Promise<{ received: true; updatedCount: number; status: 'SENT' | 'FAILED' }> {
-    const mappedStatus: 'SENT' | 'FAILED' = payload.event === 'DELIVERED' ? 'SENT' : 'FAILED';
+  }): Promise<{ received: true; updatedCount: number; status: MonotonicDeliveryStatus }> {
+    const mappedStatus: MonotonicDeliveryStatus =
+      payload.event === 'SENT'
+        ? 'SENT'
+        : payload.event === 'DELIVERED'
+          ? 'DELIVERED'
+          : 'FAILED';
     const updatedCount = await this.repo.updateDeliveryStatusByProviderMessageId(
       payload.providerMessageId,
       mappedStatus,
@@ -162,6 +245,7 @@ export class CommunicationsService {
         event: payload.event,
         mappedStatus,
         updatedCount,
+        ignoredOutOfOrder: updatedCount === 0,
         ...(payload.reasonCode ? { reasonCode: payload.reasonCode } : {}),
       },
     });

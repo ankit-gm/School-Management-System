@@ -317,13 +317,19 @@ export class CommunicationsRepository {
 
   async updateDeliveryStatusByProviderMessageId(
     providerMessageId: string,
-    deliveryStatus: 'SENT' | 'FAILED',
+    deliveryStatus: 'SENT' | 'DELIVERED' | 'FAILED',
   ): Promise<number> {
+    const allowedPrevious =
+      deliveryStatus === 'SENT' ? (['QUEUED'] as const) : (['QUEUED', 'SENT'] as const);
+
     return this.prisma.withRlsContext(
       { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_NOTIF_WORKER'] },
       async (tx) => {
         const res = await tx.notification.updateMany({
-          where: { providerMessageId },
+          where: {
+            providerMessageId,
+            deliveryStatus: { in: [...allowedPrevious] },
+          },
           data: { deliveryStatus },
         });
         return res.count;

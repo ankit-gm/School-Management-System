@@ -211,6 +211,72 @@ describe('AuditService fail-closed policy & hash chain verification', () => {
       );
       await expect(badProcessor.process({} as Job)).rejects.toThrow(/verification failed/i);
       expect(redisClient.incr).toHaveBeenCalledWith(AUDIT_EXPORT_FAILURES_KEY);
+
+      // Failed offsite WORM upload increments failure counter AND leaves last_success_ts untouched
+      const uploadTmpDir = mkdtempSync(join(tmpdir(), 'sms-audit-upload-fail-'));
+      try {
+        const uploadRedis = { set: vi.fn().mockResolvedValue('OK'), incr: vi.fn().mockResolvedValue(1) };
+        const wormConfig = {
+          get: vi.fn((key: string) => {
+            if (key === 'AUDIT_ARCHIVE_DIR') return uploadTmpDir;
+            if (key === 'AUDIT_EXPORT_CRON') return '0 2 * * *';
+            if (key === 'AUDIT_WORM_S3_URI') return 's3://sms-prod-audit-worm/archives';
+            if (key === 'AUDIT_WORM_RETENTION_DAYS') return 2555;
+            return undefined;
+          }),
+        };
+        const failingUploader = vi.fn().mockRejectedValue(new Error('S3 Object Lock upload refused'));
+        const uploadFailProcessor = new AuditExportProcessor(
+          { upsertJobScheduler: vi.fn() } as never,
+          prismaOk as never,
+          auditSvc,
+          { getClient: () => uploadRedis } as never,
+          wormConfig as never,
+          failingUploader,
+        );
+        await expect(uploadFailProcessor.process({} as Job)).rejects.toThrow(/S3 Object Lock upload refused/);
+        expect(failingUploader).toHaveBeenCalledWith(
+          expect.objectContaining({
+            destinationUri: 's3://sms-prod-audit-worm/archives',
+            retentionDays: 2555,
+          }),
+        );
+        expect(uploadRedis.incr).toHaveBeenCalledWith(AUDIT_EXPORT_FAILURES_KEY);
+        expect(uploadRedis.set).not.toHaveBeenCalled();
+
+        // Successful WORM upload in a fresh archive directory sets last_success_ts and uploadedOffsite=true
+        const uploadOkDir = mkdtempSync(join(tmpdir(), 'sms-audit-upload-ok-'));
+        try {
+          const okWormConfig = {
+            get: vi.fn((key: string) => {
+              if (key === 'AUDIT_ARCHIVE_DIR') return uploadOkDir;
+              if (key === 'AUDIT_EXPORT_CRON') return '0 2 * * *';
+              if (key === 'AUDIT_WORM_S3_URI') return 's3://sms-prod-audit-worm/archives';
+              if (key === 'AUDIT_WORM_RETENTION_DAYS') return 2555;
+              return undefined;
+            }),
+          };
+          const okUploader = vi.fn().mockResolvedValue(undefined);
+          const uploadOkProcessor = new AuditExportProcessor(
+            { upsertJobScheduler: vi.fn() } as never,
+            prismaOk as never,
+            auditSvc,
+            { getClient: () => uploadRedis } as never,
+            okWormConfig as never,
+            okUploader,
+          );
+          const uploadedRes = await uploadOkProcessor.process({} as Job);
+          expect(uploadedRes.uploadedOffsite).toBe(true);
+          expect(uploadRedis.set).toHaveBeenCalledWith(
+            AUDIT_EXPORT_LAST_SUCCESS_KEY,
+            expect.stringMatching(/^\d+$/),
+          );
+        } finally {
+          rmSync(uploadOkDir, { recursive: true, force: true });
+        }
+      } finally {
+        rmSync(uploadTmpDir, { recursive: true, force: true });
+      }
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

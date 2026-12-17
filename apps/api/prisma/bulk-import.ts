@@ -1,19 +1,17 @@
-import { createCipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-  writeSync,
-} from 'node:fs';
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+} from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import * as readline from 'node:readline';
 import { PrismaClient, type Gender, type RelationshipType } from '@prisma/client';
 import * as argon2 from 'argon2';
+import { createGuardrails, verifySync } from 'otplib';
 import { z } from 'zod';
 
 if (typeof process.loadEnvFile === 'function' && existsSync('.env')) {
@@ -67,25 +65,110 @@ export interface BulkImportResult {
   errorReportPath?: string;
 }
 
-export function shredSourceCsvFile(filePath: string): void {
-  if (!existsSync(filePath)) return;
-  const size = statSync(filePath).size;
-  if (size > 0) {
-    const fd = openSync(filePath, 'r+');
-    try {
-      const zeroBuf = Buffer.alloc(Math.min(size, 65_536), 0);
-      let offset = 0;
-      while (offset < size) {
-        const len = Math.min(zeroBuf.length, size - offset);
-        writeSync(fd, zeroBuf, 0, len, offset);
-        offset += len;
-      }
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
+export interface OperatorAuthCredentials {
+  actorEmail: string;
+  actorPassword: string;
+  actorTotp: string;
+}
+
+const TOTP_GUARDRAILS = createGuardrails({ MIN_SECRET_BYTES: 10 });
+
+function decryptFieldFromEnv(encoded: string): string {
+  const parts = encoded.split(':');
+  if (parts.length !== 5 || parts[0] !== 'v1') {
+    throw new Error('Unsupported encrypted field format');
   }
-  unlinkSync(filePath);
+  const [, kid, ivB64, tagB64, cipherB64] = parts as [string, string, string, string, string];
+  const keysJson =
+    process.env['ENCRYPTION_KEYS_JSON'] ??
+    '{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}';
+  const keys = JSON.parse(keysJson) as Record<string, string>;
+  const keyB64 = keys[kid];
+  if (!keyB64) {
+    throw new Error(`Missing encryption key for kid "${kid}"`);
+  }
+  const key = Buffer.from(keyB64, 'base64');
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64'));
+  decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+  return Buffer.concat([decipher.update(Buffer.from(cipherB64, 'base64')), decipher.final()]).toString(
+    'utf8',
+  );
+}
+
+async function authenticateBulkOperator(
+  prisma: PrismaClient,
+  creds: OperatorAuthCredentials,
+): Promise<{ id: string; email: string; actorRoles: string[]; actorRoleCodesCsv: string }> {
+  const email = creds.actorEmail.trim().toLowerCase();
+  if (!email || !creds.actorPassword || !creds.actorTotp?.trim()) {
+    throw new Error(
+      'Bulk import authentication requires non-empty actorEmail, actorPassword, and actorTotp',
+    );
+  }
+
+  const actor = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.user_id', '00000000-0000-0000-0000-000000000000', true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SYSTEM_AUTH', true)`;
+    return tx.user.findUnique({
+      where: { email },
+      select: {
+        id: true,
+        email: true,
+        status: true,
+        deletedAt: true,
+        passwordHash: true,
+        mfaEnabled: true,
+        totpSecretEncrypted: true,
+        userRoles: {
+          include: {
+            role: { select: { code: true } },
+          },
+        },
+      },
+    });
+  });
+
+  if (!actor || actor.deletedAt !== null || actor.status !== 'ACTIVE') {
+    throw new Error(`Bulk import operator authentication failed for "${email}"`);
+  }
+
+  const passwordOk = await argon2.verify(actor.passwordHash, creds.actorPassword).catch(() => false);
+  if (!passwordOk) {
+    throw new Error(`Bulk import operator authentication failed for "${email}": invalid password`);
+  }
+
+  if (!actor.mfaEnabled || !actor.totpSecretEncrypted) {
+    throw new Error(
+      `Bulk import operator "${email}" must have TOTP MFA enabled before executing bulk imports`,
+    );
+  }
+
+  const totpSecret = decryptFieldFromEnv(actor.totpSecretEncrypted);
+  const totpValid = verifySync({
+    token: creds.actorTotp.trim(),
+    secret: totpSecret,
+    epochTolerance: 30,
+    guardrails: TOTP_GUARDRAILS,
+  }).valid;
+  if (!totpValid) {
+    throw new Error(`Bulk import operator authentication failed for "${email}": invalid TOTP code`);
+  }
+
+  const actorRoles = actor.userRoles
+    .map((ur) => ur.role.code)
+    .filter((code) => code.length > 0);
+  if (!actorRoles.includes('PRINCIPAL') && !actorRoles.includes('SUPER_ADMIN')) {
+    throw new Error(
+      `Unauthorized bulk import operator "${actor.email}": active PRINCIPAL or SUPER_ADMIN role required`,
+    );
+  }
+
+  return {
+    id: actor.id,
+    email: actor.email,
+    actorRoles,
+    actorRoleCodesCsv: actorRoles.join(','),
+  };
 }
 
 const studentCsvRowSchema = z.object({
@@ -215,6 +298,8 @@ export async function executeBulkImport(
     entity: ImportEntityType;
     csvContent: string;
     actorEmail: string;
+    actorPassword: string;
+    actorTotp: string;
     dryRun: boolean;
     batchId?: string;
     errorReportPath?: string;
@@ -226,38 +311,12 @@ export async function executeBulkImport(
   const rawRows = parseCsvRecords(options.csvContent);
   const errors: ImportRowError[] = [];
 
-  const actor = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.user_id', '00000000-0000-0000-0000-000000000000', true)`;
-    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SYSTEM_AUTH', true)`;
-    return tx.user.findUnique({
-      where: { email: options.actorEmail },
-      select: {
-        id: true,
-        email: true,
-        status: true,
-        deletedAt: true,
-        userRoles: {
-          include: {
-            role: { select: { code: true } },
-          },
-        },
-      },
-    });
+  const actor = await authenticateBulkOperator(prisma, {
+    actorEmail: options.actorEmail,
+    actorPassword: options.actorPassword,
+    actorTotp: options.actorTotp,
   });
-
-  if (!actor || actor.deletedAt !== null || actor.status !== 'ACTIVE') {
-    throw new Error(`Import actor email "${options.actorEmail}" not found or inactive`);
-  }
-
-  const actorRoles = actor.userRoles
-    .map((ur) => ur.role.code)
-    .filter((code) => code.length > 0);
-  if (!actorRoles.includes('PRINCIPAL') && !actorRoles.includes('SUPER_ADMIN')) {
-    throw new Error(
-      `Unauthorized bulk import operator "${options.actorEmail}": active PRINCIPAL or SUPER_ADMIN role required`,
-    );
-  }
-  const actorRoleCodesCsv = actorRoles.join(',');
+  const { actorRoles, actorRoleCodesCsv } = actor;
 
   const manifest: RollbackManifest = {
     version: 'sms-bulk-import-v1',
@@ -714,33 +773,14 @@ export async function executeBulkImport(
 export async function rollbackBulkImport(
   prisma: PrismaClient,
   manifest: RollbackManifest,
+  auth: OperatorAuthCredentials,
 ): Promise<{ batchId: string; removedStudents: number; removedStaff: number }> {
   if (!manifest.actorUserId || manifest.actorUserId === '00000000-0000-0000-0000-000000000000') {
     throw new Error('Rollback manifest requires a valid non-system operator actorUserId');
   }
 
-  const verifiedActor = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.user_id', '00000000-0000-0000-0000-000000000000', true)`;
-    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SYSTEM_AUTH', true)`;
-    return tx.user.findUnique({
-      where: { id: manifest.actorUserId },
-      select: {
-        id: true,
-        email: true,
-        status: true,
-        deletedAt: true,
-        userRoles: { include: { role: { select: { code: true } } } },
-      },
-    });
-  });
-  if (!verifiedActor || verifiedActor.deletedAt !== null || verifiedActor.status !== 'ACTIVE') {
-    throw new Error(`Rollback operator "${manifest.actorUserId}" not found or inactive`);
-  }
-  const actorRoles = verifiedActor.userRoles.map((ur) => ur.role.code).filter((c) => c.length > 0);
-  if (!actorRoles.includes('PRINCIPAL') && !actorRoles.includes('SUPER_ADMIN')) {
-    throw new Error(`Unauthorized rollback operator "${verifiedActor.email}"`);
-  }
-  const actorRoleCodesCsv = actorRoles.join(',');
+  const verifiedActor = await authenticateBulkOperator(prisma, auth);
+  const { actorRoles, actorRoleCodesCsv } = verifiedActor;
 
   let removedStudents = 0;
   let removedStaff = 0;
@@ -833,13 +873,29 @@ export async function rollbackBulkImport(
   return { batchId: manifest.batchId, removedStudents, removedStaff };
 }
 
+async function promptInteractiveSecret(promptText: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    throw new Error(
+      `Missing required credential (${promptText.trim()}). Supply env var or run interactively in a TTY.`,
+    );
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+  return new Promise((resolve) => {
+    rl.question(promptText, (answer) => {
+      rl.close();
+      resolve(answer.trim());
+    });
+  });
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   let entity: ImportEntityType = 'students';
   let csvPath: string | undefined;
-  let actorEmail = 'principal@school.local';
+  let actorEmail = process.env['BULK_IMPORT_ACTOR_EMAIL'];
+  let actorPassword = process.env['BULK_IMPORT_ACTOR_PASSWORD'];
+  let actorTotp = process.env['BULK_IMPORT_ACTOR_TOTP'];
   let dryRun = false;
-  let shredSource = false;
   let errorReportPath: string | undefined;
   let rollbackManifestPath: string | undefined;
   let rollbackFile: string | undefined;
@@ -851,11 +907,13 @@ async function main(): Promise<void> {
     } else if (a === '--csv') {
       csvPath = args[++i];
     } else if (a === '--actor-email') {
-      actorEmail = args[++i] ?? actorEmail;
+      actorEmail = args[++i];
+    } else if (a === '--actor-password') {
+      actorPassword = args[++i];
+    } else if (a === '--actor-totp') {
+      actorTotp = args[++i];
     } else if (a === '--dry-run') {
       dryRun = true;
-    } else if (a === '--shred-source') {
-      shredSource = true;
     } else if (a === '--error-report') {
       errorReportPath = args[++i];
     } else if (a === '--rollback-manifest') {
@@ -865,6 +923,22 @@ async function main(): Promise<void> {
     }
   }
 
+  if (!actorEmail) {
+    actorEmail = await promptInteractiveSecret('Operator email (PRINCIPAL/SUPER_ADMIN): ');
+  }
+  if (!actorPassword) {
+    actorPassword = await promptInteractiveSecret('Operator password: ');
+  }
+  if (!actorTotp) {
+    actorTotp = await promptInteractiveSecret('Operator 6-digit TOTP code: ');
+  }
+
+  const authCreds: OperatorAuthCredentials = {
+    actorEmail,
+    actorPassword,
+    actorTotp,
+  };
+
   const dbUrl = process.env['DATABASE_URL'] ?? process.env['DIRECT_MIGRATION_URL'];
   if (!dbUrl) throw new Error('DATABASE_URL or DIRECT_MIGRATION_URL is required');
   const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
@@ -872,26 +946,35 @@ async function main(): Promise<void> {
   try {
     if (rollbackFile) {
       const manifest = JSON.parse(readFileSync(rollbackFile, 'utf8')) as RollbackManifest;
-      const out = await rollbackBulkImport(prisma, manifest);
+      const out = await rollbackBulkImport(prisma, manifest, authCreds);
       console.log(JSON.stringify(out, null, 2));
       return;
     }
 
     if (!csvPath) {
-      throw new Error('Usage: bulk-import.ts --entity students|staff --csv <file> [--actor-email <email>] [--dry-run] [--shred-source] [--error-report <path>] [--rollback-manifest <path>] | --rollback <manifest>');
+      throw new Error(
+        'Usage: bulk-import.ts --entity students|staff --csv <file> --actor-email <email> [--dry-run] [--error-report <path>] [--rollback-manifest <path>] | --rollback <manifest>',
+      );
     }
     const result = await executeBulkImport(prisma, {
       entity,
       csvContent: readFileSync(csvPath, 'utf8'),
-      actorEmail,
+      ...authCreds,
       dryRun,
       errorReportPath,
       rollbackManifestPath,
     });
-    if (shredSource && !dryRun && result.errorCount === 0 && result.importedRows > 0) {
-      shredSourceCsvFile(csvPath);
-    }
-    console.log(JSON.stringify({ ...result, sourceShredded: shredSource && !dryRun && result.errorCount === 0 && result.importedRows > 0 }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          ...result,
+          sourceCsvDispositionGuidance:
+            'Keep source CSVs inside an encrypted volume (FileVault/LUKS) or age/GPG-encrypted container and delete the ephemeral decryption key upon completion; do NOT rely on in-place file overwrite due to SSD wear-leveling and APFS copy-on-write snapshots.',
+        },
+        null,
+        2,
+      ),
+    );
     if (result.errorCount > 0) {
       process.exitCode = 1;
     }

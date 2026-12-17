@@ -361,14 +361,8 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
         where: { userId: 'user-1', deletedAt: null },
         select: { id: true },
       });
-      expect(h.tx.student.findFirst).toHaveBeenCalledWith({
-        where: { userId: 'user-1', deletedAt: null },
-        select: { id: true },
-      });
-      expect(h.tx.guardian.findFirst).toHaveBeenCalledWith({
-        where: { userId: 'user-1', deletedAt: null },
-        select: { id: true },
-      });
+      expect(h.tx.student.findFirst).not.toHaveBeenCalled();
+      expect(h.tx.guardian.findFirst).not.toHaveBeenCalled();
       const rawCalls = h.tx.$executeRaw.mock.calls;
       expect(rawCalls).toHaveLength(2);
       expect(String(rawCalls[0]?.[0]?.join(''))).toContain('app.user_id');
@@ -430,19 +424,23 @@ describe('Security Guards (CsrfGuard, JwtAuthGuard, PoliciesGuard)', () => {
           ],
         },
       });
-      hNoMfa.tx.staffProfile.findFirst.mockResolvedValueOnce(null);
-      hNoMfa.tx.student.findFirst.mockResolvedValueOnce({ id: 'stu-9' });
-      hNoMfa.tx.guardian.findFirst.mockResolvedValueOnce({ id: 'guard-9' });
+      hNoMfa.tx.guardian.findFirst.mockResolvedValueOnce({
+        id: 'guard-9',
+        students: [{ studentId: 'child-1' }],
+      });
       const parentReq: { headers: Record<string, string>; cookies: Record<string, string>; user?: AuthenticatedUser } = {
         headers: {},
         cookies: { [ACCESS_COOKIE_NAME]: 'cookie-tok' },
       };
       expect(await hNoMfa.guard.canActivate(makeContext(parentReq))).toBe(true);
       expect(hNoMfa.redisGet).not.toHaveBeenCalled();
+      expect(hNoMfa.tx.staffProfile.findFirst).not.toHaveBeenCalled();
+      expect(hNoMfa.tx.student.findFirst).not.toHaveBeenCalled();
       expect(parentReq.user).toMatchObject({
         roleCodes: [ROLE_CODES.PARENT],
-        studentId: 'stu-9',
+        studentId: undefined,
         guardianId: 'guard-9',
+        childStudentIds: ['child-1'],
         staffProfileId: undefined,
       });
     });

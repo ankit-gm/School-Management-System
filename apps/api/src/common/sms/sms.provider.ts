@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readBoundedResponseText, validateExternalHttpsUrl } from '../security/ssrf-url';
 
 export type SmsPurpose = 'OTP' | 'NOTICE' | 'INVITE';
 
@@ -45,6 +46,8 @@ export class TraiDltSmsProvider implements SmsProvider {
     if (!this.cfg.apiUrl || !this.cfg.apiKey) {
       throw new Error('SMS_API_URL and SMS_API_KEY are required for trai_dlt_http provider');
     }
+    const targetUrl = validateExternalHttpsUrl(this.cfg.apiUrl, 'SMS_API_URL');
+
     if (!this.cfg.peEntityId || !this.cfg.senderId || !request.dltTemplateId) {
       throw new Error('TRAI DLT entity_id, sender_id, and template_id are mandatory');
     }
@@ -53,7 +56,7 @@ export class TraiDltSmsProvider implements SmsProvider {
     }
 
     const fetchImpl = this.cfg.fetchFn ?? fetch;
-    const response = await fetchImpl(this.cfg.apiUrl, {
+    const response = await fetchImpl(targetUrl.toString(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -69,19 +72,22 @@ export class TraiDltSmsProvider implements SmsProvider {
         message: request.renderedText,
         ...(request.correlationId ? { correlationId: request.correlationId } : {}),
       }),
+      redirect: 'error',
       signal: AbortSignal.timeout(this.cfg.timeoutMs),
     });
 
     if (!response.ok) {
+      await response.body?.cancel?.().catch(() => undefined);
       // Deliberately omit phone numbers and SMS body from any thrown error string
       throw new Error(
         `TRAI DLT SMS gateway error status=${response.status} purpose=${request.purpose}`,
       );
     }
 
+    const rawText = await readBoundedResponseText(response);
     let providerMessageId: string | undefined;
     try {
-      const data = (await response.json()) as { id?: string; messageId?: string; requestId?: string };
+      const data = JSON.parse(rawText) as { id?: string; messageId?: string; requestId?: string };
       providerMessageId = data.id ?? data.messageId ?? data.requestId;
     } catch {
       providerMessageId = undefined;

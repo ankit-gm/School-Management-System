@@ -476,13 +476,23 @@ export class ExamsService {
           },
         };
       case SCOPES.OWN_CHILDREN:
+        if (actor.childStudentIds) {
+          return { studentId: { in: actor.childStudentIds } };
+        }
         return {
           student: {
-            guardians: { some: { deletedAt: null, guardian: { userId: actor.userId } } },
+            guardians: {
+              some: {
+                deletedAt: null,
+                ...(actor.guardianId ? { guardianId: actor.guardianId } : { guardian: { userId: actor.userId } }),
+              },
+            },
           },
         };
       case SCOPES.OWN:
-        return { student: { userId: actor.userId } };
+        return actor.studentId
+          ? { studentId: actor.studentId }
+          : { student: { userId: actor.userId } };
     }
   }
 
@@ -514,13 +524,23 @@ export class ExamsService {
           },
         };
       case SCOPES.OWN_CHILDREN:
+        if (actor.childStudentIds) {
+          return { studentId: { in: actor.childStudentIds } };
+        }
         return {
           student: {
-            guardians: { some: { deletedAt: null, guardian: { userId: actor.userId } } },
+            guardians: {
+              some: {
+                deletedAt: null,
+                ...(actor.guardianId ? { guardianId: actor.guardianId } : { guardian: { userId: actor.userId } }),
+              },
+            },
           },
         };
       case SCOPES.OWN:
-        return { student: { userId: actor.userId } };
+        return actor.studentId
+          ? { studentId: actor.studentId }
+          : { student: { userId: actor.userId } };
     }
   }
 }
