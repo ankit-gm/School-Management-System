@@ -17,7 +17,7 @@
     "@sms/shared": "workspace:*",
     "@tanstack/react-query": "5.108.5",
     "clsx": "2.1.1",
-    "lucide-react": "1.89.0",
+    "lucide-react": "1.91.0",
     "next": "15.5.29",
     "next-intl": "4.17.2",
     "react": "19.3.1",
