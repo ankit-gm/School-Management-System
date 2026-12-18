@@ -17,8 +17,8 @@
     "prisma:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.1188.0",
-    "@aws-sdk/s3-request-presigner": "3.1185.0",
+    "@aws-sdk/client-s3": "3.1190.0",
+    "@aws-sdk/s3-request-presigner": "3.1190.0",
     "@casl/ability": "7.1.4",
     "@expo-google-fonts/noto-sans": "0.4.2",
     "@expo-google-fonts/noto-sans-devanagari": "0.4.2",
