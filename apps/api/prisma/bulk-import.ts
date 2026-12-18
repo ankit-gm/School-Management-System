@@ -8,7 +8,6 @@ import {
 } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import * as readline from 'node:readline';
 import { PrismaClient, type Gender, type RelationshipType } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { createGuardrails, verifySync } from 'otplib';
@@ -144,8 +143,9 @@ async function authenticateBulkOperator(
   }
 
   const totpSecret = decryptFieldFromEnv(actor.totpSecretEncrypted);
+  const normalizedTotp = creds.actorTotp.trim();
   const totpValid = verifySync({
-    token: creds.actorTotp.trim(),
+    token: normalizedTotp,
     secret: totpSecret,
     epochTolerance: 30,
     guardrails: TOTP_GUARDRAILS,
@@ -162,12 +162,56 @@ async function authenticateBulkOperator(
       `Unauthorized bulk import operator "${actor.email}": active PRINCIPAL or SUPER_ADMIN role required`,
     );
   }
+  const actorRoleCodesCsv = actorRoles.join(',');
+
+  // Enforce single-use TOTP per operator inside an atomic per-operator advisory lock transaction.
+  // Replayed TOTP codes within +/- 120s are rejected before any bulk operation proceeds.
+  const totpHash = createHmac('sha256', actor.id).update(normalizedTotp).digest('hex');
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`bulk-totp:${actor.id}`}))`;
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${actor.id}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', ${actorRoleCodesCsv}, true)`;
+
+    const priorUses = await tx.$queryRaw<Array<{ exists: number }>>`
+      SELECT 1 AS "exists"
+      FROM "audit_logs"
+      WHERE "actorUserId" = ${actor.id}
+        AND "action" = 'PILOT_BULK_IMPORT_TOTP_CONSUMED'
+        AND "createdAt" >= NOW() - INTERVAL '120 seconds'
+        AND "metadata"->>'totpHash' = ${totpHash}
+      LIMIT 1
+    `;
+    if (priorUses.length > 0) {
+      throw new Error(
+        `Bulk import authentication failed for "${actor.email}": TOTP code already used (single-use enforced)`,
+      );
+    }
+
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'SYSTEM_AUDIT', true)`;
+    const consumedMeta = JSON.stringify({ totpHash });
+    await tx.$executeRaw`
+      INSERT INTO "audit_logs" (
+        "id", "actorUserId", "actorEmail", "actorRole",
+        "action", "resource", "status", "metadata", "createdAt"
+      ) VALUES (
+        gen_random_uuid()::text,
+        ${actor.id},
+        ${actor.email},
+        ${actorRoleCodesCsv},
+        'PILOT_BULK_IMPORT_TOTP_CONSUMED',
+        'bulk_import_auth',
+        'SUCCESS'::"AuditStatus",
+        ${consumedMeta}::jsonb,
+        NOW()
+      )
+    `;
+  });
 
   return {
     id: actor.id,
     email: actor.email,
     actorRoles,
-    actorRoleCodesCsv: actorRoles.join(','),
+    actorRoleCodesCsv,
   };
 }
 
@@ -873,28 +917,32 @@ export async function rollbackBulkImport(
   return { batchId: manifest.batchId, removedStudents, removedStaff };
 }
 
-async function promptInteractiveSecret(promptText: string): Promise<string> {
-  if (!process.stdin.isTTY) {
-    throw new Error(
-      `Missing required credential (${promptText.trim()}). Supply env var or run interactively in a TTY.`,
-    );
-  }
-  const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-  return new Promise((resolve) => {
-    rl.question(promptText, (answer) => {
-      rl.close();
-      resolve(answer.trim());
-    });
-  });
+export interface ParsedBulkImportCliArgs {
+  entity: ImportEntityType;
+  csvPath?: string;
+  actorEmail?: string;
+  dryRun: boolean;
+  errorReportPath?: string;
+  rollbackManifestPath?: string;
+  rollbackFile?: string;
 }
 
-async function main(): Promise<void> {
-  const args = process.argv.slice(2);
+export function parseBulkImportCliArgs(
+  args: readonly string[],
+  env: Record<string, string | undefined> = process.env,
+): ParsedBulkImportCliArgs {
+  if (
+    env['BULK_IMPORT_ACTOR_PASSWORD'] !== undefined ||
+    env['BULK_IMPORT_ACTOR_TOTP'] !== undefined
+  ) {
+    throw new Error(
+      'Refusing BULK_IMPORT_ACTOR_PASSWORD / BULK_IMPORT_ACTOR_TOTP environment variables: enter credentials interactively via non-echoing prompt only',
+    );
+  }
+
   let entity: ImportEntityType = 'students';
   let csvPath: string | undefined;
-  let actorEmail = process.env['BULK_IMPORT_ACTOR_EMAIL'];
-  let actorPassword = process.env['BULK_IMPORT_ACTOR_PASSWORD'];
-  let actorTotp = process.env['BULK_IMPORT_ACTOR_TOTP'];
+  let actorEmail: string | undefined;
   let dryRun = false;
   let errorReportPath: string | undefined;
   let rollbackManifestPath: string | undefined;
@@ -902,16 +950,17 @@ async function main(): Promise<void> {
 
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
+    if (a === '--actor-password' || a?.startsWith('--actor-password=') || a === '--actor-totp' || a?.startsWith('--actor-totp=')) {
+      throw new Error(
+        `Refusing CLI flag ${a.split('=')[0]}: operator password and TOTP must be entered via non-echoing prompt only`,
+      );
+    }
     if (a === '--entity') {
       entity = (args[++i] ?? 'students') as ImportEntityType;
     } else if (a === '--csv') {
       csvPath = args[++i];
     } else if (a === '--actor-email') {
       actorEmail = args[++i];
-    } else if (a === '--actor-password') {
-      actorPassword = args[++i];
-    } else if (a === '--actor-totp') {
-      actorTotp = args[++i];
     } else if (a === '--dry-run') {
       dryRun = true;
     } else if (a === '--error-report') {
@@ -923,15 +972,134 @@ async function main(): Promise<void> {
     }
   }
 
-  if (!actorEmail) {
-    actorEmail = await promptInteractiveSecret('Operator email (PRINCIPAL/SUPER_ADMIN): ');
+  return {
+    entity,
+    csvPath,
+    actorEmail,
+    dryRun,
+    errorReportPath,
+    rollbackManifestPath,
+    rollbackFile,
+  };
+}
+
+export async function promptHiddenCredential(
+  promptText: string,
+  streams?: {
+    input?: NodeJS.ReadableStream & { isTTY?: boolean; isRaw?: boolean; setRawMode?: (mode: boolean) => void };
+    output?: NodeJS.WritableStream;
+    requireTty?: boolean;
+  },
+): Promise<string> {
+  const input =
+    streams?.input ??
+    (process.stdin as NodeJS.ReadableStream & {
+      isTTY?: boolean;
+      isRaw?: boolean;
+      setRawMode?: (mode: boolean) => void;
+    });
+  const output = streams?.output ?? process.stderr;
+  const requireTty = streams?.requireTty ?? input === process.stdin;
+
+  if (requireTty && !input.isTTY) {
+    throw new Error(
+      `Interactive TTY required for non-echoing credential prompt (${promptText.trim()}).`,
+    );
   }
-  if (!actorPassword) {
-    actorPassword = await promptInteractiveSecret('Operator password: ');
+
+  const wasRaw = Boolean(input.isRaw);
+  if (typeof input.setRawMode === 'function') {
+    input.setRawMode(true);
   }
-  if (!actorTotp) {
-    actorTotp = await promptInteractiveSecret('Operator 6-digit TOTP code: ');
+  output.write(promptText);
+
+  return new Promise((resolve, reject) => {
+    let buffer = '';
+    const cleanup = () => {
+      input.off('data', onData);
+      input.off('error', onError);
+      if (typeof input.setRawMode === 'function') {
+        input.setRawMode(wasRaw);
+      }
+      if (typeof (input as { pause?: () => void }).pause === 'function') {
+        (input as { pause: () => void }).pause();
+      }
+    };
+    const onError = (err: Error) => {
+      cleanup();
+      reject(err);
+    };
+    const onData = (chunk: Buffer | string) => {
+      const str = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      for (const ch of str) {
+        if (ch === '\r' || ch === '\n' || ch === '\u0004') {
+          cleanup();
+          output.write('\n');
+          resolve(buffer.trim());
+          return;
+        }
+        if (ch === '\u0003') {
+          cleanup();
+          output.write('\n');
+          reject(new Error('Credential prompt aborted by operator'));
+          return;
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          if (buffer.length > 0) {
+            buffer = buffer.slice(0, -1);
+          }
+          continue;
+        }
+        buffer += ch;
+      }
+    };
+    if (typeof (input as { resume?: () => void }).resume === 'function') {
+      (input as { resume: () => void }).resume();
+    }
+    input.on('data', onData);
+    input.on('error', onError);
+  });
+}
+
+async function promptVisibleLine(promptText: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    throw new Error(`Interactive TTY required to read ${promptText.trim()} when omitted from CLI.`);
   }
+  process.stderr.write(promptText);
+  return new Promise((resolve, reject) => {
+    let line = '';
+    const cleanup = () => {
+      process.stdin.off('data', onData);
+      process.stdin.off('error', onError);
+      process.stdin.pause();
+    };
+    const onError = (err: Error) => {
+      cleanup();
+      reject(err);
+    };
+    const onData = (chunk: Buffer | string) => {
+      const s = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      const idx = s.search(/[\r\n]/);
+      if (idx !== -1) {
+        line += s.slice(0, idx);
+        cleanup();
+        resolve(line.trim());
+        return;
+      }
+      line += s;
+    };
+    process.stdin.resume();
+    process.stdin.on('data', onData);
+    process.stdin.on('error', onError);
+  });
+}
+
+async function main(): Promise<void> {
+  const parsed = parseBulkImportCliArgs(process.argv.slice(2), process.env);
+  const actorEmail =
+    parsed.actorEmail ?? (await promptVisibleLine('Operator email (PRINCIPAL/SUPER_ADMIN): '));
+  const actorPassword = await promptHiddenCredential('Operator password (hidden): ');
+  const actorTotp = await promptHiddenCredential('Operator 6-digit single-use TOTP code (hidden): ');
 
   const authCreds: OperatorAuthCredentials = {
     actorEmail,
@@ -944,25 +1112,25 @@ async function main(): Promise<void> {
   const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
 
   try {
-    if (rollbackFile) {
-      const manifest = JSON.parse(readFileSync(rollbackFile, 'utf8')) as RollbackManifest;
+    if (parsed.rollbackFile) {
+      const manifest = JSON.parse(readFileSync(parsed.rollbackFile, 'utf8')) as RollbackManifest;
       const out = await rollbackBulkImport(prisma, manifest, authCreds);
       console.log(JSON.stringify(out, null, 2));
       return;
     }
 
-    if (!csvPath) {
+    if (!parsed.csvPath) {
       throw new Error(
-        'Usage: bulk-import.ts --entity students|staff --csv <file> --actor-email <email> [--dry-run] [--error-report <path>] [--rollback-manifest <path>] | --rollback <manifest>',
+        'Usage: bulk-import.ts --entity students|staff --csv <file> [--actor-email <email>] [--dry-run] [--error-report <path>] [--rollback-manifest <path>] | --rollback <manifest>',
       );
     }
     const result = await executeBulkImport(prisma, {
-      entity,
-      csvContent: readFileSync(csvPath, 'utf8'),
+      entity: parsed.entity,
+      csvContent: readFileSync(parsed.csvPath, 'utf8'),
       ...authCreds,
-      dryRun,
-      errorReportPath,
-      rollbackManifestPath,
+      dryRun: parsed.dryRun,
+      errorReportPath: parsed.errorReportPath,
+      rollbackManifestPath: parsed.rollbackManifestPath,
     });
     console.log(
       JSON.stringify(

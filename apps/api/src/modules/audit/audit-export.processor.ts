@@ -18,11 +18,14 @@ export const AUDIT_EXPORT_LAST_SUCCESS_KEY = 'metrics:audit_export:last_success_
 export const AUDIT_EXPORT_FAILURES_KEY = 'metrics:audit_export:failures';
 export const AUDIT_WORM_UPLOADER = 'AUDIT_WORM_UPLOADER';
 
+export type AuditWormLockMode = 'GOVERNANCE' | 'COMPLIANCE';
+
 export interface AuditWormUploadInput {
   jsonlPath: string;
   manifestPath: string;
   sha256: string;
   destinationUri: string;
+  lockMode: AuditWormLockMode;
   retentionDays: number;
 }
 
@@ -50,7 +53,9 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
   private readonly archiveDir: string | undefined;
   private readonly cronPattern: string;
   private readonly wormS3Uri: string | undefined;
+  private readonly wormLockMode: AuditWormLockMode;
   private readonly wormRetentionDays: number;
+  private readonly nodeEnv: string;
   private readonly uploader: AuditWormUploader;
 
   constructor(
@@ -62,16 +67,21 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
     @Optional() @Inject(AUDIT_WORM_UPLOADER) uploader?: AuditWormUploader,
   ) {
     super();
+    this.nodeEnv = config.get('NODE_ENV', { infer: true }) ?? process.env['NODE_ENV'] ?? 'development';
     const configuredDir = config.get('AUDIT_ARCHIVE_DIR', { infer: true });
     this.archiveDir = configuredDir && configuredDir.trim().length > 0 ? configuredDir.trim() : undefined;
     this.cronPattern = config.get('AUDIT_EXPORT_CRON', { infer: true }) ?? '0 2 * * *';
     const configuredWorm = config.get('AUDIT_WORM_S3_URI', { infer: true });
     this.wormS3Uri = configuredWorm && configuredWorm.trim().length > 0 ? configuredWorm.trim().replace(/\/+$/, '') : undefined;
+    this.wormLockMode = config.get('AUDIT_WORM_LOCK_MODE', { infer: true }) ?? 'GOVERNANCE';
     this.wormRetentionDays = config.get('AUDIT_WORM_RETENTION_DAYS', { infer: true }) ?? 2555;
     this.uploader = uploader ?? ((input) => this.uploadViaAwsCliObjectLock(input));
   }
 
   private async uploadViaAwsCliObjectLock(input: AuditWormUploadInput): Promise<void> {
+    if (input.lockMode === 'COMPLIANCE' && this.nodeEnv !== 'production') {
+      throw new Error('AUDIT_WORM_LOCK_MODE=COMPLIANCE is permitted only when NODE_ENV=production');
+    }
     const retainUntil = new Date(Date.now() + input.retentionDays * 86_400_000).toISOString();
     for (const localPath of [input.jsonlPath, input.manifestPath]) {
       const target = `${input.destinationUri}/${basename(localPath)}`;
@@ -103,7 +113,7 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
             '--key',
             key,
             '--retention',
-            `Mode=COMPLIANCE,RetainUntilDate=${retainUntil}`,
+            `Mode=${input.lockMode},RetainUntilDate=${retainUntil}`,
           ],
           { timeout: 30_000 },
         );
@@ -124,6 +134,11 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
   async process(_job: Job): Promise<AuditExportRunResult> {
     const client = this.redis.getClient();
     try {
+      if (this.wormS3Uri && this.wormLockMode === 'COMPLIANCE' && this.nodeEnv !== 'production') {
+        throw new Error(
+          'AUDIT_WORM_LOCK_MODE=COMPLIANCE is permitted only when NODE_ENV=production',
+        );
+      }
       const verification = await this.auditService.verifyHashChain(
         { userId: SYSTEM_AUDIT_READER.userId, roleCodes: [...SYSTEM_AUDIT_READER.roleCodes] },
         100_000,
@@ -144,11 +159,17 @@ export class AuditExportProcessor extends WorkerHost implements OnModuleInit {
         sha256 = exported.sha256;
 
         if (this.wormS3Uri) {
+          if (this.wormLockMode === 'COMPLIANCE' && this.nodeEnv !== 'production') {
+            throw new Error(
+              'AUDIT_WORM_LOCK_MODE=COMPLIANCE is permitted only when NODE_ENV=production',
+            );
+          }
           await this.uploader({
             jsonlPath: exported.filePath,
             manifestPath: `${exported.filePath}.manifest.json`,
             sha256: exported.sha256,
             destinationUri: this.wormS3Uri,
+            lockMode: this.wormLockMode,
             retentionDays: this.wormRetentionDays,
           });
           uploadedOffsite = true;

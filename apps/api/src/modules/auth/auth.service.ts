@@ -36,6 +36,14 @@ const TOTP_GUARDRAILS = createGuardrails({ MIN_SECRET_BYTES: 10 });
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_BASE_MINUTES = 15;
 
+export const ARGON2ID_HASH_OPTIONS = {
+  type: argon2.argon2id,
+  memoryCost: 65_536, // 64 MiB
+  timeCost: 3,
+  parallelism: 4,
+  hashLength: 32,
+} as const;
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -196,7 +204,7 @@ export class AuthService {
 
     const backupCodes = Array.from({ length: 10 }, () => this.crypto.randomToken(6).toUpperCase());
     const backupHashes = await Promise.all(
-      backupCodes.map((c) => argon2.hash(c, { type: argon2.argon2id })),
+      backupCodes.map((c) => argon2.hash(c, ARGON2ID_HASH_OPTIONS)),
     );
 
     await this.authRepo.enableMfa(user.userId, encryptedPending, backupHashes);
@@ -392,7 +400,7 @@ export class AuthService {
 
   async acceptInvite(input: AcceptInviteInput, meta: RequestMeta) {
     const tokenHash = this.crypto.sha256(input.token);
-    const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
+    const passwordHash = await argon2.hash(input.password, ARGON2ID_HASH_OPTIONS);
     const consumed = await this.authRepo.consumeInviteAndSetPassword(
       tokenHash,
       passwordHash,

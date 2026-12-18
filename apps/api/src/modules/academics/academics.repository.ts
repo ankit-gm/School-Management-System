@@ -320,23 +320,15 @@ export class AcademicsRepository {
     query: ListTimetableQuery & { allowedClassSectionIds?: string[] },
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
-      const where: Prisma.TimetableSlotWhereInput = {
-        deletedAt: null,
-        ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
-        ...(query.teacherId ? { teacherId: query.teacherId } : {}),
-        ...(query.dayOfWeek ? { dayOfWeek: query.dayOfWeek } : {}),
-        ...(query.allowedClassSectionIds
-          ? {
-              classSectionId: query.classSectionId
-                ? query.allowedClassSectionIds.includes(query.classSectionId)
-                  ? query.classSectionId
-                  : '00000000-0000-0000-0000-000000000000'
-                : { in: query.allowedClassSectionIds },
-            }
-          : query.classSectionId
-            ? { classSectionId: query.classSectionId }
-            : {}),
-      };
+      const filters: Prisma.TimetableSlotWhereInput[] = [{ deletedAt: null }];
+      if (query.academicYearId) filters.push({ academicYearId: query.academicYearId });
+      if (query.teacherId) filters.push({ teacherId: query.teacherId });
+      if (query.dayOfWeek) filters.push({ dayOfWeek: query.dayOfWeek });
+      if (query.classSectionId) filters.push({ classSectionId: query.classSectionId });
+      if (query.allowedClassSectionIds) {
+        filters.push({ classSectionId: { in: query.allowedClassSectionIds } });
+      }
+      const where: Prisma.TimetableSlotWhereInput = { AND: filters };
 
       const { take, skip } = resolvePaginationParams(query, 100, 100);
       const slots = await tx.timetableSlot.findMany({
@@ -578,13 +570,17 @@ export class AcademicsRepository {
   ) {
     const { take, skip } = resolvePaginationParams(filters, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
+      const subFilters: Prisma.TimetableSubstitutionWhereInput[] = [];
+      if (filters.date) {
+        subFilters.push({ date: new Date(filters.date) });
+      }
+      if (filters.allowedClassSectionIds) {
+        subFilters.push({
+          timetableSlot: { classSectionId: { in: filters.allowedClassSectionIds } },
+        });
+      }
       const rows = await tx.timetableSubstitution.findMany({
-        where: {
-          ...(filters.date ? { date: new Date(filters.date) } : {}),
-          ...(filters.allowedClassSectionIds
-            ? { timetableSlot: { classSectionId: { in: filters.allowedClassSectionIds } } }
-            : {}),
-        },
+        where: subFilters.length > 0 ? { AND: subFilters } : undefined,
         skip,
         take,
         include: {

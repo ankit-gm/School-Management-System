@@ -267,10 +267,41 @@ describe('AuditService fail-closed policy & hash chain verification', () => {
           );
           const uploadedRes = await uploadOkProcessor.process({} as Job);
           expect(uploadedRes.uploadedOffsite).toBe(true);
+          expect(okUploader).toHaveBeenCalledWith(
+            expect.objectContaining({ lockMode: 'GOVERNANCE', retentionDays: 2555 }),
+          );
           expect(uploadRedis.set).toHaveBeenCalledWith(
             AUDIT_EXPORT_LAST_SUCCESS_KEY,
             expect.stringMatching(/^\d+$/),
           );
+
+          // COMPLIANCE mode must be rejected outside NODE_ENV=production before exporting/uploading
+          const complianceDir = mkdtempSync(join(tmpdir(), 'sms-audit-compliance-'));
+          try {
+            const complianceNonProdConfig = {
+              get: vi.fn((key: string) => {
+                if (key === 'NODE_ENV') return 'staging';
+                if (key === 'AUDIT_ARCHIVE_DIR') return complianceDir;
+                if (key === 'AUDIT_WORM_S3_URI') return 's3://sms-staging-audit-worm/archives';
+                if (key === 'AUDIT_WORM_LOCK_MODE') return 'COMPLIANCE';
+                if (key === 'AUDIT_WORM_RETENTION_DAYS') return 7;
+                return undefined;
+              }),
+            };
+            const blockedComplianceProcessor = new AuditExportProcessor(
+              { upsertJobScheduler: vi.fn() } as never,
+              prismaOk as never,
+              auditSvc,
+              { getClient: () => uploadRedis } as never,
+              complianceNonProdConfig as never,
+              okUploader,
+            );
+            await expect(blockedComplianceProcessor.process({} as Job)).rejects.toThrow(
+              /COMPLIANCE is permitted only when NODE_ENV=production/i,
+            );
+          } finally {
+            rmSync(complianceDir, { recursive: true, force: true });
+          }
         } finally {
           rmSync(uploadOkDir, { recursive: true, force: true });
         }

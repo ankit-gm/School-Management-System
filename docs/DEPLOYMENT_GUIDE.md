@@ -137,3 +137,11 @@ On NestJS module initialization (`OnModuleInit`), [apps/api/src/common/config/pr
 | External mail relay (`ProductionSecurityGuard`)                       | `SMTP_HOST` not `localhost`, `127.0.0.1`, or `*mailpit*`                                                                                                                          | Refuses startup                                   |
 | Live Razorpay explicit gate (`ProductionSecurityGuard`)               | `RAZORPAY_MODE !== 'test'` and `RAZORPAY_KEY_ID` does not start with `rzp_test_` (flip **only** after explicit Finance + Security approval; see [SECURITY.md §3](../SECURITY.md)) | Refuses startup                                   |
 | Reverse proxy & HTTPS cookies (Ops check)                             | `COOKIE_SECURE=true`, `WEB_ORIGIN=https://...`, `NEXT_PUBLIC_API_URL=https://...`, `NODE_ENV=production`, TLS proxy + firewall enforced                                           | Verified in staging/deploy smoke checklist        |
+
+---
+
+## 11. Argon2id Tuning & Login Rate-Limiting Posture
+
+- **Argon2id Configuration (`apps/api/src/modules/auth/auth.service.ts`):** `ARGON2ID_HASH_OPTIONS` configures `argon2id`, `memoryCost: 65536` (`64 MiB`), `timeCost: 3`, `parallelism: 4`, `hashLength: 32`.
+- **Hardware Tuning Mandatory Before Launch:** Benchmark login bursts on target production vCPU/RAM allocations (`max_concurrent_logins * 64 MiB` fits within container RAM limits); **never weaken** parameters below OWASP Password Storage minimums (`>= 19 MiB`, `timeCost >= 2`, `parallelism >= 1`). Scale API pods horizontally for institutional login spikes.
+- **Dual Throttling:** Production API pods enforce **per-IP** rate limits (`POST /api/v1/auth/login` & `/mfa/verify` capped at `10/min` via Redis `ThrottlerGuard`) plus **per-account** exponential lockout (`5` failures -> `15m..60m` `ACCOUNT_LOCKED`). The web login UI renders HTTP `429`/`503` busy responses gracefully with localized wait guidance.

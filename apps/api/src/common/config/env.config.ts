@@ -83,7 +83,8 @@ const envSchema = z.object({
   AUDIT_ARCHIVE_DIR: z.string().min(1).optional(),
   AUDIT_EXPORT_CRON: z.string().min(5).default('15 2 * * *'),
   AUDIT_WORM_S3_URI: z.string().regex(/^s3:\/\/[a-z0-9.-]{3,63}(\/.*)?$/).optional(),
-  AUDIT_WORM_RETENTION_DAYS: z.coerce.number().int().min(365).default(2555),
+  AUDIT_WORM_LOCK_MODE: z.enum(['GOVERNANCE', 'COMPLIANCE']).default('GOVERNANCE'),
+  AUDIT_WORM_RETENTION_DAYS: z.coerce.number().int().min(1).default(2555),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });

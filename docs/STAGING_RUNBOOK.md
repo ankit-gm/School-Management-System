@@ -48,7 +48,7 @@ docker run --rm --network sms-staging \
    - From **internal VPC monitoring network**, confirm:
      - `GET /api/v1/health/ready` -> `200 OK` (`database: up`, `redis: up`)
      - Authenticated flow (`GET /api/v1/auth/csrf` -> `POST /api/v1/auth/login` -> `GET /api/v1/auth/me`) returns `200 OK` with HTTPOnly cookies.
-   - Verify audit hash chain continuity (`pnpm --filter @sms/api exec tsx prisma/export-audit-chain.ts`) and verify upload to staging WORM bucket (`AUDIT_WORM_S3_URI`).
+   - Verify audit hash chain continuity (`pnpm --filter @sms/api exec tsx prisma/export-audit-chain.ts`) and verify upload to staging WORM bucket (`AUDIT_WORM_S3_URI`, configured strictly with `AUDIT_WORM_LOCK_MODE=GOVERNANCE` and short retention such as `AUDIT_WORM_RETENTION_DAYS=7` using dedicated separate-account **write-only** `s3:PutObject`/`s3:PutObjectRetention` IAM credentials — reserve `COMPLIANCE` mode strictly for `NODE_ENV=production` after `GOV-1` legal approval).
 
 ---
 

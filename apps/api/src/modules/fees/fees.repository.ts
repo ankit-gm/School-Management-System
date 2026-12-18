@@ -123,7 +123,7 @@ export class FeesRepository {
     const { take, skip } = resolvePaginationParams(pagination, 50, 100);
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.invoice.findMany({
-        where: { deletedAt: null, ...scopeWhere },
+        where: { AND: [scopeWhere, { deletedAt: null }] },
         orderBy: [{ createdAt: 'desc' }],
         skip,
         take,

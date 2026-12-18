@@ -9,7 +9,7 @@ import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { AuthController, REFRESH_COOKIE_NAME } from './auth.controller';
-import { AuthService } from './auth.service';
+import { ARGON2ID_HASH_OPTIONS, AuthService } from './auth.service';
 
 async function expectAuthErrorCode(promise: Promise<unknown>, Ctor: new (...args: never[]) => { getResponse: () => unknown }, code: string) {
   let err: unknown;
@@ -634,5 +634,24 @@ describe('AuthService Unit Tests', () => {
       sameSite: 'strict',
       path: '/api/v1/auth',
     });
+  });
+
+  it('enforces OWASP Argon2id parameters and configures per-IP Throttler metadata on login/mfa endpoints', () => {
+    expect(ARGON2ID_HASH_OPTIONS).toEqual({
+      type: argon2.argon2id,
+      memoryCost: 65_536,
+      timeCost: 3,
+      parallelism: 4,
+      hashLength: 32,
+    });
+    expect(ARGON2ID_HASH_OPTIONS.memoryCost).toBeGreaterThanOrEqual(19_456);
+    expect(ARGON2ID_HASH_OPTIONS.timeCost).toBeGreaterThanOrEqual(2);
+
+    const loginLimit = Reflect.getMetadata('THROTTLER:LIMITdefault', AuthController.prototype.login);
+    const loginTtl = Reflect.getMetadata('THROTTLER:TTLdefault', AuthController.prototype.login);
+    const mfaLimit = Reflect.getMetadata('THROTTLER:LIMITdefault', AuthController.prototype.verifyMfa);
+    expect(loginLimit).toBeGreaterThan(0);
+    expect(loginTtl).toBe(60_000);
+    expect(mfaLimit).toBeGreaterThan(0);
   });
 });

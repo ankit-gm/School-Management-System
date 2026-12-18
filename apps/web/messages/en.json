@@ -33,7 +33,10 @@
     "mfaSetupHint": "Your role requires Two-Factor Authentication. Scan this QR code in your authenticator app and enter the 6-digit code.",
     "totpCode": "6-digit Authenticator or Backup Code",
     "verifyButton": "Verify & Continue",
-    "enableMfaButton": "Enable MFA & Continue"
+    "enableMfaButton": "Enable MFA & Continue",
+    "signingInButton": "Signing in...",
+    "serverBusy": "Too many sign-in attempts or server is busy. Please wait {seconds} seconds and try again.",
+    "accountLocked": "Account temporarily locked due to repeated failed login attempts. Please try again later."
   },
   "students": {
     "title": "Students Directory",

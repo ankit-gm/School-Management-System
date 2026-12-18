@@ -120,4 +120,36 @@ test.describe('Security Headers, Cookie Flags, Pre-Render Auth Middleware & Keyb
     traps.assertZeroErrors();
     traps.dispose();
   });
+
+  test('renders a graceful localized busy banner when login receives HTTP 429 Too Many Requests', async ({
+    page,
+  }) => {
+    const traps = attachErrorCollectors(page);
+    await page.route('**/api/v1/auth/login', async (route) => {
+      await route.fulfill({
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json',
+          'Retry-After': '45',
+          'Access-Control-Allow-Origin': 'http://localhost:3100',
+          'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Expose-Headers': 'Retry-After',
+        },
+        body: JSON.stringify({ code: 'THROTTLED', message: 'ThrottlerException: Too Many Requests' }),
+      });
+    });
+
+    await page.goto('/en/login');
+    await page.locator('#email').fill('teacher@school.local');
+    await page.locator('#password').fill(DEMO_PASSWORD);
+    await page.locator('button[type="submit"]').click();
+
+    await expect(page.locator('main [role="alert"]')).toContainText(
+      'Too many sign-in attempts or server is busy. Please wait 45 seconds and try again.',
+    );
+
+    // Note: intentionally no pageerror/React warning (browser logs failed HTTP 429 resource notice only as request error — detach route cleanly)
+    await page.unroute('**/api/v1/auth/login');
+    traps.dispose();
+  });
 });

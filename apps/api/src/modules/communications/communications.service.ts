@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -170,7 +171,18 @@ export class CommunicationsService {
         : createHash('sha256').update(signedPayload).digest('hex');
     const replayRedisKey = `comm:webhook:replay:${providerKey}:${replayId}`;
     const replayTtl = this.commWebhookToleranceSeconds * 2;
-    const stored = await this.redis.getClient().set(replayRedisKey, '1', 'EX', replayTtl, 'NX');
+    let stored: unknown;
+    try {
+      stored = await this.redis.getClient().set(replayRedisKey, '1', 'EX', replayTtl, 'NX');
+    } catch (err) {
+      throw new ServiceUnavailableException(
+        {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Webhook replay protection cache unavailable',
+        },
+        { cause: err },
+      );
+    }
     if (stored !== 'OK') {
       await this.rejectWebhook('replayed_webhook_callback', 'Delivery callback replay rejected');
     }

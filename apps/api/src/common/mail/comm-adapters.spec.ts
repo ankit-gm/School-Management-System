@@ -1,4 +1,4 @@
-import { Logger, UnauthorizedException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { createHmac } from 'node:crypto';
 import * as net from 'node:net';
@@ -576,5 +576,34 @@ describe('PRE-LIVE-1 Email & TRAI DLT SMS Adapters (Mocked Providers, Retries, D
     );
     expect(lateSentRes).toEqual({ received: true, updatedCount: 0, status: 'SENT' });
     expect(currentState).toBe('DELIVERED');
+
+    // 7. Fail closed (503) if Redis replay cache is down or unavailable; never mutate DB status
+    const downRedisClient = {
+      set: vi.fn().mockRejectedValue(new Error('ECONNREFUSED redis:6379')),
+    };
+    const downCommService = new CommunicationsService(
+      repo as never,
+      audit as never,
+      {} as never,
+      { getClient: () => downRedisClient } as never,
+      config as never,
+      {} as never,
+    );
+    const freshPayload = { providerMessageId: 'dlt-msg-999', event: 'FAILED' as const };
+    const freshRaw = Buffer.from(JSON.stringify(freshPayload), 'utf8');
+    const callsBeforeDown = repo.updateDeliveryStatusByProviderMessageId.mock.calls.length;
+    await expect(
+      downCommService.handleDeliveryCallback(
+        freshRaw,
+        {
+          signature: sign(activeSecret, nowTs, freshRaw),
+          timestamp: nowTs,
+          webhookId: 'evt-redis-down',
+          provider: 'ses',
+        },
+        freshPayload,
+      ),
+    ).rejects.toThrow(ServiceUnavailableException);
+    expect(repo.updateDeliveryStatusByProviderMessageId).toHaveBeenCalledTimes(callsBeforeDown);
   });
 });
