@@ -87,4 +87,39 @@ describe('System Context & GUC Static Security Guardrail', () => {
       expect(content).not.toMatch(/x-role-codes|req\.headers\[['"]x-role|req\.body\..*roleCodes/i);
     }
   });
+
+  it('explicitly audits bulk-import CLI RLS context, active PRINCIPAL/SUPER_ADMIN operator verification, CSV SHA-256 provenance, and 0o600 artifact security', () => {
+    const bulkImportPath = path.resolve(API_SRC, '..', 'prisma', 'bulk-import.ts');
+    expect(fs.existsSync(bulkImportPath)).toBe(true);
+    const content = fs.readFileSync(bulkImportPath, 'utf8');
+
+    // Only SYSTEM_AUTH (operator lookup) and SYSTEM_AUDIT (audit_logs append) system contexts are allowed
+    for (const sysRole of SYSTEM_CONTEXT_ROLES) {
+      if (new RegExp(`\\b${sysRole}\\b`).test(content)) {
+        expect(['SYSTEM_AUTH', 'SYSTEM_AUDIT']).toContain(sysRole);
+      }
+    }
+
+    // Operator authentication (password + single-use TOTP MFA, non-echoing prompt only) & RLS binding
+    expect(content).toContain("actorRoles.includes('PRINCIPAL')");
+    expect(content).toContain("actorRoles.includes('SUPER_ADMIN')");
+    expect(content).toContain('argon2.verify');
+    expect(content).toContain('totpSecretEncrypted');
+    expect(content).toContain('verifySync');
+    expect(content).toContain('PILOT_BULK_IMPORT_TOTP_CONSUMED');
+    expect(content).toContain('promptHiddenCredential');
+    expect(content).toContain("set_config('app.user_id', ${actor.id}, true)");
+    expect(content).toContain("set_config('app.role_codes', ${actorRoleCodesCsv}, true)");
+    expect(content).toContain('sourceCsvSha256');
+    expect(content).toContain('mode: 0o600');
+    expect(content).not.toContain('shredSourceCsvFile');
+    expect(content).not.toContain('--shred-source');
+    // Audit log inserts must attribute operator UUID (${actor.id} / ${verifiedActor.id}), never hardcoded nil UUID
+    const auditInsertMatches = content.match(/INSERT INTO "audit_logs"[\s\S]*?\)\s*VALUES\s*\([\s\S]*?\);/g) ?? [];
+    expect(auditInsertMatches.length).toBe(3);
+    for (const stmt of auditInsertMatches) {
+      expect(stmt).not.toContain('00000000-0000-0000-0000-000000000000');
+      expect(stmt).toMatch(/\$\{(?:actor\.id|verifiedActor\.id)\}/);
+    }
+  });
 });

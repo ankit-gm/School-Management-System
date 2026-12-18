@@ -31,6 +31,7 @@ import { CaptchaProviderService } from '../../common/security/captcha-provider.s
 import { MalwareScannerService } from '../../common/security/malware-scanner.service';
 import { stripUploadMetadata } from '../../common/security/metadata-stripper';
 import { StorageService } from '../../common/storage/storage.service';
+import { SmsTransportService } from '../../common/sms/sms-transport.service';
 import { AuditService } from '../audit/audit.service';
 import { AdmissionsRepository } from './admissions.repository';
 
@@ -43,7 +44,6 @@ export interface AdmissionsRequestMeta {
 const MAX_ADMISSION_UPLOAD_BYTES = 2 * 1024 * 1024;
 const MAX_FILES_PER_APPLICATION = 5;
 const MAX_TOTAL_BYTES_PER_APPLICATION = 5 * 1024 * 1024;
-const SANDBOX_SMS_OUTBOX_KEY = 'sandbox:sms:outbox';
 const OTP_TTL_SECONDS = 300;
 const OTP_TARGET_RATE_LIMIT = 3;
 const STATUS_LOOKUP_REF_RATE_LIMIT = 5;
@@ -63,6 +63,7 @@ export class AdmissionsService {
     private readonly redis: RedisService,
     private readonly storage: StorageService,
     private readonly mailTransport: MailTransportService,
+    private readonly smsTransport: SmsTransportService,
     private readonly captchaProvider: CaptchaProviderService,
     private readonly malwareScanner: MalwareScannerService,
     private readonly audit: AuditService,
@@ -117,16 +118,12 @@ export class AdmissionsService {
         text: `Your verification OTP is ${code}. Valid for 5 minutes.`,
       });
     } else {
-      await client.rpush(
-        SANDBOX_SMS_OUTBOX_KEY,
-        JSON.stringify({
-          to: normalizedTarget,
-          channel: 'SMS',
-          body: `Your admissions verification OTP is ${code}. Valid for 5 minutes.`,
-          sentAt: new Date().toISOString(),
-        }),
-      );
-      await client.ltrim(SANDBOX_SMS_OUTBOX_KEY, -100, -1);
+      await this.smsTransport.sendSms({
+        toPhone: normalizedTarget,
+        purpose: 'OTP',
+        variables: { var1: code, var2: '5' },
+        renderedText: `Your admissions verification OTP is ${code}. Valid for 5 minutes.`,
+      });
     }
 
     await this.audit.log({

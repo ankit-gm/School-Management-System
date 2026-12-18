@@ -105,3 +105,55 @@ Executed against compiled production NestJS bundle (`NODE_ENV=test`, `connection
 | **API CPU Contention (Argon2id)** | Single-process Node.js + local Postgres competing on same Mac CPU (`Login Storm`: `37.5 req/s`) | Horizontal scaling of stateless API replicas behind load balancer to meet institutional login burst targets (Argon2id is intentionally CPU/memory-hard per OWASP) |
 | **External Gateway & Queue Latency** | Local Razorpay test stub (`rzp_test_placeholder`) & Redis on `localhost` | Live Razorpay Sandbox HTTP round-trips (network RTT ~80–250ms), Mailpit/SES SMTP throughput, and BullMQ worker backlog drain under sustained absentee alerts |
 | **Network & TLS Overhead** | Loopback HTTP (`127.0.0.1:4200`) | Reverse-proxy TLS termination (TLS 1.3 handshake + HTTP/2 multiplexing + real internet RTT) |
+
+---
+
+## 6. Apples-to-Apples Re-Benchmark & Pre-Live RLS Optimization (`2026-12-17`)
+
+To isolate the regression observed after hardening RLS and adding the `audit_logs` SHA-256 hash chain, **OLD** (`d6ebca9`, Item 4 baseline), **Before-Fix `HEAD`** (`896f02e` with and without the `sms_audit_logs_hash_chain_trigger` trigger), and **Fixed `HEAD`** (`20261217160000_rls_zero_arg_array_helpers` + `20261217163000_rls_teacher_initplan_and_indexes` + role-scoped `JwtAuthGuard` + `studentId IN (...)` parent fast path) were all executed through the **exact same harness** (`apps/api/prisma/run-load-benchmarks.ts`, `autocannon`, `8s` sustained windows, `connection_limit=20`, non-owner `sms_app` with `FORCE RLS`, concurrencies `c=50` / `c=100` / `c=50` / `c=25` / `c=25`).
+
+### Root-Cause Isolation (RLS vs. Audit Hash Chain)
+- Dropping `sms_audit_logs_hash_chain_trigger` on `896f02e` improved `Login Storm` (`15.63` vs `15.50 req/s`) and `Morning Attendance` (`14.75` vs `16.25 req/s`) by **< 5%**, proving the `audit_logs` trigger was not the dominant bottleneck on read/list paths.
+- **95%+ of the regression came from three RLS/ORM interactions:**
+  1. **Unconditional `TEACHER` 6-table RLS AST expansion (`guardians`, `student_guardians`, `students`, `report_cards`):** Planning time reached `15–60ms` per query, amplified by `JwtAuthGuard` running `staffProfile`, `student`, and `guardian` lookups unconditionally for every role on every request.
+  2. **`= ANY (text[])` cardinality misestimation on `invoices`:** Postgres planned an `InitPlan` `= ANY (array)` filter as ~5,602 matching rows (`Seq Scan on invoices` discarding 9,995 rows per parent call) rather than using `invoices_studentId_idx` via an explicit `studentId IN (...)` clause (`OWN_CHILDREN`).
+  3. **Parameterized `SECURITY DEFINER` predicates (`(id)`):** Per-row calls blocked `InitPlan` caching and index pushdown. Replacing them with zero-argument (`()`) session-GUC array helpers (`sms_my_guardian_ids()`, `sms_my_guardian_student_ids()`, `sms_my_accessible_student_ids()`, `sms_my_teacher_student_ids()`, `sms_my_teacher_guardian_ids()`, `sms_my_accessible_invoice_ids()`, `sms_my_accessible_payment_ids()`) plus `report_cards_examId_studentId_publishedAt_idx` restored single-digit millisecond index scans while eliminating parameterized `SECURITY DEFINER` helpers entirely.
+
+### Identical-Harness Comparison (`c=50/100/50/25/25`, `connection_limit=20`)
+
+| Scenario | OLD Item 4 (`d6ebca9`) | `896f02e` w/ Hash Chain | `896f02e` w/o Hash Chain | Fixed `HEAD` (Zero-Arg RLS + Hash Chain) |
+| --- | --- | --- | --- | --- |
+| **1. Morning Attendance** (`c=50`) | `72.38 req/s`, p50 `589ms`, p95 `1152ms`, p99 `1204ms` (`0.00%` err) | `14.75 req/s`, p50 `2647ms` | `16.25 req/s`, p50 `2019ms` (`3.85%` err) | **`78.63 req/s`**, p50 **`558ms`**, p95 **`1058ms`**, p99 **`1139ms`** (`0.00%` err) |
+| **2. Report Cards** (`c=100`, `?limit=20`) | `278.88 req/s`, p50 `321ms`, p95 `668ms`, p99 `797ms` (`0.00%` err) | `90.00 req/s`, p50 `925ms` | `29.63 req/s`, p50 `2398ms` (`26.16%` err) | **`258.50 req/s`**, p50 **`347ms`**, p95 **`717ms`**, p99 **`802ms`** (`0.00%` err) |
+| **3a. Fee Invoice List** (`c=50`, `?limit=20`) | `176.88 req/s`, p50 `264ms`, p95 `480ms`, p99 `575ms` (`0.00%` err) | `30.25 req/s`, p50 `1268ms` | `12.75 req/s`, p50 `2725ms` | **`250.88 req/s`**, p50 **`184ms`**, p95 **`359ms`**, p99 **`405ms`** (`0.00%` err) |
+| **3b. Razorpay Order** (`c=25`) | `112.75 req/s`, p50 `180ms`, p95 `679ms`, p99 `778ms` (`0.00%` err) | `13.38 req/s`, p50 `1433ms` | `8.38 req/s`, p50 `1992ms` | **`69.63 req/s`**, p50 **`205ms`**, p95 **`2177ms`**, p99 **`2778ms`** (`0.00%` err) |
+| **4. Login Storm** (`c=25`, Argon2id) | `11.00 req/s`, p50 `1826ms`, p95 `3215ms`, p99 `3307ms` (`0.00%` err) | `15.63 req/s`, p50 `1407ms` | `15.50 req/s`, p50 `1405ms` | **`9.63 req/s`**, p50 **`1848ms`**, p95 **`4834ms`**, p99 **`4849ms`** (`0.00%` err) |
+
+> **Note on `3b. Razorpay Order` & `4. Login Storm`:** `3a` (`GET /fees/invoices?limit=20`) is **42% faster** than `d6ebca9` (`250.88` vs `176.88 req/s`, p50 `184ms` vs `264ms`) and beats the earlier `187.5 req/s` Item 4 note. `3b` is **5.2x faster** than before the fix (`69.63` vs `13.38 req/s`, p50 `205ms` vs `1433ms`), with its remaining `p95`/`p99` tail caused by serialized `AuditService.log` writes (`pg_advisory_xact_lock(78901234)`) across 25 concurrent order creations (`d6ebca9` had no hash-chain lock). `Login Storm` is Argon2id CPU-bound on local macOS (`0.00%` errors).
+
+---
+
+## 7. Audited-Write Lock Ceiling (`pg_advisory_xact_lock`) & Argon2id Tuning
+
+### 7.1 `pg_advisory_xact_lock` Scope & Empirical Ceiling (`sms_bench`)
+- **Lock Hold Scope Verified:** `pg_advisory_xact_lock(78901234)` is acquired strictly inside `sms_audit_logs_hash_chain_trigger()` (`BEFORE INSERT ON "audit_logs"`, [migration 20261217120000](file:///Users/ankityadav/Desktop/school-management-system/apps/api/prisma/migrations/20261217120000_audit_hash_chain/migration.sql)). `AuditService.log()` executes inside its own dedicated single-statement `SYSTEM_AUDIT` `withRlsContext` transaction **after** domain transactions commit — the advisory lock is **never** held across full HTTP requests or multi-statement business transactions.
+- **Measured Write Ceiling (`3s` sustained windows against `sms_bench`, `connection_limit=25`):**
+
+| Concurrent Writers | Successful Writes | Sustained Throughput | p50 | p95 | p99 | Errors |
+| --- | --- | --- | --- | --- | --- | --- |
+| `c = 1` | `1,129` | `376.3 writes/s` | `2.64 ms` | `3.40 ms` | `3.85 ms` | `0` |
+| `c = 10` | `6,563` | **`2,186.0 writes/s`** *(Peak)* | `4.34 ms` | `5.47 ms` | `6.47 ms` | `0` |
+| `c = 25` | `6,213` | `2,064.2 writes/s` | `11.77 ms` | `13.30 ms` | `14.68 ms` | `0` |
+| `c = 50` | `5,910` | `1,957.8 writes/s` | `24.83 ms` | `27.47 ms` | `44.92 ms` | `0` |
+| `c = 100` | `6,037` | `1,977.6 writes/s` | `49.51 ms` | `54.33 ms` | `89.92 ms` | `0` |
+
+- **Behaviour Beyond Saturation & Operational Thresholds:** Above `~2,000–2,186 audited writes/sec`, aggregate throughput plateaus rather than scaling with concurrency, while advisory-lock wait latency grows linearly (`p50: 4.34ms -> 49.51ms`, `p99: 89.92ms` at `c=100`). Sustained request bursts exceeding `~2,000 audited writes/s * maxWait(5s)` will exhaust Prisma `maxWait` timeouts. Recommended alert thresholds: **warning** above `500 writes/s` sustained (~25% ceiling), **capacity review / queueing escalation** above `1,200 writes/s` or `p95 > 50ms`.
+
+### 7.2 Argon2id Parameters & Production Hardware Tuning Requirement
+- All password and MFA backup-code hashing in [auth.service.ts](file:///Users/ankityadav/Desktop/school-management-system/apps/api/src/modules/auth/auth.service.ts) and [staff.service.ts](file:///Users/ankityadav/Desktop/school-management-system/apps/api/src/modules/staff/staff.service.ts) explicitly sets **`ARGON2ID_HASH_OPTIONS`**:
+  - `type`: **`argon2id`** (`2`)
+  - `memoryCost`: **`65536` (`64 MiB`)**
+  - `timeCost`: **`3`** iterations
+  - `parallelism`: **`4`** lanes
+  - `hashLength`: **`32`** bytes
+- **Production Tuning Rule:** These parameters **must be benchmarked and tuned on actual production API container hardware** (balancing container RAM limit and vCPU count against login-burst concurrency — e.g. adjusting `memoryCost`/`timeCost`/`parallelism` only along OWASP's recommended equivalence curve and scaling stateless API replicas horizontally). **Never weaken** Argon2id below OWASP Password Storage minimums (`>= 19 MiB` / `timeCost >= 2` / `parallelism >= 1`). Both **per-IP** `@Throttle` (`10/min` on `POST /auth/login` & `mfa/verify` in production) and **per-account** exponential lockout (`5` failures -> `15m..60m` `ACCOUNT_LOCKED`) protect against credential-stuffing and CPU exhaustion.

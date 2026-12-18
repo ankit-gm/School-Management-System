@@ -774,4 +774,98 @@ describe('Admissions & Communications Hardening Follow-ups (e2e)', () => {
       );
     }
   });
+
+  it('POST /communications/webhooks/delivery enforces HMAC, timestamp window, replay protection, and monotonic DB status', async () => {
+    const { createHmac, randomUUID } = await import('node:crypto');
+    const webhookSecret = process.env['COMM_WEBHOOK_SECRET'] ?? 'dev-comm-webhook-secret-change-me';
+    const msgId = `e2e-wh-${randomUUID()}`;
+    const parentUser = await prisma.withRlsContext(
+      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_AUTH'] },
+      (tx) => tx.user.findUniqueOrThrow({ where: { email: 'parent@school.local' }, select: { id: true } }),
+    );
+    const notifId = randomUUID();
+    await prisma.withRlsContext(
+      { userId: '00000000-0000-0000-0000-000000000000', roleCodes: [ROLE_CODES.PRINCIPAL] },
+      (tx) => tx.$executeRaw`
+        INSERT INTO "notifications" ("id", "recipientUserId", "channel", "title", "body", "deliveryStatus", "providerMessageId")
+        VALUES (${notifId}, ${parentUser.id}, 'SMS'::"NotificationChannel", 'Webhook Monotonic Test', 'Body', 'QUEUED'::"NotificationStatus", ${msgId})
+      `,
+    );
+
+    const sign = (ts: string, raw: string) =>
+      createHmac('sha256', webhookSecret).update(`${ts}.${raw}`).digest('hex');
+
+    try {
+      const nowTs = String(Math.floor(Date.now() / 1000));
+      const deliveredBody = JSON.stringify({ providerMessageId: msgId, event: 'DELIVERED' });
+
+      // 1. Spoofed HMAC -> 401
+      await request(app.getHttpServer())
+        .post('/api/v1/communications/webhooks/delivery')
+        .set('Content-Type', 'application/json')
+        .set('x-comm-webhook-timestamp', nowTs)
+        .set('x-comm-webhook-id', `wh-${msgId}-spoof`)
+        .set('x-comm-webhook-signature', 'deadbeef'.repeat(8))
+        .send(deliveredBody)
+        .expect(401);
+
+      // 2. Expired timestamp -> 401
+      const staleTs = String(Number(nowTs) - 600);
+      await request(app.getHttpServer())
+        .post('/api/v1/communications/webhooks/delivery')
+        .set('Content-Type', 'application/json')
+        .set('x-comm-webhook-timestamp', staleTs)
+        .set('x-comm-webhook-id', `wh-${msgId}-stale`)
+        .set('x-comm-webhook-signature', sign(staleTs, deliveredBody))
+        .send(deliveredBody)
+        .expect(401);
+
+      // 3. Valid DELIVERED webhook -> 200 & updatedCount = 1
+      const okRes = await request(app.getHttpServer())
+        .post('/api/v1/communications/webhooks/delivery')
+        .set('Content-Type', 'application/json')
+        .set('x-comm-webhook-timestamp', nowTs)
+        .set('x-comm-webhook-id', `wh-${msgId}-1`)
+        .set('x-comm-webhook-signature', sign(nowTs, deliveredBody))
+        .send(deliveredBody)
+        .expect(200);
+      expect(okRes.body).toEqual({ received: true, updatedCount: 1, status: 'DELIVERED' });
+
+      // 4. Replay of same x-comm-webhook-id -> 401
+      await request(app.getHttpServer())
+        .post('/api/v1/communications/webhooks/delivery')
+        .set('Content-Type', 'application/json')
+        .set('x-comm-webhook-timestamp', nowTs)
+        .set('x-comm-webhook-id', `wh-${msgId}-1`)
+        .set('x-comm-webhook-signature', sign(nowTs, deliveredBody))
+        .send(deliveredBody)
+        .expect(401);
+
+      // 5. Out-of-order late SENT callback -> 200 but updatedCount = 0 (DELIVERED retained)
+      const lateSentBody = JSON.stringify({ providerMessageId: msgId, event: 'SENT' });
+      const lateRes = await request(app.getHttpServer())
+        .post('/api/v1/communications/webhooks/delivery')
+        .set('Content-Type', 'application/json')
+        .set('x-comm-webhook-timestamp', nowTs)
+        .set('x-comm-webhook-id', `wh-${msgId}-late`)
+        .set('x-comm-webhook-signature', sign(nowTs, lateSentBody))
+        .send(lateSentBody)
+        .expect(200);
+      expect(lateRes.body).toEqual({ received: true, updatedCount: 0, status: 'SENT' });
+
+      const finalRow = await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_NOTIF_WORKER'] },
+        (tx) => tx.notification.findUniqueOrThrow({ where: { id: notifId }, select: { deliveryStatus: true } }),
+      );
+      expect(finalRow.deliveryStatus).toBe('DELIVERED');
+    } finally {
+      await clearRateKeys();
+      await prisma.withRlsContext(
+        { userId: '00000000-0000-0000-0000-000000000000', roleCodes: ['SYSTEM_RETENTION'] },
+        async (tx) => {
+          await tx.notification.deleteMany({ where: { id: notifId } });
+        },
+      );
+    }
+  });
 });

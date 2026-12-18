@@ -51,6 +51,7 @@ async function bootstrap(): Promise<void> {
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Request-Id', 'Authorization'],
+    exposedHeaders: ['Retry-After', 'Content-Disposition'],
   });
 
   if (config.get('NODE_ENV', { infer: true }) !== 'production') {

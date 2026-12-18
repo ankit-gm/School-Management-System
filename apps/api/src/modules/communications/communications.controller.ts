@@ -1,7 +1,9 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -10,8 +12,10 @@ import {
   Post,
   Query,
   Req,
+  type RawBodyRequest,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   ACTIONS,
   approveAnnouncementSchema,
@@ -27,14 +31,23 @@ import {
   type UpdateNotificationPreferencesInput,
 } from '@sms/shared';
 import type { Request } from 'express';
+import { z } from 'zod';
 import {
   CheckPolicies,
   CurrentUser,
+  Public,
+  SkipCsrf,
   SkipPolicyCheck,
   type AuthenticatedUser,
 } from '../../common/decorators/auth.decorators';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { CommunicationsService } from './communications.service';
+
+const deliveryCallbackSchema = z.object({
+  providerMessageId: z.string().trim().min(1).max(200),
+  event: z.enum(['SENT', 'DELIVERED', 'FAILED', 'BOUNCED']),
+  reasonCode: z.string().trim().max(80).optional(),
+});
 
 @ApiTags('Communications & Notifications')
 @Controller('communications')
@@ -144,5 +157,32 @@ export class CommunicationsController {
       userAgent: req.headers['user-agent'],
       requestId: req.requestId,
     });
+  }
+
+  @Post('webhooks/delivery')
+  @Public()
+  @SkipPolicyCheck()
+  @SkipCsrf()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'HMAC-signed email/SMS provider delivery status callback receiver' })
+  handleDeliveryWebhook(
+    @Req() req: RawBodyRequest<Request>,
+    @Headers('x-comm-webhook-signature') signature: string | undefined,
+    @Headers('x-comm-webhook-timestamp') timestamp: string | undefined,
+    @Headers('x-comm-webhook-id') webhookId: string | undefined,
+    @Headers('x-comm-provider') provider: string | undefined,
+  ) {
+    if (!req.rawBody) {
+      throw new BadRequestException({
+        code: 'INVALID_REQUEST',
+        message: 'Raw body required for delivery callback HMAC verification',
+      });
+    }
+    return this.commService.handleDeliveryCallbackRaw(
+      req.rawBody,
+      { signature, timestamp, webhookId, provider },
+      deliveryCallbackSchema,
+    );
   }
 }

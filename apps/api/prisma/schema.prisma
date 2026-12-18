@@ -246,6 +246,7 @@ enum NotificationChannel {
 enum NotificationStatus {
   QUEUED
   SENT
+  DELIVERED
   FAILED
 }
 

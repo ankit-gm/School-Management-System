@@ -189,7 +189,7 @@ const EXPECTED_ENDPOINT_BEHAVIOURS: ExpectedEndpointBehaviour[] = [
   { method: 'POST', path: '/api/v1/fees/reconciliation/run', access: 'ROLES', allowedRoles: [ROLE_CODES.ACCOUNTANT] },
   { method: 'GET', path: '/api/v1/fees/receipts/:receiptId/pdf', access: 'ROLES', allowedRoles: [ROLE_CODES.PRINCIPAL, ROLE_CODES.ACCOUNTANT, ROLE_CODES.ADMISSIONS, ROLE_CODES.PARENT, ROLE_CODES.STUDENT] },
 
-  // Communications (8)
+  // Communications (9)
   { method: 'GET', path: '/api/v1/communications/announcements', access: 'ROLES', allowedRoles: ALL_9_ROLES },
   { method: 'POST', path: '/api/v1/communications/announcements', access: 'ROLES', allowedRoles: ALL_STAFF_ROLES },
   { method: 'POST', path: '/api/v1/communications/parent-message', access: 'ROLES', allowedRoles: ALL_STAFF_ROLES },
@@ -198,6 +198,7 @@ const EXPECTED_ENDPOINT_BEHAVIOURS: ExpectedEndpointBehaviour[] = [
   { method: 'PATCH', path: '/api/v1/communications/notifications/:id/read', access: 'AUTHENTICATED' },
   { method: 'GET', path: '/api/v1/communications/preferences', access: 'AUTHENTICATED' },
   { method: 'PATCH', path: '/api/v1/communications/preferences', access: 'AUTHENTICATED' },
+  { method: 'POST', path: '/api/v1/communications/webhooks/delivery', access: 'PUBLIC' },
 
   // Library (10)
   { method: 'GET', path: '/api/v1/library/books', access: 'ROLES', allowedRoles: [ROLE_CODES.PRINCIPAL, ROLE_CODES.ACADEMIC_COORDINATOR, ROLE_CODES.TEACHER, ROLE_CODES.LIBRARIAN, ROLE_CODES.PARENT, ROLE_CODES.STUDENT] },
@@ -281,7 +282,7 @@ describe('Behavioural Endpoint x Role & Cross-Scope Security Execution (e2e)', (
       imports: [AppModule],
     }).compile();
 
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
     await app.init();
@@ -447,7 +448,7 @@ describe('Behavioural Endpoint x Role & Cross-Scope Security Execution (e2e)', (
     }
   });
 
-  it('executes allowed and 403 denied behavioural checks for all 131 endpoints against real HTTP guards', async () => {
+  it('executes allowed and 403 denied behavioural checks for all 132 endpoints against real HTTP guards', async () => {
     const publicAgent = request.agent(app.getHttpServer());
     let publicCsrf = (await publicAgent.get('/api/v1/auth/csrf').expect(200)).body
       .csrfToken as string;
@@ -477,13 +478,21 @@ describe('Behavioural Endpoint x Role & Cross-Scope Security Execution (e2e)', (
 
     for (const spec of EXPECTED_ENDPOINT_BEHAVIOURS) {
       if (spec.access === 'PUBLIC') {
-        const useCsrf = spec.path !== '/api/v1/fees/webhooks/razorpay' ? publicCsrf : undefined;
+        const useCsrf =
+          spec.path !== '/api/v1/fees/webhooks/razorpay' &&
+          spec.path !== '/api/v1/communications/webhooks/delivery'
+            ? publicCsrf
+            : undefined;
         const res = await execCall(publicAgent, useCsrf, spec);
         if (spec.path === '/api/v1/auth/csrf' && typeof res.body?.csrfToken === 'string') {
           publicCsrf = res.body.csrfToken;
         }
-        if (spec.path === '/api/v1/auth/refresh') {
-          expect(res.status, `Public ${spec.method} ${spec.path} without refresh cookie`).toBe(401);
+        if (
+          spec.path === '/api/v1/auth/refresh' ||
+          spec.path === '/api/v1/fees/webhooks/razorpay' ||
+          spec.path === '/api/v1/communications/webhooks/delivery'
+        ) {
+          expect(res.status, `Public ${spec.method} ${spec.path} without valid token/HMAC`).toBe(401);
         } else {
           expect(
             [401, 403],

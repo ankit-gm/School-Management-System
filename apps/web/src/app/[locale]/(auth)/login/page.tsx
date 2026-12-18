@@ -58,7 +58,19 @@ export default function LoginPage() {
         setStep('MFA_ENROLLMENT_REQUIRED');
       }
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : 'Unable to sign in');
+      if (err instanceof ApiError) {
+        if (err.statusCode === 429 || err.statusCode === 503) {
+          setErrorMsg(t('serverBusy', { seconds: err.retryAfterSeconds ?? 60 }));
+          return;
+        }
+        if (err.statusCode === 403 && err.code === 'ACCOUNT_LOCKED') {
+          setErrorMsg(t('accountLocked'));
+          return;
+        }
+        setErrorMsg(err.message);
+        return;
+      }
+      setErrorMsg('Unable to sign in');
     }
   }
 
@@ -80,6 +92,10 @@ export default function LoginPage() {
       });
       router.push(`/${locale}/dashboard`);
     } catch (err) {
+      if (err instanceof ApiError && (err.statusCode === 429 || err.statusCode === 503)) {
+        setErrorMsg(t('serverBusy', { seconds: err.retryAfterSeconds ?? 60 }));
+        return;
+      }
       setErrorMsg(err instanceof ApiError ? err.message : 'Verification failed');
     }
   }
@@ -137,7 +153,7 @@ export default function LoginPage() {
             </div>
 
             <Button type="submit" className="w-full" disabled={loginForm.formState.isSubmitting}>
-              {t('signInButton')}
+              {loginForm.formState.isSubmitting ? t('signingInButton') : t('signInButton')}
             </Button>
           </form>
         )}

@@ -35,6 +35,7 @@ export class ApiError extends Error {
     public readonly statusCode: number,
     public readonly code: string,
     message: string,
+    public readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -79,7 +80,16 @@ export async function apiFetch<T>(
       code?: string;
       message?: string;
     };
-    throw new ApiError(res.status, body.code ?? 'UNKNOWN_ERROR', body.message ?? res.statusText);
+    const rawRetry = res.headers?.get?.('retry-after');
+    const parsedRetry = rawRetry ? Number.parseInt(rawRetry, 10) : NaN;
+    const retryAfterSeconds =
+      Number.isFinite(parsedRetry) && parsedRetry > 0 ? parsedRetry : undefined;
+    throw new ApiError(
+      res.status,
+      body.code ?? 'UNKNOWN_ERROR',
+      body.message ?? res.statusText,
+      retryAfterSeconds,
+    );
   }
 
   if (res.status === 204) return undefined as T;

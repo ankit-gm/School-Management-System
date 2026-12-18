@@ -82,6 +82,7 @@ const EXPECTED_PUBLIC_ROUTES = new Set<string>([
   'POST /api/v1/admissions/public/enquiry',
   'POST /api/v1/admissions/public/status',
   'POST /api/v1/fees/webhooks/razorpay',
+  'POST /api/v1/communications/webhooks/delivery',
 ]);
 
 const EXPECTED_SKIP_POLICY_AUTH_ROUTES = new Set<string>([
@@ -98,6 +99,7 @@ const EXPECTED_SKIP_POLICY_AUTH_ROUTES = new Set<string>([
 
 const EXPECTED_SKIP_CSRF_ROUTES = new Set<string>([
   'POST /api/v1/fees/webhooks/razorpay',
+  'POST /api/v1/communications/webhooks/delivery',
   'POST /api/v1/auth/accept-invite',
   'POST /api/v1/auth/refresh',
   'POST /api/v1/admissions/public/otp/request',

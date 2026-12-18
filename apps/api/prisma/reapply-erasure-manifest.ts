@@ -1,6 +1,10 @@
-import { PrismaClient, type Prisma } from '@prisma/client';
 import { existsSync } from 'fs';
-import { readExternalErasureLedger } from '../src/modules/privacy/erasure-ledger';
+import { PrismaClient, type Prisma } from '@prisma/client';
+import {
+  pseudonymizeErasureIdentifier,
+  readExternalErasureLedger,
+  type PseudonymousErasureLedgerEntry,
+} from '../src/modules/privacy/erasure-ledger';
 
 if (typeof process.loadEnvFile === 'function' && existsSync('.env')) {
   process.loadEnvFile('.env');
@@ -25,6 +29,53 @@ export interface ReapplyErasureResult {
   sessionsRevoked: number;
   notificationsScrubbed: number;
   auditLogged: boolean;
+}
+
+export async function resolvePseudonymousLedgerEntries(
+  prisma: PrismaClient,
+  ledgerEntries: PseudonymousErasureLedgerEntry[],
+  hmacSecret: string,
+): Promise<ErasureManifestEntry[]> {
+  if (ledgerEntries.length === 0) {
+    return [];
+  }
+
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.user_id', '00000000-0000-0000-0000-000000000000', true)`;
+      await tx.$executeRaw`SELECT set_config('app.role_codes', 'SYSTEM_PRIVACY', true)`;
+
+      const users = await tx.user.findMany({ select: { id: true } });
+      const userByHash = new Map<string, string>();
+      for (const u of users) {
+        userByHash.set(pseudonymizeErasureIdentifier(u.id, hmacSecret), u.id);
+      }
+
+      const students = await tx.student.findMany({ select: { id: true } });
+      const studentByHash = new Map<string, string>();
+      for (const s of students) {
+        studentByHash.set(pseudonymizeErasureIdentifier(s.id, hmacSecret), s.id);
+      }
+
+      const resolved: ErasureManifestEntry[] = [];
+      for (const entry of ledgerEntries) {
+        const targetUserId = userByHash.get(entry.subjectUserHash);
+        const targetStudentId = entry.subjectStudentHash
+          ? (studentByHash.get(entry.subjectStudentHash) ?? null)
+          : null;
+        if (targetUserId || targetStudentId) {
+          resolved.push({
+            targetUserId: targetUserId ?? '',
+            targetStudentId,
+            anonymizeUser: entry.anonymizeUser,
+            executedAt: entry.executedAt,
+          });
+        }
+      }
+      return resolved;
+    },
+    { maxWait: 10_000, timeout: 30_000 },
+  );
 }
 
 export async function reapplyErasureManifest(
@@ -73,8 +124,10 @@ export async function reapplyErasureManifest(
             const stCount = await tx.student.count({ where: { id: entry.targetStudentId } });
             summary.studentsScrubbed += stCount;
           }
-          const uCount = await tx.user.count({ where: { id: entry.targetUserId } });
-          summary.usersScrubbed += uCount;
+          if (entry.targetUserId) {
+            const uCount = await tx.user.count({ where: { id: entry.targetUserId } });
+            summary.usersScrubbed += uCount;
+          }
           continue;
         }
 
@@ -119,54 +172,56 @@ export async function reapplyErasureManifest(
           summary.applicationsScrubbed += appUpd.count;
         }
 
-        const gUpd = await tx.guardian.updateMany({
-          where: { userId: entry.targetUserId },
-          data: {
-            firstName: 'Anonymized',
-            lastName: 'Guardian',
-            phone: '0000000000',
-            email: null,
-            govIdEncrypted: null,
-            address: null,
-            deletedAt: now,
-          },
-        });
-        summary.guardiansScrubbed += gUpd.count;
-
-        const targetUser = await tx.user.findUnique({
-          where: { id: entry.targetUserId },
-          select: { id: true, student: { select: { id: true } } },
-        });
-        const shouldAnonymizeUser =
-          entry.anonymizeUser ??
-          (!entry.targetStudentId || targetUser?.student?.id === entry.targetStudentId);
-
-        if (shouldAnonymizeUser && targetUser) {
-          await tx.user.update({
-            where: { id: entry.targetUserId },
+        if (entry.targetUserId) {
+          const gUpd = await tx.guardian.updateMany({
+            where: { userId: entry.targetUserId },
             data: {
-              email: `erased-${entry.targetUserId}@anonymized.local`,
               firstName: 'Anonymized',
-              lastName: 'User',
-              phone: null,
-              totpSecretEncrypted: null,
-              status: 'SUSPENDED',
+              lastName: 'Guardian',
+              phone: '0000000000',
+              email: null,
+              govIdEncrypted: null,
+              address: null,
               deletedAt: now,
             },
           });
-          summary.usersScrubbed += 1;
+          summary.guardiansScrubbed += gUpd.count;
 
-          const sesRes = await tx.userSession.updateMany({
-            where: { userId: entry.targetUserId, revokedAt: null },
-            data: { revokedAt: now },
+          const targetUser = await tx.user.findUnique({
+            where: { id: entry.targetUserId },
+            select: { id: true, student: { select: { id: true } } },
           });
-          summary.sessionsRevoked += sesRes.count;
+          const shouldAnonymizeUser =
+            entry.anonymizeUser ??
+            (!entry.targetStudentId || targetUser?.student?.id === entry.targetStudentId);
 
-          const notifRes = await tx.notification.updateMany({
-            where: { recipientUserId: entry.targetUserId },
-            data: { title: '[Erased]', body: '[Erased under DPDP DSAR]' },
-          });
-          summary.notificationsScrubbed += notifRes.count;
+          if (shouldAnonymizeUser && targetUser) {
+            await tx.user.update({
+              where: { id: entry.targetUserId },
+              data: {
+                email: `erased-${entry.targetUserId}@anonymized.local`,
+                firstName: 'Anonymized',
+                lastName: 'User',
+                phone: null,
+                totpSecretEncrypted: null,
+                status: 'SUSPENDED',
+                deletedAt: now,
+              },
+            });
+            summary.usersScrubbed += 1;
+
+            const sesRes = await tx.userSession.updateMany({
+              where: { userId: entry.targetUserId, revokedAt: null },
+              data: { revokedAt: now },
+            });
+            summary.sessionsRevoked += sesRes.count;
+
+            const notifRes = await tx.notification.updateMany({
+              where: { recipientUserId: entry.targetUserId },
+              data: { title: '[Erased]', body: '[Erased under DPDP DSAR]' },
+            });
+            summary.notificationsScrubbed += notifRes.count;
+          }
         }
       }
     },
@@ -206,10 +261,6 @@ export async function reapplyErasureManifest(
   return summary;
 }
 
-function loadEntriesFromFile(manifestPath: string): ErasureManifestEntry[] {
-  return readExternalErasureLedger(manifestPath);
-}
-
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   let manifestPath: string | undefined;
@@ -240,7 +291,14 @@ async function main(): Promise<void> {
   try {
     const entries: ErasureManifestEntry[] = [];
     if (manifestPath) {
-      entries.push(...loadEntriesFromFile(manifestPath));
+      const hmacSecret =
+        process.env['ERASURE_LEDGER_HMAC_SECRET'] ??
+        process.env['BLIND_INDEX_HMAC_SECRET'] ??
+        '';
+      const ledgerEntries = readExternalErasureLedger(manifestPath);
+      if (ledgerEntries.length > 0) {
+        entries.push(...(await resolvePseudonymousLedgerEntries(prisma, ledgerEntries, hmacSecret)));
+      }
     }
 
     if (fromDb || !manifestPath) {

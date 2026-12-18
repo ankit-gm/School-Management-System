@@ -1,25 +1,32 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export interface ErasureLedgerEntry {
-  version: 'dpdp-erasure-ledger-v1';
-  dsarId?: string;
-  targetUserId: string;
-  targetStudentId: string | null;
+export interface PseudonymousErasureLedgerEntry {
+  version: 'dpdp-erasure-ledger-v2';
+  dsarHash: string;
+  subjectUserHash: string;
+  subjectStudentHash: string | null;
   anonymizeUser?: boolean;
   executedAt: string;
-  recordHash?: string;
+  recordHash: string;
+}
+
+export function pseudonymizeErasureIdentifier(rawId: string, hmacSecret: string): string {
+  if (!hmacSecret || hmacSecret.length < 16) {
+    throw new Error('HMAC secret (>= 16 chars) is required for pseudonymous erasure ledger');
+  }
+  return createHmac('sha256', hmacSecret).update(rawId.trim(), 'utf8').digest('hex');
 }
 
 export function computeErasureLedgerHash(
-  entry: Omit<ErasureLedgerEntry, 'recordHash'>,
+  entry: Omit<PseudonymousErasureLedgerEntry, 'recordHash'>,
 ): string {
   const canonical = JSON.stringify({
     version: entry.version,
-    dsarId: entry.dsarId ?? null,
-    targetUserId: entry.targetUserId,
-    targetStudentId: entry.targetStudentId ?? null,
+    dsarHash: entry.dsarHash,
+    subjectUserHash: entry.subjectUserHash,
+    subjectStudentHash: entry.subjectStudentHash ?? null,
     anonymizeUser: entry.anonymizeUser ?? null,
     executedAt: entry.executedAt,
   });
@@ -28,31 +35,45 @@ export function computeErasureLedgerHash(
 
 /**
  * Appends a completed DPDP erasure record to an external append-only NDJSON ledger
- * stored outside the PostgreSQL data directory and database backup chain so restoring
- * any historical DB backup can deterministically replay subsequent erasures.
+ * stored outside PostgreSQL backups. Stores keyed HMAC pseudonymous tokens only
+ * (zero raw UUIDs, emails, phone numbers, or names) so restoring any historical DB
+ * backup can deterministically replay erasures without storing direct identifiers.
  */
 export function appendExternalErasureLedger(
   ledgerPath: string,
-  input: Omit<ErasureLedgerEntry, 'version' | 'recordHash'>,
-): ErasureLedgerEntry {
+  input: {
+    dsarId: string;
+    targetUserId: string;
+    targetStudentId: string | null;
+    anonymizeUser?: boolean;
+    executedAt: string;
+    hmacSecret: string;
+  },
+): PseudonymousErasureLedgerEntry {
   mkdirSync(dirname(ledgerPath), { recursive: true });
-  const base: Omit<ErasureLedgerEntry, 'recordHash'> = {
-    version: 'dpdp-erasure-ledger-v1',
-    dsarId: input.dsarId,
-    targetUserId: input.targetUserId,
-    targetStudentId: input.targetStudentId,
+  const base: Omit<PseudonymousErasureLedgerEntry, 'recordHash'> = {
+    version: 'dpdp-erasure-ledger-v2',
+    dsarHash: pseudonymizeErasureIdentifier(input.dsarId, input.hmacSecret),
+    subjectUserHash: pseudonymizeErasureIdentifier(input.targetUserId, input.hmacSecret),
+    subjectStudentHash: input.targetStudentId
+      ? pseudonymizeErasureIdentifier(input.targetStudentId, input.hmacSecret)
+      : null,
     ...(input.anonymizeUser !== undefined ? { anonymizeUser: input.anonymizeUser } : {}),
     executedAt: input.executedAt,
   };
-  const full: ErasureLedgerEntry = {
+  const full: PseudonymousErasureLedgerEntry = {
     ...base,
     recordHash: computeErasureLedgerHash(base),
   };
-  appendFileSync(ledgerPath, `${JSON.stringify(full)}\n`, { encoding: 'utf8', flag: 'a' });
+  appendFileSync(ledgerPath, `${JSON.stringify(full)}\n`, {
+    encoding: 'utf8',
+    flag: 'a',
+    mode: 0o600,
+  });
   return full;
 }
 
-export function readExternalErasureLedger(ledgerPath: string): ErasureLedgerEntry[] {
+export function readExternalErasureLedger(ledgerPath: string): PseudonymousErasureLedgerEntry[] {
   if (!existsSync(ledgerPath)) {
     return [];
   }
@@ -61,38 +82,45 @@ export function readExternalErasureLedger(ledgerPath: string): ErasureLedgerEntr
     return [];
   }
 
-  // Try whole-document JSON first (JSON array or `{ entries / items }` manifest)
   if (raw.startsWith('[')) {
-    return (JSON.parse(raw) as ErasureLedgerEntry[]).map(validateEntryHash);
+    return (JSON.parse(raw) as PseudonymousErasureLedgerEntry[]).map(validateEntry);
   }
 
   try {
     const whole = JSON.parse(raw) as
-      | ErasureLedgerEntry
-      | { entries?: ErasureLedgerEntry[]; items?: ErasureLedgerEntry[] };
+      | PseudonymousErasureLedgerEntry
+      | { entries?: PseudonymousErasureLedgerEntry[]; items?: PseudonymousErasureLedgerEntry[] };
     const entries =
       'entries' in whole && Array.isArray(whole.entries)
         ? whole.entries
         : 'items' in whole && Array.isArray(whole.items)
           ? whole.items
-          : [whole as ErasureLedgerEntry];
-    return entries.map(validateEntryHash);
+          : [whole as PseudonymousErasureLedgerEntry];
+    return entries.map(validateEntry);
   } catch {
-    // Fall back to append-only NDJSON (one JSON record per line)
     return raw
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line.length > 0)
-      .map((line) => validateEntryHash(JSON.parse(line) as ErasureLedgerEntry));
+      .map((line) => validateEntry(JSON.parse(line) as PseudonymousErasureLedgerEntry));
   }
 }
 
-function validateEntryHash(entry: ErasureLedgerEntry): ErasureLedgerEntry {
-  if (entry.recordHash && entry.version === 'dpdp-erasure-ledger-v1') {
-    const expected = computeErasureLedgerHash(entry);
-    if (entry.recordHash !== expected) {
-      throw new Error(`Tampered external erasure ledger entry for targetUserId=${entry.targetUserId}`);
-    }
+function validateEntry(entry: PseudonymousErasureLedgerEntry): PseudonymousErasureLedgerEntry {
+  if (entry.version !== 'dpdp-erasure-ledger-v2') {
+    throw new Error('Only dpdp-erasure-ledger-v2 pseudonymous ledger entries are accepted');
+  }
+  const uuidRegex = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  if (
+    uuidRegex.test(entry.dsarHash) ||
+    uuidRegex.test(entry.subjectUserHash) ||
+    (entry.subjectStudentHash && uuidRegex.test(entry.subjectStudentHash))
+  ) {
+    throw new Error('Raw UUID detected inside pseudonymous erasure ledger entry');
+  }
+  const expected = computeErasureLedgerHash(entry);
+  if (entry.recordHash !== expected) {
+    throw new Error(`Tampered external erasure ledger entry (subjectUserHash=${entry.subjectUserHash})`);
   }
   return entry;
 }

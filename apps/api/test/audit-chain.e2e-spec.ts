@@ -76,4 +76,65 @@ describe('Audit Log Cryptographic Hash Chain & Fail-Closed Behavior (PostgreSQL 
 
     expect(metricsService.getCountersSnapshot().auditWriteFailuresTotal).toBeGreaterThanOrEqual(1);
   });
+
+  it('pins search_path on every SECURITY DEFINER function in public schema', async () => {
+    const definerRows = await prismaService.$queryRaw<
+      Array<{ proname: string; proconfig: string[] | null }>
+    >`
+      SELECT p.proname, p.proconfig
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.prosecdef = true
+    `;
+
+    expect(definerRows.length).toBeGreaterThanOrEqual(2);
+    for (const row of definerRows) {
+      const hasPinnedSearchPath = (row.proconfig ?? []).some((cfg) =>
+        /^search_path=/.test(cfg),
+      );
+      expect(
+        hasPinnedSearchPath,
+        `SECURITY DEFINER function ${row.proname} must pin search_path`,
+      ).toBe(true);
+    }
+  });
+
+  it('handles 20 concurrent audit writes cleanly without chainSeq contention or gaps', async () => {
+    const marker = `CONCURRENT_BATCH_${Date.now()}`;
+    await Promise.all(
+      Array.from({ length: 20 }, (_, index) =>
+        auditService.log({
+          actorUserId: principalId,
+          actorRole: 'PRINCIPAL',
+          action: `${marker}_${index}`,
+          resource: 'audit_logs',
+          status: 'SUCCESS',
+        }),
+      ),
+    );
+
+    const rows = await prismaService.withRlsContext(
+      { userId: principalId, roleCodes: ['PRINCIPAL'] },
+      (tx) =>
+        tx.auditLog.findMany({
+          where: { action: { startsWith: marker } },
+          orderBy: { chainSeq: 'asc' },
+          select: { chainSeq: true, action: true },
+        }),
+    );
+
+    expect(rows).toHaveLength(20);
+    for (let i = 1; i < rows.length; i += 1) {
+      expect(rows[i]!.chainSeq).not.toBeNull();
+      expect(rows[i - 1]!.chainSeq).not.toBeNull();
+      expect(rows[i]!.chainSeq! - rows[i - 1]!.chainSeq!).toBe(1);
+    }
+
+    const verification = await auditService.verifyHashChain(
+      { userId: principalId, roleCodes: ['PRINCIPAL'] },
+      20_000,
+    );
+    expect(verification.valid).toBe(true);
+    expect(verification.brokenAtSeq).toBeNull();
+  });
 });

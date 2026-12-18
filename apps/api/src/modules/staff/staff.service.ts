@@ -26,6 +26,7 @@ import type { AuthenticatedUser } from '../../common/decorators/auth.decorators'
 import { MailTransportService } from '../../common/mail/mail-transport.service';
 import { RedisService } from '../../common/redis/redis.service';
 import { AuditService } from '../audit/audit.service';
+import { ARGON2ID_HASH_OPTIONS } from '../auth/auth.service';
 import { StaffRepository } from './staff.repository';
 
 export interface StaffRequestMeta {
@@ -177,9 +178,10 @@ export class StaffService {
     }
 
     // Never accept a default/admin-chosen password: issue unguessable sentinel + expiring 24h invite token
-    const sentinelPasswordHash = await argon2.hash(this.crypto.randomToken(48), {
-      type: argon2.argon2id,
-    });
+    const sentinelPasswordHash = await argon2.hash(
+      this.crypto.randomToken(48),
+      ARGON2ID_HASH_OPTIONS,
+    );
     const rawInviteToken = this.crypto.randomToken(32);
     const inviteTokenHash = this.crypto.sha256(rawInviteToken);
     const inviteExpiresAt = new Date(Date.now() + 24 * 60 * 60_000);

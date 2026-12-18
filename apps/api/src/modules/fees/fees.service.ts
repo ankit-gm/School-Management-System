@@ -758,6 +758,16 @@ export class FeesService {
       case SCOPES.ALL:
         return {};
       case SCOPES.OWN_CHILDREN:
+        if (actor.childStudentIds) {
+          return { studentId: { in: actor.childStudentIds } };
+        }
+        if (actor.guardianId) {
+          return {
+            student: {
+              guardians: { some: { deletedAt: null, guardianId: actor.guardianId } },
+            },
+          };
+        }
         return {
           student: {
             guardians: { some: { deletedAt: null, guardian: { userId: actor.userId } } },
@@ -765,7 +775,9 @@ export class FeesService {
         };
       case SCOPES.OWN:
       case SCOPES.OWN_CLASSES:
-        return { student: { userId: actor.userId } };
+        return actor.studentId
+          ? { studentId: actor.studentId }
+          : { student: { userId: actor.userId } };
     }
   }
 }

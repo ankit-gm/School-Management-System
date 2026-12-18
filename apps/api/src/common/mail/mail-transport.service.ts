@@ -1,120 +1,128 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createConnection } from 'net';
 import type { AppEnv } from '../config/env.config';
 import { RedisService } from '../redis/redis.service';
+import {
+  HttpMailProvider,
+  SandboxMailProvider,
+  SmtpTlsMailProvider,
+  type MailProvider,
+  type MailSendResult,
+} from './mail.provider';
 
-export interface SandboxMailMessage {
+const SANDBOX_MAIL_OUTBOX_KEY = 'sandbox:mail:outbox';
+export const MAIL_PROVIDER_OVERRIDE = 'MAIL_PROVIDER_OVERRIDE';
+
+export interface MailOutboxEntry {
   to: string;
   subject: string;
   text: string;
-  html?: string;
+  transport?: 'smtp-mailpit' | 'sandbox-buffer';
+  providerMessageId: string;
   sentAt: string;
-  transport: 'smtp-mailpit' | 'sandbox-buffer';
 }
-
-const SANDBOX_MAIL_OUTBOX_KEY = 'sandbox:mail:outbox';
 
 @Injectable()
 export class MailTransportService {
-  private readonly host: string;
-  private readonly port: number;
-  private readonly from: string;
-  private readonly nodeEnv: string;
+  private readonly logger = new Logger(MailTransportService.name);
+  private readonly fromAddress: string;
+  private readonly provider: MailProvider;
 
   constructor(
-    config: ConfigService<AppEnv, true>,
+    private readonly config: ConfigService<AppEnv, true>,
     private readonly redis: RedisService,
+    @Optional() @Inject(MAIL_PROVIDER_OVERRIDE) overrideProvider?: MailProvider,
   ) {
-    this.host = config.get('SMTP_HOST', { infer: true });
-    this.port = config.get('SMTP_PORT', { infer: true });
-    this.from = config.get('SMTP_FROM', { infer: true });
-    this.nodeEnv = config.get('NODE_ENV', { infer: true });
+    this.fromAddress = this.config.get('SMTP_FROM', { infer: true });
+    this.provider = overrideProvider ?? this.buildProvider();
+  }
+
+  private buildProvider(): MailProvider {
+    const nodeEnv = this.config.get('NODE_ENV', { infer: true });
+    const mode = this.config.get('MAIL_PROVIDER', { infer: true }) ?? 'sandbox';
+    const timeoutMs = this.config.get('COMM_PROVIDER_TIMEOUT_MS', { infer: true }) ?? 5000;
+
+    if (mode === 'smtp_tls') {
+      const port = this.config.get('SMTP_PORT', { infer: true });
+      const rejectUnauthorized =
+        this.config.get('SMTP_TLS_REJECT_UNAUTHORIZED', { infer: true }) !== false;
+      if (nodeEnv === 'production' && (!rejectUnauthorized || port === 25)) {
+        throw new Error(
+          'Production SMTP_TLS requires TLS certificate verification and submission port 587/465',
+        );
+      }
+      return new SmtpTlsMailProvider({
+        host: this.config.get('SMTP_HOST', { infer: true }),
+        port,
+        user: this.config.get('SMTP_USER', { infer: true }) ?? '',
+        pass: this.config.get('SMTP_PASS', { infer: true }) ?? '',
+        rejectUnauthorized,
+        timeoutMs,
+      });
+    }
+
+    if (mode === 'http_api') {
+      return new HttpMailProvider({
+        apiUrl: this.config.get('MAIL_API_URL', { infer: true }) ?? '',
+        apiKey: this.config.get('MAIL_API_KEY', { infer: true }) ?? '',
+        timeoutMs,
+      });
+    }
+
+    if (nodeEnv === 'production') {
+      throw new Error('MAIL_PROVIDER=sandbox is strictly forbidden in production');
+    }
+
+    return new SandboxMailProvider(
+      this.config.get('SMTP_HOST', { infer: true }),
+      this.config.get('SMTP_PORT', { infer: true }),
+      async (entry) => {
+        const client = this.redis.getClient();
+        await client.rpush(SANDBOX_MAIL_OUTBOX_KEY, JSON.stringify(entry));
+        await client.ltrim(SANDBOX_MAIL_OUTBOX_KEY, -50, -1);
+      },
+      nodeEnv,
+    );
   }
 
   /**
-   * Sends email strictly via sandbox Mailpit SMTP (localhost:1025) or test sandbox buffer.
-   * Never logs message bodies, tokens, or personal data to Pino/stdout.
+   * Sends email via configured provider (Sandbox Mailpit/Redis, authenticated TLS SMTP, or HTTPS API).
+   * Zero email bodies, OTP codes, or full recipient addresses are logged.
    */
-  async sendMail(params: { to: string; subject: string; text: string; html?: string }): Promise<{
-    providerMessageId: string;
-    transport: 'smtp-mailpit' | 'sandbox-buffer';
-  }> {
-    if (/[\r\n\0]/.test(params.to) || /[\r\n\0]/.test(params.subject)) {
-      throw new Error('Mail header injection rejected: CR/LF/NUL not allowed in recipient or subject');
-    }
-    let deliveredViaSmtp = false;
-    if (this.nodeEnv !== 'test' || process.env['MAILPIT_SMTP_ENABLED'] === 'true') {
-      deliveredViaSmtp = await this.trySendSmtpMailpit(params).catch(() => false);
-    }
-
-    const transport: 'smtp-mailpit' | 'sandbox-buffer' = deliveredViaSmtp
-      ? 'smtp-mailpit'
-      : 'sandbox-buffer';
-
-    if (this.nodeEnv !== 'production') {
-      const record: SandboxMailMessage = {
-        to: params.to,
-        subject: params.subject,
-        text: params.text,
-        html: params.html,
-        sentAt: new Date().toISOString(),
-        transport,
-      };
-      const client = this.redis.getClient();
-      await client.lpush(SANDBOX_MAIL_OUTBOX_KEY, JSON.stringify(record));
-      await client.ltrim(SANDBOX_MAIL_OUTBOX_KEY, 0, 99);
-    }
-
-    return {
-      providerMessageId: `${transport}:${Date.now()}`,
-      transport,
-    };
-  }
-
-  async getSandboxOutbox(): Promise<SandboxMailMessage[]> {
-    if (this.nodeEnv === 'production') return [];
-    const raw = await this.redis.getClient().lrange(SANDBOX_MAIL_OUTBOX_KEY, 0, 49);
-    return raw.map((item) => JSON.parse(item) as SandboxMailMessage);
-  }
-
-  private trySendSmtpMailpit(params: {
+  async sendMail(params: {
     to: string;
     subject: string;
     text: string;
     html?: string;
-  }): Promise<boolean> {
-    return new Promise((resolve) => {
-      const socket = createConnection({ host: this.host, port: this.port, timeout: 1500 });
-      let step = 0;
-      const body = params.html ?? params.text;
-      const contentType = params.html ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8';
-      const lines = [
-        `EHLO sms.local`,
-        `MAIL FROM:<${this.from}>`,
-        `RCPT TO:<${params.to}>`,
-        `DATA`,
-        `From: <${this.from}>\r\nTo: <${params.to}>\r\nSubject: ${params.subject.replace(/[\r\n]/g, '')}\r\nMIME-Version: 1.0\r\nContent-Type: ${contentType}\r\n\r\n${body}\r\n.`,
-        `QUIT`,
-      ];
-
-      socket.on('error', () => {
-        socket.destroy();
-        resolve(false);
-      });
-      socket.on('timeout', () => {
-        socket.destroy();
-        resolve(false);
-      });
-      socket.on('data', () => {
-        if (step < lines.length) {
-          socket.write(`${lines[step]}\r\n`);
-          step++;
-        } else {
-          socket.end();
-          resolve(true);
-        }
-      });
+  }): Promise<MailSendResult> {
+    const result = await this.provider.send({
+      from: this.fromAddress,
+      to: params.to,
+      subject: params.subject,
+      text: params.text,
+      html: params.html,
     });
+
+    this.logger.log({
+      provider: this.provider.modeName,
+      mode: result.mode,
+      providerMessageId: result.providerMessageId,
+      msg: 'Email dispatched via configured mail adapter',
+    });
+
+    return result;
+  }
+
+  async getOutbox(): Promise<MailOutboxEntry[]> {
+    const raw = await this.redis.getClient().lrange(SANDBOX_MAIL_OUTBOX_KEY, 0, -1);
+    return raw.map((item) => JSON.parse(item) as MailOutboxEntry);
+  }
+
+  getSandboxOutbox(): Promise<MailOutboxEntry[]> {
+    return this.getOutbox();
+  }
+
+  async clearOutbox(): Promise<void> {
+    await this.redis.getClient().del(SANDBOX_MAIL_OUTBOX_KEY);
   }
 }

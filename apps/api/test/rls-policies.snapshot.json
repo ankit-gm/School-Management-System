@@ -1324,7 +1324,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((invoices i\n     JOIN student_guardians sg ON ((sg.\"studentId\" = i.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((i.id = credit_notes.\"invoiceId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (invoices i\n     JOIN students s ON ((s.id = i.\"studentId\")))\n  WHERE ((i.id = credit_notes.\"invoiceId\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text, 'STUDENT'::text]) AS sms_has_any_role) AND (\"invoiceId\" = ANY (( SELECT sms_my_accessible_invoice_ids() AS sms_my_accessible_invoice_ids)::text[])))))",
       "with_check": null
     },
     {
@@ -1467,7 +1467,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) OR (sms_has_any_role(ARRAY['TEACHER'::text]) AND (EXISTS ( SELECT 1\n   FROM ((exam_subjects es\n     JOIN class_sections cs ON ((cs.id = es.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = sms_current_user_id())))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (exam_subjects es\n     JOIN exams e ON ((e.id = es.\"examId\")))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND (e.\"publishedAt\" IS NOT NULL)))) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = exam_results.\"studentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (exam_subjects es\n     JOIN exams e ON ((e.id = es.\"examId\")))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND (e.\"publishedAt\" IS NOT NULL)))) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = exam_results.\"studentId\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((exam_subjects es\n     JOIN class_sections cs ON ((cs.id = es.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"studentId\" = ANY (( SELECT sms_my_guardian_student_ids() AS sms_my_guardian_student_ids)::text[])) AND (EXISTS ( SELECT 1\n   FROM (exam_subjects es\n     JOIN exams e ON ((e.id = es.\"examId\")))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND (e.\"publishedAt\" IS NOT NULL))))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (exam_subjects es\n     JOIN exams e ON ((e.id = es.\"examId\")))\n  WHERE ((es.id = exam_results.\"examSubjectId\") AND (e.\"publishedAt\" IS NOT NULL)))) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = exam_results.\"studentId\") AND (s.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
       "with_check": null
     },
     {
@@ -2116,7 +2116,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (((student_guardians sg\n     JOIN student_enrollments se ON ((se.\"studentId\" = sg.\"studentId\")))\n     JOIN class_sections cs ON ((cs.id = se.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((sg.\"guardianId\" = guardians.id) AND (sg.\"deletedAt\" IS NULL) AND (se.\"deletedAt\" IS NULL) AND (cs.\"deletedAt\" IS NULL) AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (id = ANY (( SELECT sms_my_teacher_guardian_ids() AS sms_my_teacher_guardian_ids)::text[]))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))",
       "with_check": null
     },
     {
@@ -2281,7 +2281,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text, 'SYSTEM_WEBHOOK'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = invoices.\"studentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = invoices.\"studentId\") AND (s.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text, 'SYSTEM_WEBHOOK'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text, 'STUDENT'::text]) AS sms_has_any_role) AND (\"studentId\" = ANY (( SELECT sms_my_accessible_student_ids() AS sms_my_accessible_student_ids)::text[])))))",
       "with_check": null
     },
     {
@@ -2733,7 +2733,7 @@
       ],
       "cmd": "INSERT",
       "qual": null,
-      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['ACCOUNTANT'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((invoices i\n     JOIN student_guardians sg ON ((sg.\"studentId\" = i.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((i.id = payments.\"invoiceId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id())))))))"
+      "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"invoiceId\" = ANY (( SELECT sms_my_accessible_invoice_ids() AS sms_my_accessible_invoice_ids)::text[])))))"
     },
     {
       "tablename": "payments",
@@ -2754,7 +2754,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((invoices i\n     JOIN student_guardians sg ON ((sg.\"studentId\" = i.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((i.id = payments.\"invoiceId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text, 'STUDENT'::text]) AS sms_has_any_role) AND (\"invoiceId\" = ANY (( SELECT sms_my_accessible_invoice_ids() AS sms_my_accessible_invoice_ids)::text[])))))",
       "with_check": null
     },
     {
@@ -2908,7 +2908,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (EXISTS ( SELECT 1\n   FROM (((payments p\n     JOIN invoices i ON ((i.id = p.\"invoiceId\")))\n     JOIN student_guardians sg ON ((sg.\"studentId\" = i.\"studentId\")))\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((p.id = receipts.\"paymentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = sms_current_user_id()))))) OR (sms_has_any_role(ARRAY['STUDENT'::text]) AND (EXISTS ( SELECT 1\n   FROM ((payments p\n     JOIN invoices i ON ((i.id = p.\"invoiceId\")))\n     JOIN students s ON ((s.id = i.\"studentId\")))\n  WHERE ((p.id = receipts.\"paymentId\") AND (s.\"userId\" = sms_current_user_id())))))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['ACCOUNTANT'::text, 'PRINCIPAL'::text, 'ADMISSIONS'::text, 'SYSTEM_WEBHOOK'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text, 'STUDENT'::text]) AS sms_has_any_role) AND (\"paymentId\" = ANY (( SELECT sms_my_accessible_payment_ids() AS sms_my_accessible_payment_ids)::text[])))))",
       "with_check": null
     },
     {
@@ -3073,7 +3073,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((student_enrollments se\n     JOIN class_sections cs ON ((cs.id = se.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((se.\"studentId\" = report_cards.\"studentId\") AND (se.\"deletedAt\" IS NULL) AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"publishedAt\" IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = report_cards.\"studentId\") AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (\"publishedAt\" IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = report_cards.\"studentId\") AND (s.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (\"studentId\" = ANY (( SELECT sms_my_teacher_student_ids() AS sms_my_teacher_student_ids)::text[]))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"publishedAt\" IS NOT NULL) AND (\"studentId\" = ANY (( SELECT sms_my_guardian_student_ids() AS sms_my_guardian_student_ids)::text[]))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (\"publishedAt\" IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM students s\n  WHERE ((s.id = report_cards.\"studentId\") AND (s.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))))))",
       "with_check": null
     },
     {
@@ -3678,7 +3678,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((student_enrollments se\n     JOIN class_sections cs ON ((cs.id = se.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((se.\"studentId\" = student_guardians.\"studentId\") AND (se.\"deletedAt\" IS NULL) AND (cs.\"deletedAt\" IS NULL) AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND sms_is_own_guardian_record(\"guardianId\"))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'SYSTEM_PRIVACY'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (\"studentId\" = ANY (( SELECT sms_my_teacher_student_ids() AS sms_my_teacher_student_ids)::text[]))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (\"guardianId\" = ANY (( SELECT sms_my_guardian_ids() AS sms_my_guardian_ids)::text[])))))",
       "with_check": null
     },
     {
@@ -3788,7 +3788,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM ((student_enrollments se\n     JOIN class_sections cs ON ((cs.id = se.\"classSectionId\")))\n     JOIN staff_profiles sp ON ((sp.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id))))\n  WHERE ((se.\"studentId\" = students.id) AND (se.\"deletedAt\" IS NULL) AND (cs.\"deletedAt\" IS NULL) AND ((cs.\"classTeacherId\" = sp.id) OR (EXISTS ( SELECT 1\n           FROM class_subject_teachers cst\n          WHERE ((cst.\"classSectionId\" = cs.id) AND (cst.\"staffProfileId\" = sp.id) AND (cst.\"deletedAt\" IS NULL))))))))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (EXISTS ( SELECT 1\n   FROM (student_guardians sg\n     JOIN guardians g ON ((g.id = sg.\"guardianId\")))\n  WHERE ((sg.\"studentId\" = students.id) AND (sg.\"deletedAt\" IS NULL) AND (g.\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))",
+      "qual": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND (( SELECT sms_has_any_role(ARRAY['SUPER_ADMIN'::text, 'PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ACCOUNTANT'::text, 'ADMISSIONS'::text, 'LIBRARIAN'::text]) AS sms_has_any_role) OR (( SELECT sms_has_any_role(ARRAY['TEACHER'::text]) AS sms_has_any_role) AND (id = ANY (( SELECT sms_my_teacher_student_ids() AS sms_my_teacher_student_ids)::text[]))) OR (( SELECT sms_has_any_role(ARRAY['PARENT'::text]) AS sms_has_any_role) AND (id = ANY (( SELECT sms_my_guardian_student_ids() AS sms_my_guardian_student_ids)::text[]))) OR (( SELECT sms_has_any_role(ARRAY['STUDENT'::text]) AS sms_has_any_role) AND (\"userId\" = ( SELECT sms_current_user_id() AS sms_current_user_id)))))",
       "with_check": null
     },
     {
@@ -4384,6 +4384,168 @@
       "cmd": "ALL",
       "qual": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))",
       "with_check": "(NOT COALESCE(sms_has_any_role(ARRAY['SYSTEM_WEBHOOK'::text]), false))"
+    }
+  ],
+  "functions": [
+    {
+      "proname": "sms_audit_logs_hash_chain_trigger",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_compute_audit_entry_hash",
+      "args": "p_chain_seq integer, p_prev_hash text, p_id text, p_actor_role text, p_action text, p_resource text, p_resource_id text, p_status text, p_created_at timestamp without time zone",
+      "prosecdef": false,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "=X/sms_migrator",
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_current_user_id",
+      "args": "",
+      "prosecdef": false,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [],
+      "proconfig": [
+        "search_path=public"
+      ]
+    },
+    {
+      "proname": "sms_has_any_role",
+      "args": "allowed text[]",
+      "prosecdef": false,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [],
+      "proconfig": [
+        "search_path=public"
+      ]
+    },
+    {
+      "proname": "sms_has_any_system_context",
+      "args": "",
+      "prosecdef": false,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_accessible_invoice_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_accessible_payment_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_accessible_student_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_guardian_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_guardian_student_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_teacher_guardian_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_teacher_student_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
     }
   ]
 }

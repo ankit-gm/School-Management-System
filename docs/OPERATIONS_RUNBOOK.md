@@ -18,7 +18,14 @@ Structured JSON logs emit via `nestjs-pino` (`pino@10.4.0`) configured in [pino-
 - **Cryptographic Hash Chain (`20261217120000_audit_hash_chain`):**
   - A `BEFORE INSERT` trigger (`sms_audit_logs_hash_chain_trigger()`) acquires a transaction advisory lock, assigns monotonic gapless `"chainSeq"`, sets `"prevHash"` from the prior entry, and writes deterministic `SHA-256` `"entryHash"` (`chainSeq|prevHash|id|actorRole|action|resource|resourceId|status|createdAt`).
   - Verified live by [audit-chain.e2e-spec.ts](../apps/api/test/audit-chain.e2e-spec.ts) and unit-tested for tamper detection in [audit.service.spec.ts](../apps/api/src/modules/audit/audit.service.spec.ts).
-- **Write-Once Audit Archival Export ([export-audit-chain.ts](../apps/api/prisma/export-audit-chain.ts)):** Verifies full continuity from `chainSeq = 1` and writes an exclusive-create (`wx`) JSONL snapshot + `.manifest.json` (`sha256`, `headHash`) for replication to an S3 Object Lock (`COMPLIANCE` mode) WORM archive bucket.
+- **Write-Once Audit Archival Export & Mandatory Separate-System WORM Upload ([export-audit-chain.ts](../apps/api/prisma/export-audit-chain.ts) & [AuditExportProcessor](../apps/api/src/modules/audit/audit-export.processor.ts)):**
+  - Every daily scheduled export verifies full continuity from `chainSeq = 1`, writes an exclusive-create (`wx`, `0o600`) JSONL snapshot + `.manifest.json` (`sha256`, `headHash`), and **must upload both artifacts to S3 Object Lock storage (`AUDIT_WORM_S3_URI`) in a separate AWS account / isolated system** so a database or application-host compromise cannot delete or rewrite historical audit evidence.
+  - **Staging vs. Production Retention Modes (`AUDIT_WORM_LOCK_MODE`):**
+    - **Staging / Non-Prod:** Use **`GOVERNANCE`** mode with short retention (e.g., `AUDIT_WORM_RETENTION_DAYS=7`) so scratch/staging buckets can be recycled cleanly (`AuditExportProcessor` refuses `COMPLIANCE` mode when `NODE_ENV !== 'production'`).
+    - **Production:** Use **`COMPLIANCE`** mode **only** after legal counsel approves the statutory retention period (`AUDIT_WORM_RETENTION_DAYS`, default `2555` pending `GOV-1` / `LEGAL_REVIEW_BRIEF.md`).
+  - **Separate-Account Write-Only IAM Credentials:** Provision the exporter IAM role in a **separate AWS account** holding strictly write-only S3 Object Lock permissions (`s3:PutObject`, `s3:PutObjectRetention` scoped to the archive prefix) — **no** `s3:DeleteObject`, `s3:DeleteObjectVersion`, `s3:BypassGovernanceRetention`, `s3:GetObject`, or PostgreSQL credentials.
+  - Only after both verification and WORM upload succeed does `AuditExportProcessor` advance `sms_audit_last_export_timestamp_seconds`. If verification, local archive creation, **or offsite WORM upload fails**, the job increments `sms_audit_export_failures_total` and keeps `sms_audit_last_export_timestamp_seconds` un-bumped, causing critical Prometheus alert **`SmsAuditExportMissed`** (also firing if `>26h` passes without a successful export + upload) to page Security/Platform immediately.
+- **Pseudonymous External Erasure Ledger (`dpdp-erasure-ledger-v2` in [erasure-ledger.ts](../apps/api/src/modules/privacy/erasure-ledger.ts)):** Stores keyed HMAC-SHA256 pseudonyms (`dsarHash`, `subjectUserHash`, `subjectStudentHash`, `recordHash` using `ERASURE_LEDGER_HMAC_SECRET` / `BLIND_INDEX_HMAC_SECRET`) — **zero raw UUIDs or PII** — while `reapply-erasure-manifest.ts` resolves hashes inside an in-memory `SYSTEM_PRIVACY` transaction during restore drills.
 
 ### 1.3 Multi-Store Retention & External Erasure Ledger
 
@@ -42,7 +49,7 @@ Structured JSON logs emit via `nestjs-pino` (`pino@10.4.0`) configured in [pino-
 - **Zero-PII Metric Labels Invariant (`MetricsService.sanitizeMetricRoute`):** Unmatched 404 probes collapse to `/_unmatched`, query strings are stripped, and UUIDs/emails/phone numbers are replaced with `:uuid`/`:redacted_email`/`:id`. Verified by automated label-hygiene assertions in [metrics.service.spec.ts](../apps/api/src/common/metrics/metrics.service.spec.ts).
 
 ### 2.2 Prometheus Alerts & Alertmanager Routing
-- Rules: [infra/alerts/prometheus-alerts.yml](../infra/alerts/prometheus-alerts.yml) (`SmsFailedLoginSpike`, `SmsRazorpayWebhookFailures`, `SmsReconciliationExceptionsOpen`, `SmsBullMqQueueBacklog`, `SmsHttp5xxErrorRateHigh`, `SmsAuditWriteFailure`, `SmsPostgresConnectionSaturation`).
+- Rules: [infra/alerts/prometheus-alerts.yml](../infra/alerts/prometheus-alerts.yml) (`SmsFailedLoginSpike`, `SmsRazorpayWebhookFailures`, `SmsReconciliationExceptionsOpen`, `SmsBullMqQueueBacklog`, `SmsHttp5xxErrorRateHigh`, `SmsAuditWriteFailure`, `SmsAuditExportMissed`, `SmsPostgresConnectionSaturation`).
 - Routing ([infra/alerts/alertmanager.yml](../infra/alerts/alertmanager.yml)):
   - `severity="critical"` -> **PagerDuty** (24×7 immediate page) + **On-Call Email** (`OPS_ONCALL_EMAIL`) + `#sms-ops-alerts`
   - `team="finance"` -> **Slack `#sms-finance-alerts`** + **Finance Controller Email** (`FINANCE_CONTROLLER_EMAIL`)
@@ -135,10 +142,10 @@ Because `students.govIdHmac` and `admission_applications.govIdHmac` are determin
 | Control / Capability | Verified Locally (Evidence) | Documented-Only / CI-Only / Pending |
 | --- | --- | --- |
 | Pino PII redaction & `MetricsService` zero-PII/ID labels | `logging-redaction.spec.ts`, `metrics.service.spec.ts` | Cloud SIEM log shipping (`90–365d` retention) |
-| Audit fail-closed + `SHA-256` hash chain + JSONL archival | `audit.service.spec.ts`, `audit-chain.e2e-spec.ts` | WORM S3 bucket Object Lock (`COMPLIANCE` mode) |
+| Audit export verification + WORM upload (`AUDIT_WORM_S3_URI`) & alert (`SmsAuditExportMissed`) | `audit.service.spec.ts` (including offsite upload failure counter/timestamp test) | Separate-account S3 bucket Object Lock (`COMPLIANCE` mode) & cron run in staging |
 | Internal-only `/metrics` & `/ready` + alert routing + uptime monitors | `vertical-slice.e2e-spec.ts` (`/ready`, `/metrics`) | Live Nginx (`infra/nginx/sms-proxy.conf`), Alertmanager (`infra/alerts/alertmanager.yml`), external pings |
 | External append-only erasure ledger + `AES-256-GCM` old-backup replay | `backup-erasure-replay.e2e-spec.ts` (`SMSBAK02` GCM tamper test + OLD `T0` restore + external NDJSON replay) | Offsite S3 WORM mirror of erasure ledger & nightly cloud cron |
 | `1.8M`-row encrypted backup + timed restore drill (`819 MB` `sms_bench`) | Executed live: `6,509 ms` backup, `36,238 ms` full restore + RLS + erasure replay | Staging cluster drill (`GL-5`) |
 | Key rotation (`k1 -> k2`) + blind-index HMAC recompute | `key-rotation.spec.ts`, `key-rotation.e2e-spec.ts`, `rotate-blind-index-hmac.ts` | Production 90/180-day Secrets Manager schedule |
-| Pilot CSV bulk import (`--dry-run`, error JSON, RLS, audit, `--rollback`) | `bulk-import.e2e-spec.ts` | Stage 1–3 school onboarding rollout |
+| Pilot CSV bulk import (password+TOTP auth, `--dry-run`, error JSON `0o600`, `sourceCsvSha256` audit, `--rollback`) | `bulk-import.e2e-spec.ts`, `rls-context.guardrail.spec.ts` | Stage 1–3 rollout (`GO_LIVE_CHECKLIST.md §1`: encrypted volume / `age` key-deletion SOP, noting SSD/APFS limits) |
 | Breach notification deadlines | Runbook structure & contacts table | `[LEGAL REVIEW PLACEHOLDER]` statutory SLAs (`GOV-1`) |

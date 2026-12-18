@@ -131,19 +131,35 @@ export class JwtAuthGuard implements CanActivate {
       const roleCodes = activeRoles.map((r) => r.code);
       await tx.$executeRaw`SELECT set_config('app.role_codes', ${roleCodes.join(',')}, true)`;
 
+      const needsStaff = roleCodes.some((r) => r !== 'PARENT' && r !== 'STUDENT');
+      const needsStudent = roleCodes.includes('STUDENT');
+      const needsGuardian = roleCodes.includes('PARENT');
+
       const [staffProfile, student, guardian] = await Promise.all([
-        tx.staffProfile.findFirst({
-          where: { userId: userRecord.id, deletedAt: null },
-          select: { id: true },
-        }),
-        tx.student.findFirst({
-          where: { userId: userRecord.id, deletedAt: null },
-          select: { id: true },
-        }),
-        tx.guardian.findFirst({
-          where: { userId: userRecord.id, deletedAt: null },
-          select: { id: true },
-        }),
+        needsStaff
+          ? tx.staffProfile.findFirst({
+              where: { userId: userRecord.id, deletedAt: null },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+        needsStudent
+          ? tx.student.findFirst({
+              where: { userId: userRecord.id, deletedAt: null },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+        needsGuardian
+          ? tx.guardian.findFirst({
+              where: { userId: userRecord.id, deletedAt: null },
+              select: {
+                id: true,
+                students: {
+                  where: { deletedAt: null },
+                  select: { studentId: true },
+                },
+              },
+            })
+          : Promise.resolve(null),
       ]);
 
       return { userRecord, activeRoles, roleCodes, staffProfile, student, guardian };
@@ -193,6 +209,7 @@ export class JwtAuthGuard implements CanActivate {
       staffProfileId: staffProfile?.id,
       studentId: student?.id,
       guardianId: guardian?.id,
+      childStudentIds: guardian?.students?.map((sg) => sg.studentId),
     };
 
     return true;

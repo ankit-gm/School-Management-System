@@ -17,17 +17,21 @@ export class StudentsRepository {
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       const where: Prisma.StudentWhereInput = {
-        deletedAt: null,
-        ...params.scopeWhere,
-        ...(params.search
-          ? {
-              OR: [
-                { firstName: { contains: params.search, mode: 'insensitive' } },
-                { lastName: { contains: params.search, mode: 'insensitive' } },
-                { admissionNumber: { contains: params.search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
+        AND: [
+          params.scopeWhere,
+          {
+            deletedAt: null,
+            ...(params.search
+              ? {
+                  OR: [
+                    { firstName: { contains: params.search, mode: 'insensitive' } },
+                    { lastName: { contains: params.search, mode: 'insensitive' } },
+                    { admissionNumber: { contains: params.search, mode: 'insensitive' } },
+                  ],
+                }
+              : {}),
+          },
+        ],
       };
 
       const [items, total] = await Promise.all([
@@ -55,7 +59,7 @@ export class StudentsRepository {
   async findById(actor: RlsActorContext, id: string, scopeWhere: Prisma.StudentWhereInput) {
     return this.prisma.withRlsContext(actor, async (tx) => {
       return tx.student.findFirst({
-        where: { id, deletedAt: null, ...scopeWhere },
+        where: { AND: [scopeWhere, { id, deletedAt: null }] },
         include: {
           enrollments: {
             where: { deletedAt: null },
@@ -177,7 +181,7 @@ export class StudentsRepository {
     scopeWhere: Prisma.StudentWhereInput,
   ) {
     return this.prisma.withRlsContext(actor, async (tx) => {
-      const existing = await tx.student.findFirst({ where: { id, deletedAt: null, ...scopeWhere } });
+      const existing = await tx.student.findFirst({ where: { AND: [scopeWhere, { id, deletedAt: null }] } });
       if (!existing) return null;
       return tx.student.update({ where: { id }, data });
     });

@@ -9,25 +9,28 @@ export class StaffRepository {
 
   async listStaff(actor: RlsActorContext, query: ListStaffQuery & { ownOnly?: boolean }) {
     return this.prisma.withRlsContext(actor, async (tx) => {
-      const where: Prisma.StaffProfileWhereInput = {
-        deletedAt: null,
-        ...(query.ownOnly ? { userId: actor.userId } : {}),
-        ...(query.department
-          ? { department: { contains: query.department, mode: 'insensitive' } }
-          : {}),
-        ...(query.status ? { status: query.status } : {}),
-        ...(query.search
-          ? {
-              OR: [
-                { employeeCode: { contains: query.search, mode: 'insensitive' } },
-                { designation: { contains: query.search, mode: 'insensitive' } },
-                { user: { firstName: { contains: query.search, mode: 'insensitive' } } },
-                { user: { lastName: { contains: query.search, mode: 'insensitive' } } },
-                { user: { email: { contains: query.search, mode: 'insensitive' } } },
-              ],
-            }
-          : {}),
-      };
+      const conditions: Prisma.StaffProfileWhereInput[] = [{ deletedAt: null }];
+      if (query.ownOnly) {
+        conditions.push({ userId: actor.userId });
+      }
+      if (query.department) {
+        conditions.push({ department: { contains: query.department, mode: 'insensitive' } });
+      }
+      if (query.status) {
+        conditions.push({ status: query.status });
+      }
+      if (query.search) {
+        conditions.push({
+          OR: [
+            { employeeCode: { contains: query.search, mode: 'insensitive' } },
+            { designation: { contains: query.search, mode: 'insensitive' } },
+            { user: { firstName: { contains: query.search, mode: 'insensitive' } } },
+            { user: { lastName: { contains: query.search, mode: 'insensitive' } } },
+            { user: { email: { contains: query.search, mode: 'insensitive' } } },
+          ],
+        });
+      }
+      const where: Prisma.StaffProfileWhereInput = { AND: conditions };
 
       const [items, total] = await Promise.all([
         tx.staffProfile.findMany({

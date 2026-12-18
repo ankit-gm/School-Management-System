@@ -18,6 +18,18 @@ To guarantee deterministic supply-chain builds and prevent accidental floating s
   3. **Mandatory Merge Gate:** Any Prisma 7 PR must pass the full suite **including** PostgreSQL `pg_policies` / `FORCE ROW LEVEL SECURITY` verification (`apps/api/test/rls-snapshot.e2e-spec.ts`) and single-connection `SET LOCAL` pooling safety (`apps/api/test/rls-pooling.e2e-spec.ts`) with `@prisma/adapter-pg` before merge.
 - **Review-By Date:** `2027-03-01`.
 
+### 1.2 Upgrade Notes: `@casl/ability` v7 & Pending Dependabot Review (`argon2`, `tsup`)
+
+- **`@casl/ability` `6.8.4 -> 7.1.4` Compatibility Notes:**
+  - Verified against [node_modules `Ability.d.ts` / `RuleIndex.d.ts`](../apps/api/node_modules/@casl/ability/dist/types/Ability.d.ts) and Vitest 5 + Stryker (`92.59%` mutation score on `casl-ability.factory.ts`):
+    - **Condition Matching (`@ucast/mongo2js@^2.0.0`):** `createMongoAbility` delegates MongoDB-style query operators (`$eq`, `$in`, plain equality) cleanly via `@ucast/mongo2js` v2. Scope wrappers (`OWN` -> `ownerUserId`, `OWN_CLASSES` -> `teacherScopeUserId`, `OWN_CHILDREN` -> `guardianScopeUserId`) behave identically.
+    - **`manage` / `all` Handling:** v7 introduces explicit `anyAction` (`'manage'`) and `anySubjectType` (`'all'`) index options on `RuleIndexOptions`, while `CaslAbilityFactory` continues explicitly filtering out `'all'` grants, mapping `ACTIONS.MANAGE` -> `INTERNAL_MANAGE_ACTION ('sms_manage')`, and blocking `all` subject queries in `can()`.
+    - **Field-Level Rules & API Surface:** Per-field rule tracking (`_hasPerFieldRules`, `can(action, subject, field)`, `rulesFor(action, subject, field)`) and `PureAbility` consolidation into `Ability` preserve exact behavior; unit tests in [casl-ability.factory.spec.ts](../apps/api/src/modules/roles/casl-ability.factory.spec.ts) now assert per-field allowance/denial and condition operators directly.
+- **Pending Dependabot Review Before Merge:**
+  - **`nodemailer` `10.6.7` (`MIT-0`, with `@types/nodemailer` `8.0.2` `MIT`):** Replaces custom raw SMTP socket transport in [mail.provider.ts](../apps/api/src/common/mail/mail.provider.ts). Reviewed & verified: exact-pinned (`X.Y.Z`), permissive `MIT-0` / `MIT` licenses, `0` advisories under `pnpm audit --audit-level=high`, pure Node.js TLS (`minVersion: 'TLSv1.2'`, `requireTLS: true`, strict cert validation, AUTH inside encrypted TLS channel), and CRLF header-injection blocking + `ProductionSecurityGuard` startup checks (`comm-adapters.spec.ts`, `production-guard.spec.ts`).
+  - **`argon2` `0.45.2 -> 0.45.3`:** Native C++/N-API binding (`argon2id` password & backup-code hashing). Because local `docker build` is blocked behind proxy (`DC-1`), verify native compilation and runtime execution (`POST /api/v1/auth/login` -> `argon2.verify`) **inside the `node:26-alpine` container via CI `docker-verify` smoke test** before merging, not just locally on macOS.
+  - **`tsup` `8.5.1 -> 9.0.0`:** Major bundler upgrade in `packages/shared` (emits CJS + ESM + `.d.ts` / `.d.mts`). Must verify `pnpm --filter @sms/shared build`, downstream `@sms/api` NestJS CJS runtime import, `@sms/web` Next.js ESM/transpilation, and Vitest 5 resolution before merging.
+
 ---
 
 ## 2. Dependency License Audit (`pnpm licenses list --json`)
