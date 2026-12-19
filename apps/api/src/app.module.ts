@@ -20,11 +20,14 @@ import { AttendanceModule } from './modules/attendance/attendance.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CommunicationsModule } from './modules/communications/communications.module';
+import { ContentModule } from './modules/content/content.module';
 import { ExamsModule } from './modules/exams/exams.module';
 import { FeesModule } from './modules/fees/fees.module';
 import { HealthModule } from './modules/health/health.module';
 import { LibraryModule } from './modules/library/library.module';
 import { PrivacyModule } from './modules/privacy/privacy.module';
+import { PublicContentModule } from './modules/public-content/public-content.module';
+import { PublicInboxModule } from './modules/public-inbox/public-inbox.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { RolesModule } from './modules/roles/roles.module';
 import { SettingsModule } from './modules/settings/settings.module';
@@ -47,7 +50,10 @@ import { StudentsModule } from './modules/students/students.module';
     ThrottlerModule.forRootAsync({
       inject: [RedisThrottlerStorage],
       useFactory: (storage: RedisThrottlerStorage) => ({
-        throttlers: [{ ttl: 60_000, limit: process.env['NODE_ENV'] === 'test' ? 1000 : 120 }],
+        throttlers: [
+          { name: 'default', ttl: 60_000, limit: process.env['NODE_ENV'] === 'test' ? 1000 : 120 },
+          { name: 'public', ttl: 60_000, limit: process.env['NODE_ENV'] === 'test' ? 1000 : 90 },
+        ],
         storage,
       }),
     }),
@@ -73,6 +79,9 @@ import { StudentsModule } from './modules/students/students.module';
     PrivacyModule,
     LibraryModule,
     ReportsModule,
+    PublicContentModule,
+    PublicInboxModule,
+    ContentModule,
     HealthModule,
   ],
   providers: [

@@ -46,17 +46,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Initialize DB roles (sms_app without BYPASSRLS)
+      - name: Initialize DB roles (sms_app and sms_public without BYPASSRLS)
         env:
           PGPASSWORD: ci_migrator_password
         run: |
           psql -h localhost -U sms_migrator -d sms_test -c "CREATE ROLE sms_app LOGIN PASSWORD 'ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
-          psql -h localhost -U sms_migrator -d sms_test -c "GRANT USAGE ON SCHEMA public TO sms_app;"
+          psql -h localhost -U sms_migrator -d sms_test -c "CREATE ROLE sms_public LOGIN PASSWORD 'ci_public_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+          psql -h localhost -U sms_migrator -d sms_test -c "GRANT USAGE ON SCHEMA public TO sms_app, sms_public;"
 
       - name: Run Prisma migrations & generate
         env:
           DIRECT_MIGRATION_URL: postgresql://sms_migrator:ci_migrator_password@localhost:5432/sms_test?schema=public
           DATABASE_URL: postgresql://sms_app:ci_app_password@localhost:5432/sms_test?schema=public
+          PUBLIC_DATABASE_URL: postgresql://sms_public:ci_public_password@localhost:5432/sms_test?schema=public
         run: |
           pnpm --filter @sms/api exec prisma migrate deploy
           pnpm --filter @sms/api exec prisma generate
@@ -74,6 +76,7 @@ jobs:
         env:
           NODE_ENV: test
           DATABASE_URL: postgresql://sms_app:ci_app_password@localhost:5432/sms_test?schema=public
+          PUBLIC_DATABASE_URL: postgresql://sms_public:ci_public_password@localhost:5432/sms_test?schema=public
           DIRECT_MIGRATION_URL: postgresql://sms_migrator:ci_migrator_password@localhost:5432/sms_test?schema=public
           REDIS_URL: redis://localhost:6379
           JWT_ACCESS_SECRET: ci_access_secret_min_32_characters_long_test
@@ -171,7 +174,7 @@ jobs:
           done
 
           docker exec -e PGPASSWORD=ci_migrator_password sms-smoke-pg \
-            psql -U sms_migrator -d sms_smoke -c "CREATE ROLE sms_app LOGIN PASSWORD 'ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO sms_app;"
+            psql -U sms_migrator -d sms_smoke -c "CREATE ROLE sms_app LOGIN PASSWORD 'ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; CREATE ROLE sms_public LOGIN PASSWORD 'ci_public_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; GRANT USAGE ON SCHEMA public TO sms_app, sms_public;"
 
           docker run --rm --network sms-smoke-net \
             -e NODE_ENV=test \
@@ -188,6 +191,7 @@ jobs:
             -e WEB_ORIGIN=http://localhost:3000 \
             -e COOKIE_SECURE=false \
             -e DATABASE_URL=postgresql://sms_app:ci_app_password@sms-smoke-pg:5432/sms_smoke?schema=public \
+            -e PUBLIC_DATABASE_URL=postgresql://sms_public:ci_public_password@sms-smoke-pg:5432/sms_smoke?schema=public \
             -e REDIS_URL=redis://sms-smoke-redis:6379 \
             -e JWT_ACCESS_SECRET=ci_access_secret_min_32_characters_long_test \
             -e CSRF_SECRET=ci_csrf_secret_min_32_characters_long_test \
@@ -286,12 +290,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Initialize isolated E2E DB roles (sms_app without BYPASSRLS)
+      - name: Initialize isolated E2E DB roles (sms_app and sms_public without BYPASSRLS)
         env:
           PGPASSWORD: ci_migrator_password
         run: |
           psql -h localhost -U sms_migrator -d sms_e2e -c "CREATE ROLE sms_app LOGIN PASSWORD 'ci_app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
-          psql -h localhost -U sms_migrator -d sms_e2e -c "GRANT USAGE ON SCHEMA public TO sms_app;"
+          psql -h localhost -U sms_migrator -d sms_e2e -c "CREATE ROLE sms_public LOGIN PASSWORD 'ci_public_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+          psql -h localhost -U sms_migrator -d sms_e2e -c "GRANT USAGE ON SCHEMA public TO sms_app, sms_public;"
 
       - name: Build & Generate Prisma Client
         run: |
@@ -305,6 +310,7 @@ jobs:
         env:
           E2E_DIRECT_DATABASE_URL: postgresql://sms_migrator:ci_migrator_password@localhost:5432/sms_e2e?schema=public
           E2E_DATABASE_URL: postgresql://sms_app:ci_app_password@localhost:5432/sms_e2e?schema=public
+          E2E_PUBLIC_DATABASE_URL: postgresql://sms_public:ci_public_password@localhost:5432/sms_e2e?schema=public
           E2E_REDIS_URL: redis://localhost:6379/2
           MAILPIT_URL: http://localhost:8025
           JWT_ACCESS_SECRET: ci_access_secret_min_32_characters_long_test

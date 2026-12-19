@@ -16,6 +16,12 @@ import type { AppEnv } from '../../common/config/env.config';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import type { AuthenticatedUser } from '../../common/decorators/auth.decorators';
 import { PrivacyRetentionProcessor } from './privacy-retention.processor';
+import {
+  createConsentWithdrawalError,
+  DEFAULT_CONSENT_PURGE_PATHS,
+  resolveConsentPurgePaths,
+  shouldTriggerConsentContentPurge,
+} from './privacy-consent-policy';
 import { PrivacyController } from './privacy.controller';
 import { PrivacyRepository } from './privacy.repository';
 import { PrivacyService } from './privacy.service';
@@ -98,8 +104,12 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
     };
     const storage = {
       getPresignedDownloadUrl: vi.fn().mockResolvedValue('https://minio.local/signed-export.json'),
+      deleteObject: vi.fn().mockResolvedValue(undefined),
     };
     const audit = { log: vi.fn().mockResolvedValue(undefined) };
+    const purgeService = {
+      requestPurge: vi.fn().mockResolvedValue({ cacheInvalidated: true, jobQueued: true }),
+    };
 
     const service = new PrivacyService(
       repo as never,
@@ -107,6 +117,7 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
       storage as never,
       redis as never,
       audit as never,
+      purgeService as never,
       config,
     );
 
@@ -182,7 +193,7 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
   });
 
   it('enforces dual-control erasure, grace period, legal hold, single-use export, consent, and retention guards', async () => {
-    const { service, repo } = makeHarness();
+    const { service, repo, storage } = makeHarness();
 
     repo.setStudentLegalHold.mockResolvedValueOnce(null);
     await expect(
@@ -338,8 +349,29 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
     await expect(
       service.withdrawConsent(parentActor, { studentId: 's1', purpose: 'MEDIA_COMMUNICATION', reason: 'Stop' }, {}),
     ).rejects.toThrow(NotFoundException);
-    repo.withdrawConsentTx.mockResolvedValueOnce({ disabledNonEssentialCommsForGuardians: 1 });
+    repo.withdrawConsentTx.mockResolvedValueOnce({
+      disabledNonEssentialCommsForGuardians: 1,
+      publicContentUnpublished: {
+        unpublishedGalleryCount: 1,
+        unpublishedNewsCount: 0,
+        disabledMediaCount: 1,
+        affectedPaths: ['/en/gallery', '/hi/gallery'],
+      },
+    });
     await service.withdrawConsent(parentActor, { studentId: 's1', purpose: 'MEDIA_COMMUNICATION', reason: 'Stop' }, {});
+    expect(repo.withdrawConsentTx).toHaveBeenCalled();
+
+    repo.runRetentionCleanup.mockResolvedValueOnce({
+      dryRun: false,
+      deletedApplications: 1,
+      deletedNotifications: 1,
+      deletedAnnouncements: 1,
+      deletedContactSubmissions: 1,
+      deletedCareerApplications: 1,
+      deletedResumeObjectKeys: ['public/resumes/expired.pdf'],
+    });
+    await service.runRetention(principalActor, { dryRun: false, confirmExecution: true } as never, {});
+    expect(storage.deleteObject).toHaveBeenCalledWith('public/resumes/expired.pdf');
 
     await expect(
       service.runRetention(principalActor, { dryRun: false, confirmExecution: false } as never, {}),
@@ -403,6 +435,18 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
           ]),
       },
       notificationPreference: { upsert: vi.fn().mockResolvedValue({}) },
+      publicGalleryStudentTag: { findMany: vi.fn().mockResolvedValue([{ galleryItemId: 'gi-1' }]) },
+      publicNewsStudentTag: { findMany: vi.fn().mockResolvedValue([{ newsPostId: 'np-1' }]) },
+      publicGalleryItem: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'gi-1', mediaAssetId: 'ma-1', version: 1 }]),
+        update: vi.fn().mockResolvedValue({ id: 'gi-1', status: 'UNPUBLISHED', version: 2 }),
+      },
+      publicNewsPost: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'np-1', slug: 'annual-day', coverMediaId: null, version: 1 }]),
+        update: vi.fn().mockResolvedValue({ id: 'np-1', status: 'UNPUBLISHED', version: 2 }),
+      },
+      publicMediaAsset: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      $executeRaw: vi.fn().mockResolvedValue(1),
       admissionApplication: {
         count: vi.fn().mockResolvedValue(1),
         deleteMany: vi.fn().mockResolvedValue({ count: 2 }),
@@ -413,6 +457,15 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
       },
       announcement: {
         count: vi.fn().mockResolvedValue(1),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      publicContactSubmission: {
+        count: vi.fn().mockResolvedValue(1),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      publicCareerApplication: {
+        count: vi.fn().mockResolvedValue(1),
+        findMany: vi.fn().mockResolvedValue([{ resumeObjectKey: 'public/resumes/r1.pdf' }]),
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
@@ -458,18 +511,79 @@ describe('PrivacyService & PrivacyRetentionProcessor Unit Tests', () => {
       { userId: parentActor.userId, roleCodes: ['PARENT'] },
       { studentId: 's1', purpose: 'MEDIA_COMMUNICATION', reason: 'Stop' },
     );
-    expect(withdrawn).toMatchObject({ disabledNonEssentialCommsForGuardians: 1 });
+    expect(withdrawn).toMatchObject({
+      disabledNonEssentialCommsForGuardians: 1,
+      publicContentUnpublished: {
+        unpublishedGalleryCount: 1,
+        unpublishedNewsCount: 1,
+        disabledMediaCount: 1,
+      },
+    });
 
     const purged = await privacyRepo.runRetentionCleanup({
       dryRun: false,
       rejectedApplicationDays: 90,
       messageRetentionDays: 180,
+      contactInboxDays: 180,
+      careerInboxDays: 365,
     });
     expect(purged).toEqual({
       dryRun: false,
       deletedApplications: 2,
       deletedNotifications: 3,
       deletedAnnouncements: 1,
+      deletedContactSubmissions: 1,
+      deletedCareerApplications: 1,
+      deletedResumeObjectKeys: ['public/resumes/r1.pdf'],
     });
+
+    // Privacy consent withdrawal gating policy assertions
+    expect(shouldTriggerConsentContentPurge(null)).toBe(false);
+    expect(
+      shouldTriggerConsentContentPurge({
+        unpublishedGalleryCount: 0,
+        unpublishedNewsCount: 0,
+        disabledMediaCount: 0,
+        affectedPaths: [],
+      }),
+    ).toBe(false);
+    expect(
+      shouldTriggerConsentContentPurge({
+        unpublishedGalleryCount: 0,
+        unpublishedNewsCount: 1,
+        disabledMediaCount: 0,
+        affectedPaths: [],
+      }),
+    ).toBe(true);
+    expect(
+      shouldTriggerConsentContentPurge({
+        unpublishedGalleryCount: 0,
+        unpublishedNewsCount: 0,
+        disabledMediaCount: 1,
+        affectedPaths: ['/en/gallery'],
+      }),
+    ).toBe(true);
+    expect(
+      resolveConsentPurgePaths({
+        unpublishedGalleryCount: 1,
+        unpublishedNewsCount: 0,
+        disabledMediaCount: 0,
+        affectedPaths: [],
+      }),
+    ).toEqual([...DEFAULT_CONSENT_PURGE_PATHS]);
+    expect(
+      resolveConsentPurgePaths({
+        unpublishedGalleryCount: 1,
+        unpublishedNewsCount: 0,
+        disabledMediaCount: 0,
+        affectedPaths: ['/en/news/a'],
+      }),
+    ).toEqual(['/en/news/a']);
+    const forbErr = createConsentWithdrawalError({ forbidden: true });
+    expect(forbErr).toBeInstanceOf(ForbiddenException);
+    expect(forbErr.getResponse()).toMatchObject({ code: 'FORBIDDEN' });
+    const nfErr = createConsentWithdrawalError({ notFound: true });
+    expect(nfErr).toBeInstanceOf(NotFoundException);
+    expect(nfErr.getResponse()).toMatchObject({ code: 'NOT_FOUND' });
   });
 });

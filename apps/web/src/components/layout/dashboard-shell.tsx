@@ -40,6 +40,8 @@ const ROUTE_PERMISSION_GUARDS: Array<{
       hasPermission(p, RESOURCES.LIBRARY_CIRCULATION, ACTIONS.READ),
   },
   { prefix: '/privacy', check: (p) => hasPermission(p, RESOURCES.PRIVACY_DSAR, ACTIONS.READ) },
+  { prefix: '/content', check: (p) => hasPermission(p, RESOURCES.CONTENT, ACTIONS.READ) },
+  { prefix: '/inbox', check: (p) => hasPermission(p, RESOURCES.PUBLIC_INBOX, ACTIONS.READ) },
   { prefix: '/reports', check: (p) => hasPermission(p, RESOURCES.REPORTS_ANALYTICS, ACTIONS.READ) },
   { prefix: '/roles', check: (p) => hasPermission(p, RESOURCES.ROLES_PERMISSIONS, ACTIONS.READ) },
   { prefix: '/audit', check: (p) => hasPermission(p, RESOURCES.AUDIT_LOGS, ACTIONS.READ) },
@@ -132,6 +134,16 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       href: `/${locale}/privacy`,
       label: t('nav.privacy'),
       visible: hasPermission(me?.permissions, RESOURCES.PRIVACY_DSAR, ACTIONS.READ),
+    },
+    {
+      href: `/${locale}/content`,
+      label: t('nav.content'),
+      visible: hasPermission(me?.permissions, RESOURCES.CONTENT, ACTIONS.READ),
+    },
+    {
+      href: `/${locale}/inbox`,
+      label: t('nav.inbox'),
+      visible: hasPermission(me?.permissions, RESOURCES.PUBLIC_INBOX, ACTIONS.READ),
     },
     {
       href: `/${locale}/reports`,

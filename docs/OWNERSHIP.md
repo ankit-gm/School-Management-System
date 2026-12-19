@@ -18,7 +18,9 @@
 | **Encrypted Backups & Restore Drills** (`backup-db.sh`, `restore-drill.sh`, WORM `sms_audit_logs` uploads) | Nightly auto + **Monthly Restore Drill** | C | C | **R / A** | I | I | I |
 | **External DPDP Erasure Ledger Verification** (`ERASURE_LEDGER_PATH` + Stage/Pre-prod replay test) | Monthly + Per DSAR Erasure | C | R | **R** | **A** | C | **A** |
 | **RBAC, Break-Glass & Role Permission Reviews** (`user_roles`, `role_permissions`, `mfaEnabled` audit) | **Quarterly** + On Staff Offboarding | I | **R** | I | **A** | C *(Accountant roles)* | C |
-| **Key & Secret Rotation** (`ENCRYPTION_KEYS_JSON`, `BLIND_INDEX_HMAC_SECRET`, `JWT_ACCESS_SECRET`, `RAZORPAY_*`, `COMM_WEBHOOK_SECRETS_JSON`, `sms_backup`) | **Every 90–180 Days** (or immediate on compromise) | **R** | **R / A** | **R** *(`sms_backup`)* | I | **C** *(Razorpay)* | I |
+| **Public Website Content Governance** (Maker != Checker; **minimum 2 eligible MFA-verified publishers** across `PRINCIPAL` / `SUPER_ADMIN`) | Continuous + Quarterly Access Check | C *(Revalidation/CDN)* | **C** *(MFA & audit)* | I | **R / A** *(Primary Publisher + Emergency Notices)* | I | C *(DPDP Consent)* |
+| **Domain Registrar, DNS, CDN, Hosting & GitHub Security** (MFA, registrar lock, `CAA`/`DNSSEC`, **minimum 2 independent admins**, offline recovery codes) | Quarterly + On Admin Change | **R / A** | **R** *(Secondary Admin)* | C | **I** | I | I |
+| **Key & Secret Rotation** (`ENCRYPTION_KEYS_JSON`, `BLIND_INDEX_HMAC_SECRET`, `JWT_ACCESS_SECRET`, `RAZORPAY_*`, `COMM_WEBHOOK_SECRETS_JSON`, `SITE_REVALIDATION_SECRET`, `sms_backup`) | **Every 90–180 Days** (or immediate on compromise) | **R** | **R / A** | **R** *(`sms_backup`)* | I | **C** *(Razorpay)* | I |
 | **DPDP DSAR Approvals & Legal Holds** (Dual-Approval `Maker != Checker`) | Per Request (Statutory SLA) | I | C *(Executes CLI/jobs)* | I | **R / A** | C *(Fee statutory holds)* | **A** |
 
 ---
@@ -37,6 +39,9 @@ Matches [infra/alerts/prometheus-alerts.yml](../infra/alerts/prometheus-alerts.y
 | `SmsHttp5xxErrorRateHigh` | `critical` -> PagerDuty + `#sms-ops-alerts` | Platform On-Call | Correlate Pino logs by `requestId`, check `/api/v1/health/ready` internally, roll back bad release if triggered post-deploy. |
 | `SmsBullMqQueueBacklog` | `warning` -> `#sms-ops-alerts` | Platform On-Call | Check Redis memory/latency (`noeviction`), inspect `notifications:dlq`, verify SES/TRAI DLT relay availability. |
 | `SmsPostgresConnectionSaturation` | `critical` -> PagerDuty + `#sms-ops-alerts` | DBA / Infra Lead | Inspect `pg_stat_activity`, idle-in-transaction locks, or PgBouncer pool saturation. |
+| `SmsPublicPurgeFailed` | `critical` -> `#sms-ops-alerts` + Principal Portal Alert | Platform / Security Lead | Verify `SITE_REVALIDATE_URL` / `SITE_REVALIDATION_SECRET`, check CDN purge connectivity, manually trigger revalidation/CDN invalidation, and confirm short ISR TTL backstop (`<= 60s` for identifiable media). |
+
+> **Minimum Two Eligible Publishers Policy:** Because Maker-Checker strictly forbids self-publishing (`publishedById !== authorId && publishedById !== submittedById`), the school **must** maintain at least **two distinct, active, TOTP MFA-enrolled publisher accounts** (`PRINCIPAL` and/or `SUPER_ADMIN`) at all times so routine or urgent content approvals and takedowns never deadlock during leave.
 
 ---
 

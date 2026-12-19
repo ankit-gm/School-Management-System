@@ -12,5 +12,5 @@ regexes = [
   '''ci_csrf_secret_min_32_characters_long_test''',
   '''ci_access_secret_min_32_characters_long_test''',
   '''ci_hmac_secret_for_tests''',
-  '''ci_(?:app|migrator)_password''',
+  '''ci_(?:app|migrator|public)_password''',
 ]

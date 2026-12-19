@@ -13,6 +13,8 @@ export * from './schemas/communications.schema';
 export * from './schemas/privacy.schema';
 export * from './schemas/library.schema';
 export * from './schemas/reports.schema';
+export * from './schemas/public-content.schema';
 export * from './utils/csv.util';
 export * from './utils/template.util';
+export * from './utils/rich-text.util';
 export * from './errors/error-codes';

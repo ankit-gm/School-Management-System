@@ -36,6 +36,7 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly retryAfterSeconds?: number,
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -48,7 +49,7 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
   const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && options.body) {
+  if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -79,6 +80,7 @@ export async function apiFetch<T>(
     const body = (await res.json().catch(() => ({}))) as {
       code?: string;
       message?: string;
+      details?: Record<string, unknown>;
     };
     const rawRetry = res.headers?.get?.('retry-after');
     const parsedRetry = rawRetry ? Number.parseInt(rawRetry, 10) : NaN;
@@ -89,6 +91,7 @@ export async function apiFetch<T>(
       body.code ?? 'UNKNOWN_ERROR',
       body.message ?? res.statusText,
       retryAfterSeconds,
+      body.details,
     );
   }
 

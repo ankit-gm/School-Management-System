@@ -7,6 +7,7 @@ import { CsrfGuard } from './guards/csrf.guard';
 import { MailTransportService } from './mail/mail-transport.service';
 import { MetricsService } from './metrics/metrics.service';
 import { PrismaService } from './prisma/prisma.service';
+import { PublicPrismaService } from './prisma/public-prisma.service';
 import { StorageService } from './storage/storage.service';
 import { CaptchaProviderService } from './security/captcha-provider.service';
 import { MalwareScannerService } from './security/malware-scanner.service';
@@ -21,6 +22,7 @@ import { SmsTransportService } from './sms/sms-transport.service';
     SmsTransportService,
     MetricsService,
     PrismaService,
+    PublicPrismaService,
     StorageService,
     CaptchaProviderService,
     MalwareScannerService,
@@ -38,6 +40,7 @@ import { SmsTransportService } from './sms/sms-transport.service';
     SmsTransportService,
     MetricsService,
     PrismaService,
+    PublicPrismaService,
     StorageService,
     CaptchaProviderService,
     MalwareScannerService,

@@ -11,6 +11,9 @@ const E2E_DIRECT_DB_URL =
 const E2E_APP_DB_URL =
   process.env.E2E_DATABASE_URL ??
   'postgresql://sms_app:dev_app_pass_change_me@localhost:5432/sms_e2e?schema=public';
+const E2E_PUBLIC_DB_URL =
+  process.env.E2E_PUBLIC_DATABASE_URL ??
+  'postgresql://sms_public:dev_public_pass_local_only@localhost:5432/sms_e2e?schema=public';
 const E2E_REDIS_URL = process.env.E2E_REDIS_URL ?? 'redis://localhost:6379/2';
 
 function sendRedisCommand(redisUrl: string, commands: string[]): Promise<void> {
@@ -69,7 +72,7 @@ export default async function globalSetup() {
     [
       directNoQuery.toString(),
       '-c',
-      'DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; GRANT USAGE ON SCHEMA public TO sms_app;',
+      'DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; GRANT USAGE ON SCHEMA public TO sms_app, sms_public;',
     ],
     { stdio: 'inherit' },
   );
@@ -78,6 +81,7 @@ export default async function globalSetup() {
   const dbEnv = {
     ...process.env,
     DATABASE_URL: E2E_APP_DB_URL,
+    PUBLIC_DATABASE_URL: E2E_PUBLIC_DB_URL,
     DIRECT_MIGRATION_URL: E2E_DIRECT_DB_URL,
     REDIS_URL: E2E_REDIS_URL,
     ENCRYPTION_ACTIVE_KID: 'k1',

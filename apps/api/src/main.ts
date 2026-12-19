@@ -8,6 +8,7 @@ import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module';
+import { resolveCorsOptions } from './common/config/cors.config';
 import type { AppEnv } from './common/config/env.config';
 import { registerRootProbes } from './common/health/register-root-probes';
 
@@ -41,17 +42,16 @@ async function bootstrap(): Promise<void> {
         },
       },
       crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'same-origin' },
     }),
   );
 
   app.use(cookieParser());
 
-  app.enableCors({
-    origin: config.get('WEB_ORIGIN', { infer: true }),
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'X-Request-Id', 'Authorization'],
-    exposedHeaders: ['Retry-After', 'Content-Disposition'],
+  const webOrigin = config.get('WEB_ORIGIN', { infer: true });
+  const siteOrigin = config.get('SITE_ORIGIN', { infer: true });
+  app.enableCors((req: Request, cb) => {
+    cb(null, resolveCorsOptions(req, { webOrigin, siteOrigin }));
   });
 
   if (config.get('NODE_ENV', { infer: true }) !== 'production') {

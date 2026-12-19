@@ -7,6 +7,14 @@ export default tseslint.config(
   {
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+          message:
+            'Direct dangerouslySetInnerHTML is banned; use structured blocks or sanitized shared renderers.',
+        },
+      ],
     },
   },
 );

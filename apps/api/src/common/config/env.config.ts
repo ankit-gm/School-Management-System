@@ -4,7 +4,10 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
+  SITE_ORIGIN: z.string().url().default('http://localhost:3001'),
+  API_SURFACE_MODE: z.enum(['all', 'portal', 'public']).default('all'),
   DATABASE_URL: z.string().min(1),
+  PUBLIC_DATABASE_URL: z.string().min(1).optional(),
   DIRECT_MIGRATION_URL: z.string().min(1).optional(),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 
@@ -85,6 +88,13 @@ const envSchema = z.object({
   AUDIT_WORM_S3_URI: z.string().regex(/^s3:\/\/[a-z0-9.-]{3,63}(\/.*)?$/).optional(),
   AUDIT_WORM_LOCK_MODE: z.enum(['GOVERNANCE', 'COMPLIANCE']).default('GOVERNANCE'),
   AUDIT_WORM_RETENTION_DAYS: z.coerce.number().int().min(1).default(2555),
+
+  SITE_REVALIDATE_URL: z.string().url().optional(),
+  SITE_REVALIDATION_SECRET: z.string().min(16).optional(),
+  CONTACT_INBOX_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
+  CAREER_INBOX_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
+  PUBLIC_INBOX_NOTIFY_EMAIL: z.string().email().default('office@school.local'),
+  PUBLIC_CAREERS_NOTIFY_EMAIL: z.string().email().default('careers@school.local'),
 
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });

@@ -32,6 +32,9 @@ export class PrivacyRetentionProcessor extends WorkerHost {
       this.config.get('MESSAGE_RETENTION_DAYS', { infer: true }) ??
       180;
 
+    const contactDays = this.config.get('CONTACT_INBOX_RETENTION_DAYS', { infer: true }) ?? 180;
+    const careerDays = this.config.get('CAREER_INBOX_RETENTION_DAYS', { infer: true }) ?? 365;
+
     // Scheduled jobs default strictly to dryRun=true unless executed via explicit admin approval
     return this.privacyService.runRetention(
       null,
@@ -40,6 +43,8 @@ export class PrivacyRetentionProcessor extends WorkerHost {
         confirmExecution: false,
         rejectedApplicationDays: rejectedDays,
         messageRetentionDays: messageDays,
+        contactInboxDays: contactDays,
+        careerInboxDays: careerDays,
       },
       { requestId: `retention-job:${job.id ?? 'scheduled'}` },
     );

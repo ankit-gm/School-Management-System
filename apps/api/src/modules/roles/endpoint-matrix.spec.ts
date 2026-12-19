@@ -19,11 +19,14 @@ import { AttendanceController } from '../attendance/attendance.controller';
 import { AuditController } from '../audit/audit.controller';
 import { AuthController } from '../auth/auth.controller';
 import { CommunicationsController } from '../communications/communications.controller';
+import { ContentController } from '../content/content.controller';
 import { ExamsController } from '../exams/exams.controller';
 import { FeesController } from '../fees/fees.controller';
 import { HealthController } from '../health/health.controller';
 import { LibraryController } from '../library/library.controller';
 import { PrivacyController } from '../privacy/privacy.controller';
+import { PublicContentController } from '../public-content/public-content.controller';
+import { PublicInboxController } from '../public-inbox/public-inbox.controller';
 import { ReportsController } from '../reports/reports.controller';
 import { RolesController } from './roles.controller';
 import { SettingsController } from '../settings/settings.controller';
@@ -47,6 +50,9 @@ const CONTROLLERS = [
   LibraryController,
   PrivacyController,
   ReportsController,
+  PublicContentController,
+  PublicInboxController,
+  ContentController,
 ] as const;
 
 const E2E_SUITE_BY_CONTROLLER: Record<string, string> = {
@@ -66,6 +72,9 @@ const E2E_SUITE_BY_CONTROLLER: Record<string, string> = {
   LibraryController: 'privacy-library.e2e-spec.ts',
   PrivacyController: 'privacy-library.e2e-spec.ts',
   ReportsController: 'reports.e2e-spec.ts',
+  PublicContentController: 'public-website.e2e-spec.ts',
+  PublicInboxController: 'public-website.e2e-spec.ts',
+  ContentController: 'public-website.e2e-spec.ts',
 };
 
 const EXPECTED_PUBLIC_ROUTES = new Set<string>([
@@ -83,6 +92,23 @@ const EXPECTED_PUBLIC_ROUTES = new Set<string>([
   'POST /api/v1/admissions/public/status',
   'POST /api/v1/fees/webhooks/razorpay',
   'POST /api/v1/communications/webhooks/delivery',
+  'GET /api/v1/public-content/site-settings',
+  'GET /api/v1/public-content/pages/:slug',
+  'GET /api/v1/public-content/news',
+  'GET /api/v1/public-content/news/:slug',
+  'GET /api/v1/public-content/events',
+  'GET /api/v1/public-content/notices',
+  'GET /api/v1/public-content/gallery/albums',
+  'GET /api/v1/public-content/gallery/albums/:slug',
+  'GET /api/v1/public-content/downloads',
+  'GET /api/v1/public-content/downloads/:slug/file',
+  'GET /api/v1/public-content/staff-directory',
+  'GET /api/v1/public-content/testimonials',
+  'GET /api/v1/public-content/careers',
+  'GET /api/v1/public-content/search',
+  'GET /api/v1/public-content/media/:publicKey/:variant',
+  'POST /api/v1/public-inbox/contact',
+  'POST /api/v1/public-inbox/careers/apply',
 ]);
 
 const EXPECTED_SKIP_POLICY_AUTH_ROUTES = new Set<string>([
@@ -106,6 +132,8 @@ const EXPECTED_SKIP_CSRF_ROUTES = new Set<string>([
   'POST /api/v1/admissions/public/otp/verify',
   'POST /api/v1/admissions/public/enquiry',
   'POST /api/v1/admissions/public/status',
+  'POST /api/v1/public-inbox/contact',
+  'POST /api/v1/public-inbox/careers/apply',
 ]);
 
 interface RouteRow {

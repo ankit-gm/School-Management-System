@@ -9,6 +9,9 @@ const E2E_DIRECT_DB_URL =
 const E2E_APP_DB_URL =
   process.env.E2E_DATABASE_URL ??
   'postgresql://sms_app:dev_app_pass_change_me@localhost:5432/sms_e2e?schema=public';
+const E2E_PUBLIC_DB_URL =
+  process.env.E2E_PUBLIC_DATABASE_URL ??
+  'postgresql://sms_public:dev_public_pass_local_only@localhost:5432/sms_e2e?schema=public';
 const E2E_REDIS_URL = process.env.E2E_REDIS_URL ?? 'redis://localhost:6379/2';
 
 export default defineConfig({
@@ -53,6 +56,7 @@ export default defineConfig({
         PORT: '4100',
         WEB_ORIGIN: 'http://localhost:3100',
         DATABASE_URL: E2E_APP_DB_URL,
+        PUBLIC_DATABASE_URL: E2E_PUBLIC_DB_URL,
         DIRECT_MIGRATION_URL: E2E_DIRECT_DB_URL,
         REDIS_URL: E2E_REDIS_URL,
         JWT_ACCESS_SECRET:
@@ -70,8 +74,13 @@ export default defineConfig({
         RAZORPAY_KEY_SECRET: 'test_razorpay_secret_change_me',
         RAZORPAY_WEBHOOK_SECRET: 'test_razorpay_webhook_secret_change_me',
         MAILPIT_SMTP_ENABLED: 'true',
+        MAIL_PROVIDER: 'sandbox',
         SMTP_HOST: 'localhost',
         SMTP_PORT: '1025',
+        SMTP_TLS: 'false',
+        SMTP_FROM: 'no-reply@school.local',
+        PUBLIC_INBOX_NOTIFY_EMAIL: 'office@school.local',
+        PUBLIC_CAREERS_NOTIFY_EMAIL: 'careers@school.local',
       },
     },
     {

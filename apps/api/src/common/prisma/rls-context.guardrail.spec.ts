@@ -31,6 +31,10 @@ describe('System Context & GUC Static Security Guardrail', () => {
     'SYSTEM_AUDIT',
     'PUBLIC_ADMISSIONS_INTAKE',
     'PUBLIC_STATUS_LOOKUP',
+    'PUBLIC_CONTENT',
+    'PUBLIC_INBOX_INTAKE',
+    'SYSTEM_CONTENT_SCHEDULER',
+    'SYSTEM_CONTENT_PII_SCAN',
   ];
 
   const ALLOWED_SYSTEM_CONTEXT_FILES = new Set([
@@ -39,6 +43,10 @@ describe('System Context & GUC Static Security Guardrail', () => {
     path.join(API_SRC, 'modules', 'communications', 'communications.repository.ts'),
     path.join(API_SRC, 'modules', 'admissions', 'admissions.repository.ts'),
     path.join(API_SRC, 'modules', 'audit', 'audit.service.ts'),
+    path.join(API_SRC, 'modules', 'public-content', 'public-content.repository.ts'),
+    path.join(API_SRC, 'modules', 'public-inbox', 'public-inbox.repository.ts'),
+    path.join(API_SRC, 'modules', 'content', 'content.repository.ts'),
+    path.join(API_SRC, 'common', 'prisma', 'public-prisma.service.ts'),
   ]);
 
   it('proves set_config("app.role_codes") and set_config("app.user_id") are confined strictly to PrismaService and JwtAuthGuard (verified DB roles)', () => {
@@ -121,5 +129,31 @@ describe('System Context & GUC Static Security Guardrail', () => {
       expect(stmt).not.toContain('00000000-0000-0000-0000-000000000000');
       expect(stmt).toMatch(/\$\{(?:actor\.id|verifiedActor\.id)\}/);
     }
+  });
+
+  it('proves PublicPrismaService is isolated to public modules and refuses non-public role contexts', () => {
+    const allowedImporters = new Set([
+      path.join(API_SRC, 'common', 'common.module.ts'),
+      path.join(API_SRC, 'common', 'prisma', 'public-prisma.service.ts'),
+      path.join(API_SRC, 'modules', 'public-content', 'public-content.repository.ts'),
+      path.join(API_SRC, 'modules', 'public-inbox', 'public-inbox.repository.ts'),
+    ]);
+
+    for (const file of collectTsFiles(API_SRC)) {
+      const content = fs.readFileSync(file, 'utf8');
+      if (/\bPublicPrismaService\b/.test(content)) {
+        expect(
+          allowedImporters.has(file),
+          `PublicPrismaService must not be imported/referenced in ${file}`,
+        ).toBe(true);
+      }
+    }
+
+    const publicPrismaContent = fs.readFileSync(
+      path.join(API_SRC, 'common', 'prisma', 'public-prisma.service.ts'),
+      'utf8',
+    );
+    expect(publicPrismaContent).toContain("ALLOWED_PUBLIC_POOL_ROLES = new Set(['PUBLIC_CONTENT', 'PUBLIC_INBOX_INTAKE'])");
+    expect(publicPrismaContent).toContain("config.get('PUBLIC_DATABASE_URL'");
   });
 });

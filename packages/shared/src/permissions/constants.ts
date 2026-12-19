@@ -20,6 +20,8 @@ export const RESOURCES = {
   REPORTS_ANALYTICS: 'reports_analytics',
   AUDIT_LOGS: 'audit_logs',
   PRIVACY_DSAR: 'privacy_dsar',
+  CONTENT: 'content',
+  PUBLIC_INBOX: 'public_inbox',
 } as const;
 
 export type Resource = (typeof RESOURCES)[keyof typeof RESOURCES];
@@ -30,6 +32,7 @@ export const ACTIONS = {
   UPDATE: 'update',
   DELETE: 'delete',
   EXPORT: 'export',
+  PUBLISH: 'publish',
   MANAGE: 'manage',
   APPROVE: 'approve',
 } as const;
@@ -55,6 +58,7 @@ export const ROLE_CODES = {
   LIBRARIAN: 'LIBRARIAN',
   PARENT: 'PARENT',
   STUDENT: 'STUDENT',
+  CONTENT_EDITOR: 'CONTENT_EDITOR',
 } as const;
 
 export type RoleCode = (typeof ROLE_CODES)[keyof typeof ROLE_CODES];
@@ -63,6 +67,7 @@ export const MFA_REQUIRED_ROLES: readonly RoleCode[] = [
   ROLE_CODES.SUPER_ADMIN,
   ROLE_CODES.PRINCIPAL,
   ROLE_CODES.ACCOUNTANT,
+  ROLE_CODES.CONTENT_EDITOR,
 ];
 
 export const HIGH_SENSITIVITY_RESOURCES: readonly Resource[] = [
@@ -116,6 +121,8 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleSeedDefinition[] = [
       ...allActions(RESOURCES.REPORTS_ANALYTICS, ['read', 'export']),
       ...allActions(RESOURCES.AUDIT_LOGS, ['read', 'export']),
       ...allActions(RESOURCES.PRIVACY_DSAR, ['create', 'read', 'manage']),
+      ...allActions(RESOURCES.CONTENT, ['create', 'read', 'update', 'publish', 'delete', 'manage']),
+      ...allActions(RESOURCES.PUBLIC_INBOX, ['read', 'manage']),
     ],
   },
   {
@@ -146,6 +153,8 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleSeedDefinition[] = [
       ...allActions(RESOURCES.REPORTS_ANALYTICS, ['read', 'export']),
       ...allActions(RESOURCES.AUDIT_LOGS, ['read']),
       ...allActions(RESOURCES.PRIVACY_DSAR, ['read', 'manage']),
+      ...allActions(RESOURCES.CONTENT, ['create', 'read', 'update', 'publish', 'delete', 'manage']),
+      ...allActions(RESOURCES.PUBLIC_INBOX, ['read', 'update', 'delete', 'manage']),
     ],
   },
   {
@@ -235,6 +244,7 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleSeedDefinition[] = [
       ...allActions(RESOURCES.ANNOUNCEMENTS, ['create', 'read']),
       ...allActions(RESOURCES.REPORTS_ANALYTICS, ['read', 'export']),
       ...allActions(RESOURCES.PRIVACY_DSAR, ['create', 'read'], SCOPES.OWN),
+      ...allActions(RESOURCES.PUBLIC_INBOX, ['read', 'update']),
     ],
   },
   {
@@ -301,6 +311,21 @@ export const DEFAULT_ROLE_DEFINITIONS: RoleSeedDefinition[] = [
       ...allActions(RESOURCES.LIBRARY_CATALOG, ['read']),
       ...allActions(RESOURCES.LIBRARY_CIRCULATION, ['read'], SCOPES.OWN),
       ...allActions(RESOURCES.ANNOUNCEMENTS, ['read'], SCOPES.OWN),
+      ...allActions(RESOURCES.PRIVACY_DSAR, ['create', 'read'], SCOPES.OWN),
+    ],
+  },
+  {
+    code: ROLE_CODES.CONTENT_EDITOR,
+    name: 'Content Editor',
+    description: 'Drafts and submits bilingual public website content and media for review (cannot self-publish or access student/HR/inbox PII).',
+    mfaRequired: true,
+    isSystem: true,
+    grants: [
+      ...allActions(RESOURCES.SCHOOL_SETTINGS, ['read']),
+      ...allActions(RESOURCES.USERS, ['read'], SCOPES.OWN),
+      ...allActions(RESOURCES.ACADEMIC_SETUP, ['read']),
+      ...allActions(RESOURCES.STAFF, ['read'], SCOPES.OWN),
+      ...allActions(RESOURCES.CONTENT, ['create', 'read', 'update']),
       ...allActions(RESOURCES.PRIVACY_DSAR, ['create', 'read'], SCOPES.OWN),
     ],
   },

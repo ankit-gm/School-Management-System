@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { resolvePaginationParams, type PaginationQuery } from '@sms/shared';
@@ -328,6 +329,43 @@ export class PrivacyRepository {
         },
       });
 
+      const emailLower = user?.email?.toLowerCase();
+      const contactFilters: Prisma.PublicContactSubmissionWhereInput[] = [];
+      const careerFilters: Prisma.PublicCareerApplicationWhereInput[] = [];
+      if (emailLower) {
+        contactFilters.push({ senderEmail: emailLower });
+        careerFilters.push({ applicantEmail: emailLower });
+      }
+      if (user?.phone) {
+        contactFilters.push({ senderPhone: user.phone });
+        careerFilters.push({ applicantPhone: user.phone });
+      }
+
+      const [publicContactSubmissions, publicCareerApplications] = await Promise.all([
+        contactFilters.length > 0
+          ? tx.publicContactSubmission.findMany({
+              where: { OR: contactFilters, deletedAt: null },
+              select: {
+                ticketNumber: true,
+                subject: true,
+                status: true,
+                createdAt: true,
+              },
+            })
+          : Promise.resolve([]),
+        careerFilters.length > 0
+          ? tx.publicCareerApplication.findMany({
+              where: { OR: careerFilters, deletedAt: null },
+              select: {
+                applicationCode: true,
+                resumeFileName: true,
+                status: true,
+                createdAt: true,
+              },
+            })
+          : Promise.resolve([]),
+      ]);
+
       return {
         generatedAt: new Date().toISOString(),
         schemaVersion: 'dpdp-dsar-v1',
@@ -336,6 +374,8 @@ export class PrivacyRepository {
         user,
         student,
         libraryLoans: loans,
+        publicContactSubmissions,
+        publicCareerApplications,
       };
     });
   }
@@ -417,6 +457,18 @@ export class PrivacyRepository {
       let scrubbedUsers = 0;
       let revokedSessions = 0;
       let scrubbedNotifications = 0;
+      let unpublishedPublicItems = 0;
+      let scrubbedPublicContactSubmissions = 0;
+      let scrubbedPublicCareerApplications = 0;
+
+      if (dsar.targetStudentId) {
+        const unpub = await this.unpublishTaggedPublicContentTx(
+          tx,
+          dsar.targetStudentId,
+          actor.userId,
+        );
+        unpublishedPublicItems = unpub.unpublishedGalleryCount + unpub.unpublishedNewsCount;
+      }
 
       if (dsar.targetStudentId) {
         const invoiceIds = await tx.invoice.findMany({
@@ -479,7 +531,7 @@ export class PrivacyRepository {
 
       const targetUser = await tx.user.findUnique({
         where: { id: dsar.targetUserId },
-        select: { id: true, student: { select: { id: true } } },
+        select: { id: true, email: true, phone: true, student: { select: { id: true } } },
       });
 
       const isAlsoGuardian = await tx.guardian.findFirst({
@@ -526,6 +578,38 @@ export class PrivacyRepository {
           data: { title: '[Erased]', body: '[Erased under DPDP DSAR]' },
         });
         scrubbedNotifications = notifRes.count;
+
+        const emailLower = targetUser.email.toLowerCase();
+        const contactOr: Prisma.PublicContactSubmissionWhereInput[] = [{ senderEmail: emailLower }];
+        const careerOr: Prisma.PublicCareerApplicationWhereInput[] = [{ applicantEmail: emailLower }];
+        if (targetUser.phone) {
+          contactOr.push({ senderPhone: targetUser.phone });
+          careerOr.push({ applicantPhone: targetUser.phone });
+        }
+        const [contactScrub, careerScrub] = await Promise.all([
+          tx.publicContactSubmission.updateMany({
+            where: { OR: contactOr, deletedAt: null },
+            data: {
+              senderName: 'Anonymized',
+              senderEmail: `erased-${dsar.targetUserId}@anonymized.local`,
+              senderPhone: null,
+              message: '[Erased under DPDP DSAR]',
+              deletedAt: now,
+            },
+          }),
+          tx.publicCareerApplication.updateMany({
+            where: { OR: careerOr, deletedAt: null },
+            data: {
+              applicantName: 'Anonymized',
+              applicantEmail: `erased-${dsar.targetUserId}@anonymized.local`,
+              applicantPhone: '0000000000',
+              coverNote: '[Erased under DPDP DSAR]',
+              deletedAt: now,
+            },
+          }),
+        ]);
+        scrubbedPublicContactSubmissions = contactScrub.count;
+        scrubbedPublicCareerApplications = careerScrub.count;
       }
 
       const preservedAuditLogs = await tx.auditLog.count({
@@ -560,6 +644,9 @@ export class PrivacyRepository {
           scrubbedUsers,
           revokedSessions,
           scrubbedNotifications,
+          unpublishedPublicItems,
+          scrubbedPublicContactSubmissions,
+          scrubbedPublicCareerApplications,
         },
         scrubbedFieldsByTable: {
           students: [
@@ -672,7 +759,18 @@ export class PrivacyRepository {
       });
 
       let disabledNonEssentialCommsForGuardians = 0;
+      let publicContentUnpublished = {
+        unpublishedGalleryCount: 0,
+        unpublishedNewsCount: 0,
+        disabledMediaCount: 0,
+        affectedPaths: [] as string[],
+      };
       if (params.purpose === 'MEDIA_COMMUNICATION') {
+        publicContentUnpublished = await this.unpublishTaggedPublicContentTx(
+          tx,
+          params.studentId,
+          actor.userId,
+        );
         const guardianUserIds = links
           .map((l) => l.guardian.userId)
           .filter((id): id is string => Boolean(id));
@@ -695,14 +793,138 @@ export class PrivacyRepository {
       return {
         withdrawnRecord,
         disabledNonEssentialCommsForGuardians,
+        publicContentUnpublished,
       };
     });
+  }
+
+  private async unpublishTaggedPublicContentTx(
+    tx: Prisma.TransactionClient,
+    studentId: string,
+    actorUserId: string,
+  ): Promise<{
+    unpublishedGalleryCount: number;
+    unpublishedNewsCount: number;
+    disabledMediaCount: number;
+    affectedPaths: string[];
+  }> {
+    const [galleryTags, newsTags] = await Promise.all([
+      tx.publicGalleryStudentTag.findMany({
+        where: { studentId },
+        select: { galleryItemId: true },
+      }),
+      tx.publicNewsStudentTag.findMany({
+        where: { studentId },
+        select: { newsPostId: true },
+      }),
+    ]);
+
+    let unpublishedGalleryCount = 0;
+    let unpublishedNewsCount = 0;
+    const candidateMediaIds = new Set<string>();
+    const affectedPaths = new Set<string>();
+
+    const galleryIds = [...new Set(galleryTags.map((t) => t.galleryItemId))];
+    if (galleryIds.length > 0) {
+      const items = await tx.publicGalleryItem.findMany({
+        where: { id: { in: galleryIds }, status: { in: ['PUBLISHED', 'APPROVED_SCHEDULED', 'IN_REVIEW'] } },
+      });
+      for (const item of items) {
+        const nextVer = item.version + 1;
+        const updated = await tx.publicGalleryItem.update({
+          where: { id: item.id },
+          data: {
+            status: 'UNPUBLISHED',
+            unpublishedReason: 'PARENTAL_CONSENT_WITHDRAWN',
+            version: nextVer,
+          },
+        });
+        await tx.$executeRaw`
+          INSERT INTO "public_content_versions" (
+            "id", "entityType", "entityId", "versionNumber", "action", "snapshotJson", "changeNote", "actorUserId", "createdAt"
+          ) VALUES (
+            ${randomUUID()},
+            'GALLERY_ITEM'::"ContentEntityType",
+            ${item.id},
+            ${nextVer},
+            'CONSENT_AUTO_UNPUBLISH'::"ContentVersionAction",
+            ${JSON.stringify(updated)}::jsonb,
+            'Synchronously unpublished on parental consent withdrawal',
+            ${actorUserId},
+            NOW()
+          )
+        `;
+        candidateMediaIds.add(item.mediaAssetId);
+        affectedPaths.add('/en/gallery');
+        affectedPaths.add('/hi/gallery');
+        unpublishedGalleryCount++;
+      }
+    }
+
+    const newsIds = [...new Set(newsTags.map((t) => t.newsPostId))];
+    if (newsIds.length > 0) {
+      const posts = await tx.publicNewsPost.findMany({
+        where: { id: { in: newsIds }, status: { in: ['PUBLISHED', 'APPROVED_SCHEDULED', 'IN_REVIEW'] } },
+      });
+      for (const post of posts) {
+        const nextVer = post.version + 1;
+        const updated = await tx.publicNewsPost.update({
+          where: { id: post.id },
+          data: {
+            status: 'UNPUBLISHED',
+            unpublishedReason: 'PARENTAL_CONSENT_WITHDRAWN',
+            version: nextVer,
+          },
+        });
+        await tx.$executeRaw`
+          INSERT INTO "public_content_versions" (
+            "id", "entityType", "entityId", "versionNumber", "action", "snapshotJson", "changeNote", "actorUserId", "createdAt"
+          ) VALUES (
+            ${randomUUID()},
+            'NEWS'::"ContentEntityType",
+            ${post.id},
+            ${nextVer},
+            'CONSENT_AUTO_UNPUBLISH'::"ContentVersionAction",
+            ${JSON.stringify(updated)}::jsonb,
+            'Synchronously unpublished on parental consent withdrawal',
+            ${actorUserId},
+            NOW()
+          )
+        `;
+        if (post.coverMediaId) {
+          candidateMediaIds.add(post.coverMediaId);
+        }
+        affectedPaths.add(`/en/news/${post.slug}`);
+        affectedPaths.add(`/hi/news/${post.slug}`);
+        affectedPaths.add('/en/news');
+        affectedPaths.add('/hi/news');
+        unpublishedNewsCount++;
+      }
+    }
+
+    let disabledMediaCount = 0;
+    if (candidateMediaIds.size > 0) {
+      const res = await tx.publicMediaAsset.updateMany({
+        where: { id: { in: [...candidateMediaIds] }, isPubliclyServable: true },
+        data: { isPubliclyServable: false },
+      });
+      disabledMediaCount = res.count;
+    }
+
+    return {
+      unpublishedGalleryCount,
+      unpublishedNewsCount,
+      disabledMediaCount,
+      affectedPaths: [...affectedPaths],
+    };
   }
 
   async runRetentionCleanup(params: {
     dryRun: boolean;
     rejectedApplicationDays: number;
     messageRetentionDays: number;
+    contactInboxDays?: number;
+    careerInboxDays?: number;
   }) {
     const retentionActor: RlsActorContext = {
       userId: '00000000-0000-0000-0000-000000000000',
@@ -715,6 +937,12 @@ export class PrivacyRepository {
     );
     const notifFallbackCutoff = new Date(
       now.getTime() - params.messageRetentionDays * 86_400_000,
+    );
+    const contactFallbackCutoff = new Date(
+      now.getTime() - (params.contactInboxDays ?? 180) * 86_400_000,
+    );
+    const careerFallbackCutoff = new Date(
+      now.getTime() - (params.careerInboxDays ?? 365) * 86_400_000,
     );
 
     return this.prisma.withRlsContext(retentionActor, async (tx) => {
@@ -732,29 +960,55 @@ export class PrivacyRepository {
       const annWhere: Prisma.AnnouncementWhereInput = {
         expiresAt: { lte: now },
       };
+      const contactWhere: Prisma.PublicContactSubmissionWhereInput = {
+        OR: [
+          { retentionExpiresAt: { lte: now } },
+          { createdAt: { lt: contactFallbackCutoff } },
+        ],
+      };
+      const careerWhere: Prisma.PublicCareerApplicationWhereInput = {
+        OR: [
+          { retentionExpiresAt: { lte: now } },
+          { createdAt: { lt: careerFallbackCutoff } },
+        ],
+      };
 
       if (params.dryRun) {
         const [
           abandonedApplicationsCount,
           expiredNotificationsCount,
           expiredAnnouncementsCount,
+          expiredContactCount,
+          expiredCareerCount,
         ] = await Promise.all([
           tx.admissionApplication.count({ where: appWhere }),
           tx.notification.count({ where: notifWhere }),
           tx.announcement.count({ where: annWhere }),
+          tx.publicContactSubmission.count({ where: contactWhere }),
+          tx.publicCareerApplication.count({ where: careerWhere }),
         ]);
         return {
           dryRun: true,
           deletedApplications: abandonedApplicationsCount,
           deletedNotifications: expiredNotificationsCount,
           deletedAnnouncements: expiredAnnouncementsCount,
+          deletedContactSubmissions: expiredContactCount,
+          deletedCareerApplications: expiredCareerCount,
+          deletedResumeObjectKeys: [] as string[],
         };
       }
 
-      const [appsRes, notifRes, annRes] = await Promise.all([
+      const expiredCareers = await tx.publicCareerApplication.findMany({
+        where: careerWhere,
+        select: { resumeObjectKey: true },
+      });
+
+      const [appsRes, notifRes, annRes, contactRes, careerRes] = await Promise.all([
         tx.admissionApplication.deleteMany({ where: appWhere }),
         tx.notification.deleteMany({ where: notifWhere }),
         tx.announcement.deleteMany({ where: annWhere }),
+        tx.publicContactSubmission.deleteMany({ where: contactWhere }),
+        tx.publicCareerApplication.deleteMany({ where: careerWhere }),
       ]);
 
       return {
@@ -762,6 +1016,9 @@ export class PrivacyRepository {
         deletedApplications: appsRes.count,
         deletedNotifications: notifRes.count,
         deletedAnnouncements: annRes.count,
+        deletedContactSubmissions: contactRes.count,
+        deletedCareerApplications: careerRes.count,
+        deletedResumeObjectKeys: expiredCareers.map((c) => c.resumeObjectKey),
       };
     });
   }

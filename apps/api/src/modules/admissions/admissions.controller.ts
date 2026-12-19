@@ -44,6 +44,7 @@ import {
   CheckPolicies,
   CurrentUser,
   Public,
+  SkipCsrf,
   SkipPolicyCheck,
   type AuthenticatedUser,
 } from '../../common/decorators/auth.decorators';
@@ -69,6 +70,7 @@ export class AdmissionsController {
   @Post('public/otp/request')
   @Public()
   @SkipPolicyCheck()
+  @SkipCsrf()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: process.env['NODE_ENV'] === 'test' ? 20 : 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Request guardian phone/email OTP before DPDP consent submission' })
@@ -86,6 +88,7 @@ export class AdmissionsController {
   @Post('public/otp/verify')
   @Public()
   @SkipPolicyCheck()
+  @SkipCsrf()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: process.env['NODE_ENV'] === 'test' ? 30 : 10, ttl: 60_000 } })
   @ApiOperation({ summary: 'Verify guardian OTP and mint single-use consent verification token' })
@@ -103,6 +106,7 @@ export class AdmissionsController {
   @Post('public/enquiry')
   @Public()
   @SkipPolicyCheck()
+  @SkipCsrf()
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ default: { limit: process.env['NODE_ENV'] === 'test' ? 10 : 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Submit public admission enquiry (CAPTCHA + OTP-verified consent + rate limit)' })
@@ -120,6 +124,7 @@ export class AdmissionsController {
   @Post('public/status')
   @Public()
   @SkipPolicyCheck()
+  @SkipCsrf()
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: process.env['NODE_ENV'] === 'test' ? 20 : 10, ttl: 60_000 } })
   @ApiOperation({ summary: 'Non-enumerable admission enquiry status lookup using reference + second factor' })

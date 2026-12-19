@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { AppEnv } from '../config/env.config';
 
@@ -45,5 +50,39 @@ export class StorageService {
       ResponseContentDisposition: `attachment; filename="${safeName}"`,
     });
     return getSignedUrl(this.s3, cmd, { expiresIn: options?.expiresInSeconds ?? 60 });
+  }
+
+  async putObjectBuffer(key: string, body: Buffer, contentType: string): Promise<void> {
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.documentsBucket,
+        Key: key,
+        Body: body,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  async getObjectBuffer(key: string): Promise<Buffer> {
+    const res = await this.s3.send(
+      new GetObjectCommand({
+        Bucket: this.documentsBucket,
+        Key: key,
+      }),
+    );
+    if (!res.Body) {
+      return Buffer.alloc(0);
+    }
+    const bytes = await res.Body.transformToByteArray();
+    return Buffer.from(bytes);
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    await this.s3.send(
+      new DeleteObjectCommand({
+        Bucket: this.documentsBucket,
+        Key: key,
+      }),
+    );
   }
 }

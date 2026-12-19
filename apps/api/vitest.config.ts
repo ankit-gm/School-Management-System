@@ -10,6 +10,15 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 20000,
     hookTimeout: 20000,
+    env: {
+      MAIL_PROVIDER: 'sandbox',
+      SMTP_HOST: 'localhost',
+      SMTP_PORT: '1025',
+      SMTP_TLS: 'false',
+      SMTP_FROM: 'no-reply@school.local',
+      PUBLIC_INBOX_NOTIFY_EMAIL: 'office@school.local',
+      PUBLIC_CAREERS_NOTIFY_EMAIL: 'careers@school.local',
+    },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary'],
@@ -57,6 +66,12 @@ export default defineConfig({
           lines: 90,
         },
         'src/modules/privacy/**/*.ts': {
+          statements: 90,
+          branches: 75,
+          functions: 90,
+          lines: 90,
+        },
+        'src/modules/content/**/*.ts': {
           statements: 90,
           branches: 75,
           functions: 90,

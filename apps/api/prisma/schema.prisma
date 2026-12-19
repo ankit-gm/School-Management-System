@@ -250,6 +250,124 @@ enum NotificationStatus {
   FAILED
 }
 
+enum ContentStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED_SCHEDULED
+  PUBLISHED
+  UNPUBLISHED
+}
+
+enum PageType {
+  ABOUT
+  ACADEMICS
+  ADMISSIONS_INFO
+  FACILITIES
+  PRIVACY
+  TERMS
+  ACCESSIBILITY
+  CUSTOM
+}
+
+enum NewsCategory {
+  ACHIEVEMENT
+  CAMPUS
+  ACADEMIC
+  SPORTS
+  COMMUNITY
+}
+
+enum EventCategory {
+  ACADEMIC
+  CULTURAL
+  SPORTS
+  HOLIDAY
+  ADMISSIONS
+}
+
+enum NoticeCategory {
+  GENERAL
+  ADMISSIONS
+  EXAM
+  HOLIDAY
+  TENDER
+  SAFETY
+}
+
+enum GallerySubjectType {
+  ANONYMOUS_GROUP
+  CAMPUS_EVENT
+  IDENTIFIABLE_STUDENT
+  CONSENTED_STAFF
+}
+
+enum DownloadCategory {
+  PROSPECTUS
+  CALENDAR
+  FEE_SCHEDULE
+  DISCLOSURE
+  FORM
+  SYLLABUS
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+}
+
+enum MediaAssetKind {
+  IMAGE
+  PDF
+}
+
+enum MediaScanStatus {
+  PENDING
+  CLEAN
+  QUARANTINED
+}
+
+enum ContentEntityType {
+  SITE_SETTINGS
+  PAGE
+  NEWS
+  EVENT
+  NOTICE
+  GALLERY_ALBUM
+  GALLERY_ITEM
+  DOWNLOAD
+  STAFF_DIRECTORY
+  TESTIMONIAL
+  JOB_POSTING
+}
+
+enum ContentVersionAction {
+  CREATE
+  UPDATE
+  SUBMIT
+  REJECT
+  PUBLISH
+  SCHEDULE
+  EMERGENCY_PUBLISH
+  UNPUBLISH
+  ROLLBACK
+  CONSENT_AUTO_UNPUBLISH
+}
+
+enum ContactStatus {
+  NEW
+  IN_PROGRESS
+  RESOLVED
+  SPAM
+}
+
+enum CareerApplicationStatus {
+  NEW
+  SHORTLISTED
+  REJECTED
+  HIRED
+}
+
 model User {
   id                  String     @id @default(uuid())
   email               String     @unique
@@ -489,6 +607,7 @@ model StaffProfile {
   timetableSlots          TimetableSlot[]
   originalSubstitutions   TimetableSubstitution[] @relation("OriginalTeacher")
   substituteSubstitutions TimetableSubstitution[] @relation("SubstituteTeacher")
+  publicDirectoryEntries  PublicStaffDirectory[]
 
   @@index([deletedAt, status])
   @@map("staff_profiles")
@@ -643,6 +762,8 @@ model Student {
   examResults       ExamResult[]
   reportCards       ReportCard[]
   invoices          Invoice[]
+  galleryTags       PublicGalleryStudentTag[]
+  newsTags          PublicNewsStudentTag[]
 
   @@index([govIdHmac])
   @@index([deletedAt, lastName, firstName])
@@ -1385,4 +1506,502 @@ model ReportExportJob {
 
   @@index([requestedById])
   @@map("report_export_jobs")
+}
+
+// ============================================================================
+// Public Website CMS & Public Inbox (FORCE ROW LEVEL SECURITY)
+// ============================================================================
+
+model PublicMediaAsset {
+  id                 String          @id @default(uuid())
+  publicKey          String          @unique
+  assetKind          MediaAssetKind
+  originalObjectKey  String
+  variantsJson       Json?
+  mimeType           String
+  sizeBytes          Int
+  sha256             String
+  width              Int?
+  height             Int?
+  altEn              String
+  altHi              String
+  containsIdentifiableMinor Boolean  @default(false)
+  scanStatus         MediaScanStatus @default(PENDING)
+  isPubliclyServable Boolean         @default(false)
+  uploadedById       String
+  deletedAt          DateTime?
+  deletedById        String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  siteLogos      PublicSiteSetting[]
+  newsCovers     PublicNewsPost[]
+  albumCovers    PublicGalleryAlbum[]
+  galleryItems   PublicGalleryItem[]
+  downloads      PublicDownload[]
+  staffPortraits PublicStaffDirectory[]
+
+  @@index([isPubliclyServable, deletedAt])
+  @@map("public_media_assets")
+}
+
+model PublicSiteSetting {
+  id                          String        @id @default(uuid())
+  schoolNameEn                String
+  schoolNameHi                String
+  taglineEn                   String
+  taglineHi                   String
+  boardAffiliationPlaceholder String
+  udiseCodePlaceholder        String
+  addressEn                   String
+  addressHi                   String
+  officialPhone               String
+  officialEmail               String
+  admissionsEmail             String
+  grievanceOfficerName        String
+  grievanceOfficerEmail       String
+  grievanceOfficerPhone       String
+  mapLinkUrl                  String?
+  socialLinksJson             Json?
+  logoMediaId                 String?
+  status                      ContentStatus @default(DRAFT)
+  publishAt                   DateTime?
+  unpublishAt                 DateTime?
+  authorId                    String
+  lastEditedById              String
+  submittedById               String?
+  publishedById               String?
+  publishedAt                 DateTime?
+  version                     Int           @default(1)
+  deletedAt                   DateTime?
+  deletedById                 String?
+  createdAt                   DateTime      @default(now())
+  updatedAt                   DateTime      @updatedAt
+
+  logoMedia PublicMediaAsset? @relation(fields: [logoMediaId], references: [id], onDelete: SetNull)
+
+  @@index([status, deletedAt])
+  @@map("public_site_settings")
+}
+
+model PublicPage {
+  id             String        @id @default(uuid())
+  slug           String        @unique
+  pageType       PageType
+  titleEn        String
+  titleHi        String
+  summaryEn      String?
+  summaryHi      String?
+  bodyEn         String
+  bodyHi         String
+  seoTitleEn     String?
+  seoTitleHi     String?
+  seoDescEn      String?
+  seoDescHi      String?
+  status         ContentStatus @default(DRAFT)
+  publishAt      DateTime?
+  unpublishAt    DateTime?
+  authorId       String
+  lastEditedById String
+  submittedById  String?
+  publishedById  String?
+  publishedAt    DateTime?
+  version        Int           @default(1)
+  deletedAt      DateTime?
+  deletedById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([status, deletedAt, publishAt])
+  @@map("public_pages")
+}
+
+model PublicNewsPost {
+  id                        String        @id @default(uuid())
+  slug                      String        @unique
+  category                  NewsCategory
+  titleEn                   String
+  titleHi                   String
+  excerptEn                 String
+  excerptHi                 String
+  bodyEn                    String
+  bodyHi                    String
+  coverMediaId              String?
+  containsIdentifiableMinor Boolean       @default(false)
+  unpublishedReason         String?
+  status                    ContentStatus @default(DRAFT)
+  publishAt                 DateTime?
+  unpublishAt               DateTime?
+  authorId                  String
+  lastEditedById            String
+  submittedById             String?
+  publishedById             String?
+  publishedAt               DateTime?
+  version                   Int           @default(1)
+  deletedAt                 DateTime?
+  deletedById               String?
+  createdAt                 DateTime      @default(now())
+  updatedAt                 DateTime      @updatedAt
+
+  coverMedia  PublicMediaAsset?      @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
+  studentTags PublicNewsStudentTag[]
+
+  @@index([status, deletedAt, publishAt])
+  @@map("public_news_posts")
+}
+
+model PublicEvent {
+  id             String        @id @default(uuid())
+  slug           String        @unique
+  category       EventCategory
+  titleEn        String
+  titleHi        String
+  descriptionEn  String
+  descriptionHi  String
+  locationEn     String
+  locationHi     String
+  startsAt       DateTime
+  endsAt         DateTime
+  isAllDay       Boolean       @default(false)
+  status         ContentStatus @default(DRAFT)
+  publishAt      DateTime?
+  unpublishAt    DateTime?
+  authorId       String
+  lastEditedById String
+  submittedById  String?
+  publishedById  String?
+  publishedAt    DateTime?
+  version        Int           @default(1)
+  deletedAt      DateTime?
+  deletedById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([status, deletedAt, startsAt])
+  @@map("public_events")
+}
+
+model PublicNotice {
+  id                   String         @id @default(uuid())
+  slug                 String         @unique
+  noticeNumber         String
+  category             NoticeCategory
+  titleEn              String
+  titleHi              String
+  bodyEn               String
+  bodyHi               String
+  attachmentDownloadId String?
+  isEmergency          Boolean        @default(false)
+  emergencyReason      String?
+  status               ContentStatus  @default(DRAFT)
+  publishAt            DateTime?
+  unpublishAt          DateTime?
+  authorId             String
+  lastEditedById       String
+  submittedById        String?
+  publishedById        String?
+  publishedAt          DateTime?
+  version              Int            @default(1)
+  deletedAt            DateTime?
+  deletedById          String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  attachmentDownload PublicDownload? @relation(fields: [attachmentDownloadId], references: [id], onDelete: SetNull)
+
+  @@index([status, deletedAt, publishAt])
+  @@map("public_notices")
+}
+
+model PublicGalleryAlbum {
+  id             String        @id @default(uuid())
+  slug           String        @unique
+  titleEn        String
+  titleHi        String
+  descriptionEn  String?
+  descriptionHi  String?
+  eventDate      DateTime      @db.Date
+  coverMediaId   String?
+  status         ContentStatus @default(DRAFT)
+  publishAt      DateTime?
+  unpublishAt    DateTime?
+  authorId       String
+  lastEditedById String
+  submittedById  String?
+  publishedById  String?
+  publishedAt    DateTime?
+  version        Int           @default(1)
+  deletedAt      DateTime?
+  deletedById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  coverMedia PublicMediaAsset?   @relation(fields: [coverMediaId], references: [id], onDelete: SetNull)
+  items      PublicGalleryItem[]
+
+  @@index([status, deletedAt, eventDate])
+  @@map("public_gallery_albums")
+}
+
+model PublicGalleryItem {
+  id                        String             @id @default(uuid())
+  albumId                   String
+  mediaAssetId              String
+  captionEn                 String
+  captionHi                 String
+  subjectType               GallerySubjectType @default(ANONYMOUS_GROUP)
+  containsIdentifiableMinor Boolean            @default(false)
+  unpublishedReason         String?
+  sortOrder                 Int                @default(0)
+  status                    ContentStatus      @default(DRAFT)
+  publishAt                 DateTime?
+  unpublishAt               DateTime?
+  authorId                  String
+  lastEditedById            String
+  submittedById             String?
+  publishedById             String?
+  publishedAt               DateTime?
+  version                   Int                @default(1)
+  deletedAt                 DateTime?
+  deletedById               String?
+  createdAt                 DateTime           @default(now())
+  updatedAt                 DateTime           @updatedAt
+
+  album       PublicGalleryAlbum        @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  mediaAsset  PublicMediaAsset          @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  studentTags PublicGalleryStudentTag[]
+
+  @@index([albumId, status, deletedAt, sortOrder])
+  @@map("public_gallery_items")
+}
+
+model PublicGalleryStudentTag {
+  id            String   @id @default(uuid())
+  galleryItemId String
+  studentId     String
+  taggedById    String
+  createdAt     DateTime @default(now())
+
+  galleryItem PublicGalleryItem @relation(fields: [galleryItemId], references: [id], onDelete: Cascade)
+  student     Student           @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([galleryItemId, studentId])
+  @@index([studentId])
+  @@map("public_gallery_student_tags")
+}
+
+model PublicNewsStudentTag {
+  id         String   @id @default(uuid())
+  newsPostId String
+  studentId  String
+  taggedById String
+  createdAt  DateTime @default(now())
+
+  newsPost PublicNewsPost @relation(fields: [newsPostId], references: [id], onDelete: Cascade)
+  student  Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([newsPostId, studentId])
+  @@index([studentId])
+  @@map("public_news_student_tags")
+}
+
+model PublicDownload {
+  id                String           @id @default(uuid())
+  slug              String           @unique
+  category          DownloadCategory
+  titleEn           String
+  titleHi           String
+  descriptionEn     String?
+  descriptionHi     String?
+  academicYearLabel String
+  mediaAssetId      String
+  status            ContentStatus    @default(DRAFT)
+  publishAt         DateTime?
+  unpublishAt       DateTime?
+  authorId          String
+  lastEditedById    String
+  submittedById     String?
+  publishedById     String?
+  publishedAt       DateTime?
+  version           Int              @default(1)
+  deletedAt         DateTime?
+  deletedById       String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  mediaAsset PublicMediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  notices    PublicNotice[]
+
+  @@index([status, deletedAt, category])
+  @@map("public_downloads")
+}
+
+model PublicStaffDirectory {
+  id                  String        @id @default(uuid())
+  slug                String        @unique
+  staffProfileId      String?
+  displayNameEn       String
+  displayNameHi       String
+  roleTitleEn         String
+  roleTitleHi         String
+  departmentEn        String
+  departmentHi        String
+  bioEn               String
+  bioHi               String
+  officialEmail       String
+  photoMediaId        String?
+  staffConsentGranted Boolean       @default(false)
+  consentRecordedAt   DateTime?
+  sortOrder           Int           @default(0)
+  status              ContentStatus @default(DRAFT)
+  publishAt           DateTime?
+  unpublishAt         DateTime?
+  authorId            String
+  lastEditedById      String
+  submittedById       String?
+  publishedById       String?
+  publishedAt         DateTime?
+  version             Int           @default(1)
+  deletedAt           DateTime?
+  deletedById         String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  staffProfile StaffProfile?     @relation(fields: [staffProfileId], references: [id], onDelete: SetNull)
+  photoMedia   PublicMediaAsset? @relation(fields: [photoMediaId], references: [id], onDelete: SetNull)
+
+  @@index([status, deletedAt, staffConsentGranted, sortOrder])
+  @@map("public_staff_directory")
+}
+
+model PublicTestimonial {
+  id                String        @id @default(uuid())
+  publicCode        String        @unique
+  quoteEn           String
+  quoteHi           String
+  attributionName   String
+  attributionRoleEn String
+  attributionRoleHi String
+  consentRecorded   Boolean       @default(false)
+  sortOrder         Int           @default(0)
+  status            ContentStatus @default(DRAFT)
+  publishAt         DateTime?
+  unpublishAt       DateTime?
+  authorId          String
+  lastEditedById    String
+  submittedById     String?
+  publishedById     String?
+  publishedAt       DateTime?
+  version           Int           @default(1)
+  deletedAt         DateTime?
+  deletedById       String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([status, deletedAt, sortOrder])
+  @@map("public_testimonials")
+}
+
+model PublicJobPosting {
+  id             String         @id @default(uuid())
+  slug           String         @unique
+  titleEn        String
+  titleHi        String
+  departmentEn   String
+  departmentHi   String
+  employmentType EmploymentType
+  summaryEn      String
+  summaryHi      String
+  descriptionEn  String
+  descriptionHi  String
+  closingDate    DateTime
+  status         ContentStatus  @default(DRAFT)
+  publishAt      DateTime?
+  unpublishAt    DateTime?
+  authorId       String
+  lastEditedById String
+  submittedById  String?
+  publishedById  String?
+  publishedAt    DateTime?
+  version        Int            @default(1)
+  deletedAt      DateTime?
+  deletedById    String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  applications PublicCareerApplication[]
+
+  @@index([status, deletedAt, closingDate])
+  @@map("public_job_postings")
+}
+
+model PublicContentVersion {
+  id            String               @id @default(uuid())
+  entityType    ContentEntityType
+  entityId      String
+  versionNumber Int
+  action        ContentVersionAction
+  snapshotJson  Json
+  changeNote    String?
+  actorUserId   String
+  createdAt     DateTime             @default(now())
+
+  @@unique([entityType, entityId, versionNumber])
+  @@index([entityType, entityId, createdAt(sort: Desc)])
+  @@map("public_content_versions")
+}
+
+model PublicContactSubmission {
+  id                 String        @id @default(uuid())
+  ticketNumber       String        @unique
+  senderName         String
+  senderEmail        String
+  senderPhone        String?
+  subject            String
+  message            String
+  locale             String        @default("en")
+  status             ContactStatus @default(NEW)
+  assignedToId       String?
+  internalNotes      String?
+  ipHash             String?
+  retentionExpiresAt DateTime
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  deletedAt          DateTime?
+
+  @@index([status, deletedAt, createdAt(sort: Desc)])
+  @@index([retentionExpiresAt])
+  @@index([senderEmail])
+  @@map("public_contact_submissions")
+}
+
+model PublicCareerApplication {
+  id                 String                  @id @default(uuid())
+  applicationCode    String                  @unique
+  jobPostingId       String
+  applicantName      String
+  applicantEmail     String
+  applicantPhone     String
+  coverNote          String
+  resumeObjectKey    String
+  resumeFileName     String
+  resumeMimeType     String
+  resumeSizeBytes    Int
+  resumeSha256       String
+  status             CareerApplicationStatus @default(NEW)
+  reviewedById       String?
+  reviewedAt         DateTime?
+  internalNotes      String?
+  ipHash             String?
+  retentionExpiresAt DateTime
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  deletedAt          DateTime?
+
+  jobPosting PublicJobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+
+  @@index([jobPostingId, status, deletedAt])
+  @@index([retentionExpiresAt])
+  @@index([applicantEmail])
+  @@map("public_career_applications")
 }

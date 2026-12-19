@@ -176,6 +176,91 @@
       "relforcerowsecurity": true
     },
     {
+      "relname": "public_career_applications",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_contact_submissions",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_content_versions",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_downloads",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_events",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_gallery_albums",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_gallery_items",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_gallery_student_tags",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_job_postings",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_media_assets",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_news_posts",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_news_student_tags",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_notices",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_pages",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_site_settings",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_staff_directory",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
+      "relname": "public_testimonials",
+      "relrowsecurity": true,
+      "relforcerowsecurity": true
+    },
+    {
       "relname": "receipts",
       "relrowsecurity": true,
       "relforcerowsecurity": true
@@ -1214,7 +1299,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))",
+      "qual": "((NOT sms_has_any_system_context()) OR (sms_has_any_role(ARRAY['SYSTEM_CONTENT_PII_SCAN'::text]) AND (CURRENT_USER = 'sms_migrator'::name)))",
       "with_check": null
     },
     {
@@ -1995,7 +2080,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['PUBLIC_ADMISSIONS_INTAKE'::text]) AS sms_has_any_role))",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_ADMISSIONS_INTAKE'::text]) OR (sms_has_any_role(ARRAY['SYSTEM_CONTENT_PII_SCAN'::text]) AND (CURRENT_USER = 'sms_migrator'::name)))",
       "with_check": null
     },
     {
@@ -2879,6 +2964,1458 @@
       "with_check": "(NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context))"
     },
     {
+      "tablename": "public_career_applications",
+      "policyname": "public_career_applications_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_career_applications",
+      "policyname": "public_career_applications_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PUBLIC_INBOX_INTAKE'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_career_applications",
+      "policyname": "public_career_applications_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'ADMISSIONS'::text, 'SYSTEM_PRIVACY'::text, 'SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_career_applications",
+      "policyname": "public_career_applications_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'ADMISSIONS'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'ADMISSIONS'::text, 'SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "public_career_applications",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_career_applications",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_INBOX_INTAKE'::text]))"
+    },
+    {
+      "tablename": "public_career_applications",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text, 'SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_career_applications",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "public_contact_submissions",
+      "policyname": "public_contact_submissions_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_contact_submissions",
+      "policyname": "public_contact_submissions_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PUBLIC_INBOX_INTAKE'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_contact_submissions",
+      "policyname": "public_contact_submissions_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text, 'SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_contact_submissions",
+      "policyname": "public_contact_submissions_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "public_contact_submissions",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_contact_submissions",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_INBOX_INTAKE'::text]))"
+    },
+    {
+      "tablename": "public_contact_submissions",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text, 'SYSTEM_RETENTION'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_contact_submissions",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "public_content_versions",
+      "policyname": "public_content_versions_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'PARENT'::text, 'SYSTEM_PRIVACY'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_content_versions",
+      "policyname": "public_content_versions_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_content_versions",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_content_versions",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_content_versions",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_content_versions",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_downloads",
+      "policyname": "public_downloads_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_downloads",
+      "policyname": "public_downloads_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_downloads",
+      "policyname": "public_downloads_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_downloads",
+      "policyname": "public_downloads_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_downloads",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_downloads",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_downloads",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_downloads",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_events",
+      "policyname": "public_events_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_events",
+      "policyname": "public_events_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_events",
+      "policyname": "public_events_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_events",
+      "policyname": "public_events_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_events",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_events",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_events",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_events",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_gallery_albums",
+      "policyname": "public_gallery_albums_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_albums",
+      "policyname": "public_gallery_albums_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_gallery_albums",
+      "policyname": "public_gallery_albums_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_gallery_albums",
+      "policyname": "public_gallery_albums_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_albums",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_albums",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_gallery_albums",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_albums",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_gallery_items",
+      "policyname": "public_gallery_items_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_items",
+      "policyname": "public_gallery_items_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_gallery_items",
+      "policyname": "public_gallery_items_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (id = ANY (( SELECT sms_my_guardian_tagged_gallery_ids() AS sms_my_guardian_tagged_gallery_ids)::text[])))))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_items",
+      "policyname": "public_gallery_items_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (id = ANY (( SELECT sms_my_guardian_tagged_gallery_ids() AS sms_my_guardian_tagged_gallery_ids)::text[])))))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (status = 'UNPUBLISHED'::\"ContentStatus\"))))"
+    },
+    {
+      "tablename": "public_gallery_items",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_items",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_gallery_items",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_items",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "public_gallery_student_tags",
+      "policyname": "public_gallery_student_tags_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_student_tags",
+      "policyname": "public_gallery_student_tags_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (\"studentId\" = ANY (( SELECT sms_my_guardian_student_ids() AS sms_my_guardian_student_ids)::text[])))))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_student_tags",
+      "policyname": "public_gallery_student_tags_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_gallery_student_tags",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_student_tags",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_gallery_student_tags",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_gallery_student_tags",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_job_postings",
+      "policyname": "public_job_postings_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_job_postings",
+      "policyname": "public_job_postings_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_job_postings",
+      "policyname": "public_job_postings_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_job_postings",
+      "policyname": "public_job_postings_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'PUBLIC_INBOX_INTAKE'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'ADMISSIONS'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_job_postings",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_job_postings",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_job_postings",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'PUBLIC_INBOX_INTAKE'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_job_postings",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_media_assets",
+      "policyname": "public_media_assets_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_media_assets",
+      "policyname": "public_media_assets_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_media_assets",
+      "policyname": "public_media_assets_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (\"isPubliclyServable\" = true) AND (\"deletedAt\" IS NULL) AND (\"scanStatus\" = 'CLEAN'::\"MediaScanStatus\")) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (id = ANY (( SELECT sms_my_guardian_tagged_media_ids() AS sms_my_guardian_tagged_media_ids)::text[])))))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_media_assets",
+      "policyname": "public_media_assets_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (id = ANY (( SELECT sms_my_guardian_tagged_media_ids() AS sms_my_guardian_tagged_media_ids)::text[])))))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (\"isPubliclyServable\" = false))))"
+    },
+    {
+      "tablename": "public_media_assets",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_media_assets",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_media_assets",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_media_assets",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "public_news_posts",
+      "policyname": "public_news_posts_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_news_posts",
+      "policyname": "public_news_posts_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_news_posts",
+      "policyname": "public_news_posts_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (id = ANY (( SELECT sms_my_guardian_tagged_news_ids() AS sms_my_guardian_tagged_news_ids)::text[])))))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_news_posts",
+      "policyname": "public_news_posts_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (id = ANY (( SELECT sms_my_guardian_tagged_news_ids() AS sms_my_guardian_tagged_news_ids)::text[])))))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (status = 'UNPUBLISHED'::\"ContentStatus\"))))"
+    },
+    {
+      "tablename": "public_news_posts",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_news_posts",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_news_posts",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_news_posts",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text, 'SYSTEM_PRIVACY'::text]))"
+    },
+    {
+      "tablename": "public_news_student_tags",
+      "policyname": "public_news_student_tags_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_news_student_tags",
+      "policyname": "public_news_student_tags_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND (sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['PARENT'::text]) AND (\"studentId\" = ANY (( SELECT sms_my_guardian_student_ids() AS sms_my_guardian_student_ids)::text[])))))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_news_student_tags",
+      "policyname": "public_news_student_tags_write_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_news_student_tags",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_news_student_tags",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_news_student_tags",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_news_student_tags",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_notices",
+      "policyname": "public_notices_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_notices",
+      "policyname": "public_notices_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_notices",
+      "policyname": "public_notices_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_notices",
+      "policyname": "public_notices_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_notices",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_notices",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_notices",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_notices",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_pages",
+      "policyname": "public_pages_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_pages",
+      "policyname": "public_pages_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_pages",
+      "policyname": "public_pages_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_pages",
+      "policyname": "public_pages_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_pages",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_pages",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_pages",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_pages",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_site_settings",
+      "policyname": "public_site_settings_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_site_settings",
+      "policyname": "public_site_settings_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_site_settings",
+      "policyname": "public_site_settings_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_site_settings",
+      "policyname": "public_site_settings_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_site_settings",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_site_settings",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_site_settings",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_site_settings",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_staff_directory",
+      "policyname": "public_staff_directory_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_staff_directory",
+      "policyname": "public_staff_directory_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_staff_directory",
+      "policyname": "public_staff_directory_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_staff_directory",
+      "policyname": "public_staff_directory_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND (\"staffConsentGranted\" = true) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_staff_directory",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_staff_directory",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_staff_directory",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_staff_directory",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_testimonials",
+      "policyname": "public_testimonials_cms_delete_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['PRINCIPAL'::text, 'SUPER_ADMIN'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_testimonials",
+      "policyname": "public_testimonials_cms_insert_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text]))"
+    },
+    {
+      "tablename": "public_testimonials",
+      "policyname": "public_testimonials_cms_update_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
+      "tablename": "public_testimonials",
+      "policyname": "public_testimonials_public_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND ((sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text]) AND (status = 'PUBLISHED'::\"ContentStatus\") AND (\"deletedAt\" IS NULL) AND ((\"publishAt\" IS NULL) OR (\"publishAt\" <= now())) AND ((\"unpublishAt\" IS NULL) OR (\"unpublishAt\" > now()))) OR sms_has_any_role(ARRAY['CONTENT_EDITOR'::text, 'PRINCIPAL'::text, 'SUPER_ADMIN'::text, 'SYSTEM_CONTENT_SCHEDULER'::text])))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_testimonials",
+      "policyname": "restrict_sys_delete",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "DELETE",
+      "qual": "(NOT sms_has_any_system_context())",
+      "with_check": null
+    },
+    {
+      "tablename": "public_testimonials",
+      "policyname": "restrict_sys_insert",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(NOT sms_has_any_system_context())"
+    },
+    {
+      "tablename": "public_testimonials",
+      "policyname": "restrict_sys_select",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['PUBLIC_CONTENT'::text, 'SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": null
+    },
+    {
+      "tablename": "public_testimonials",
+      "policyname": "restrict_sys_update",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))",
+      "with_check": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_CONTENT_SCHEDULER'::text]))"
+    },
+    {
       "tablename": "receipts",
       "policyname": "receipts_insert_policy",
       "permissive": "PERMISSIVE",
@@ -3722,7 +5259,7 @@
         "public"
       ],
       "cmd": "SELECT",
-      "qual": "((NOT ( SELECT sms_has_any_system_context() AS sms_has_any_system_context)) OR ( SELECT sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) AS sms_has_any_role))",
+      "qual": "((NOT sms_has_any_system_context()) OR sms_has_any_role(ARRAY['SYSTEM_PRIVACY'::text]) OR (sms_has_any_role(ARRAY['SYSTEM_CONTENT_PII_SCAN'::text]) AND (CURRENT_USER = 'sms_migrator'::name)))",
       "with_check": null
     },
     {
@@ -3757,6 +5294,17 @@
       "cmd": "INSERT",
       "qual": null,
       "with_check": "((( SELECT sms_current_user_id() AS sms_current_user_id) IS NOT NULL) AND ( SELECT sms_has_any_role(ARRAY['PRINCIPAL'::text, 'ACADEMIC_COORDINATOR'::text, 'ADMISSIONS'::text]) AS sms_has_any_role))"
+    },
+    {
+      "tablename": "students",
+      "policyname": "students_pii_scan_select_policy",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "public"
+      ],
+      "cmd": "SELECT",
+      "qual": "((sms_current_user_id() IS NOT NULL) AND sms_has_any_role(ARRAY['SYSTEM_CONTENT_PII_SCAN'::text]) AND (CURRENT_USER = 'sms_migrator'::name))",
+      "with_check": null
     },
     {
       "tablename": "students",
@@ -4417,12 +5965,30 @@
       ]
     },
     {
+      "proname": "sms_content_pii_scan_terms",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
       "proname": "sms_current_user_id",
       "args": "",
       "prosecdef": false,
       "owner": "sms_migrator",
       "owner_bypassrls": false,
-      "proacl": [],
+      "proacl": [
+        "=X/sms_migrator",
+        "sms_migrator=X/sms_migrator",
+        "sms_public=X/sms_migrator"
+      ],
       "proconfig": [
         "search_path=public"
       ]
@@ -4433,7 +5999,11 @@
       "prosecdef": false,
       "owner": "sms_migrator",
       "owner_bypassrls": false,
-      "proacl": [],
+      "proacl": [
+        "=X/sms_migrator",
+        "sms_migrator=X/sms_migrator",
+        "sms_public=X/sms_migrator"
+      ],
       "proconfig": [
         "search_path=public"
       ]
@@ -4444,7 +6014,11 @@
       "prosecdef": false,
       "owner": "sms_migrator",
       "owner_bypassrls": false,
-      "proacl": [],
+      "proacl": [
+        "=X/sms_migrator",
+        "sms_migrator=X/sms_migrator",
+        "sms_public=X/sms_migrator"
+      ],
       "proconfig": [
         "search_path=public, pg_temp"
       ]
@@ -4513,7 +6087,53 @@
       "owner_bypassrls": false,
       "proacl": [
         "sms_app=X/sms_migrator",
-        "sms_migrator=X/sms_migrator"
+        "sms_migrator=X/sms_migrator",
+        "sms_public=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_guardian_tagged_gallery_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator",
+        "sms_public=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_guardian_tagged_media_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator",
+        "sms_public=X/sms_migrator"
+      ],
+      "proconfig": [
+        "search_path=public, pg_temp"
+      ]
+    },
+    {
+      "proname": "sms_my_guardian_tagged_news_ids",
+      "args": "",
+      "prosecdef": true,
+      "owner": "sms_migrator",
+      "owner_bypassrls": false,
+      "proacl": [
+        "sms_app=X/sms_migrator",
+        "sms_migrator=X/sms_migrator",
+        "sms_public=X/sms_migrator"
       ],
       "proconfig": [
         "search_path=public, pg_temp"

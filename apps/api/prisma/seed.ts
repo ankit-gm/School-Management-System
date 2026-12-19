@@ -98,6 +98,7 @@ async function main(): Promise<void> {
     { email: 'accountant@school.local', firstName: 'Kiran', lastName: 'Patel', role: ROLE_CODES.ACCOUNTANT, mfa: true },
     { email: 'admissions@school.local', firstName: 'Neha', lastName: 'Kapoor', role: ROLE_CODES.ADMISSIONS, mfa: false },
     { email: 'librarian@school.local', firstName: 'Suresh', lastName: 'Iyer', role: ROLE_CODES.LIBRARIAN, mfa: false },
+    { email: 'contenteditor@school.local', firstName: 'Kavita', lastName: 'Joshi', role: ROLE_CODES.CONTENT_EDITOR, mfa: true },
     { email: 'parent@school.local', firstName: 'Ananya', lastName: 'Rao', role: ROLE_CODES.PARENT, mfa: false },
     { email: 'student@school.local', firstName: 'Kabir', lastName: 'Rao', role: ROLE_CODES.STUDENT, mfa: false },
   ];
@@ -769,8 +770,319 @@ async function main(): Promise<void> {
     });
   });
 
+  // Seed synthetic [SAMPLE] Public Website CMS data (author = contenteditor, publisher = principal)
+  const editorUserId = userMap.get('contenteditor@school.local')!;
+  const cmsPrincipalId = userMap.get('principal@school.local')!;
+  const cmsNow = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${cmsPrincipalId}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.role_codes', 'PRINCIPAL,CONTENT_EDITOR', true)`;
+
+    const existingSettings = await tx.publicSiteSetting.findFirst({ where: { deletedAt: null } });
+    if (!existingSettings) {
+      await tx.publicSiteSetting.create({
+        data: {
+          schoolNameEn: '[SAMPLE] Vidya Bharati Public School',
+          schoolNameHi: '[नमूना] विद्या भारती पब्लिक स्कूल',
+          taglineEn: '[SAMPLE] Rooted in Values, Ready for Tomorrow',
+          taglineHi: '[नमूना] मूल्यों में निहित, भविष्य के लिए तैयार',
+          boardAffiliationPlaceholder: '[SAMPLE AFFILIATION PLACEHOLDER — CBSE Affiliation No. 0000000]',
+          udiseCodePlaceholder: '[SAMPLE UDISE PLACEHOLDER — 00000000000]',
+          addressEn: '[SAMPLE] Sector 12, Institutional Area, New Delhi 110001',
+          addressHi: '[नमूना] सेक्टर 12, इंस्टीट्यूशनल एरिया, नई दिल्ली 110001',
+          officialPhone: '+91-11-2000-0000',
+          officialEmail: 'info@sample-school.example',
+          admissionsEmail: 'admissions@sample-school.example',
+          grievanceOfficerName: '[SAMPLE] Grievance Officer (Administration)',
+          grievanceOfficerEmail: 'grievance@sample-school.example',
+          grievanceOfficerPhone: '+91-11-2000-0001',
+          mapLinkUrl: 'https://maps.google.com/?q=New+Delhi',
+          status: 'PUBLISHED',
+          publishAt: cmsNow,
+          authorId: editorUserId,
+          lastEditedById: editorUserId,
+          submittedById: editorUserId,
+          publishedById: cmsPrincipalId,
+          publishedAt: cmsNow,
+          version: 1,
+        },
+      });
+    }
+
+    const samplePages: Array<{
+      slug: string;
+      pageType: 'ABOUT' | 'ACADEMICS' | 'ADMISSIONS_INFO' | 'FACILITIES' | 'PRIVACY' | 'TERMS' | 'ACCESSIBILITY';
+      titleEn: string;
+      titleHi: string;
+      summaryEn: string;
+      summaryHi: string;
+      bodyEn: string;
+      bodyHi: string;
+    }> = [
+      {
+        slug: 'about',
+        pageType: 'ABOUT',
+        titleEn: '[SAMPLE] About Our School',
+        titleHi: '[नमूना] हमारे विद्यालय के बारे में',
+        summaryEn: 'Our vision, mission, and leadership commitment to holistic education.',
+        summaryHi: 'समग्र शिक्षा के प्रति हमारा दृष्टिकोण, मिशन और नेतृत्व।',
+        bodyEn: '<h2>Vision &amp; Mission</h2><p>[SAMPLE] Our school fosters curiosity, integrity, and inclusive learning across Grades 1 to 12.</p>',
+        bodyHi: '<h2>दृष्टिकोण और मिशन</h2><p>[नमूना] हमारा विद्यालय कक्षा 1 से 12 तक जिज्ञासा, सत्यनिष्ठा और समावेशी शिक्षा को बढ़ावा देता है।</p>',
+      },
+      {
+        slug: 'academics',
+        pageType: 'ACADEMICS',
+        titleEn: '[SAMPLE] Academics & Curriculum',
+        titleHi: '[नमूना] शैक्षणिक एवं पाठ्यक्रम',
+        summaryEn: 'Foundational, preparatory, middle, and senior secondary academic pathways.',
+        summaryHi: 'प्राथमिक, माध्यमिक और उच्च माध्यमिक शैक्षणिक पाठ्यक्रम।',
+        bodyEn: '<h2>Academic Framework</h2><p>[SAMPLE] Bilingual instruction, experiential science labs, and continuous assessment aligned with national curriculum guidelines.</p>',
+        bodyHi: '<h2>शैक्षणिक रूपरेखा</h2><p>[नमूना] द्विभाषी शिक्षण, प्रयोगात्मक विज्ञान प्रयोगशालाएं और सतत मूल्यांकन।</p>',
+      },
+      {
+        slug: 'admissions-info',
+        pageType: 'ADMISSIONS_INFO',
+        titleEn: '[SAMPLE] Admissions Overview',
+        titleHi: '[नमूना] प्रवेश जानकारी',
+        summaryEn: 'Step-by-step admissions timeline, age eligibility, and transparent fee overview.',
+        summaryHi: 'प्रवेश प्रक्रिया, आयु पात्रता और शुल्क संरचना का विवरण।',
+        bodyEn: '<h2>Admissions Process</h2><p>[SAMPLE] Submit an online enquiry with OTP-verified parental consent to receive a tracking reference number.</p>',
+        bodyHi: '<h2>प्रवेश प्रक्रिया</h2><p>[नमूना] ओटीपी-सत्यापित अभिभावक सहमति के साथ ऑनलाइन पूछताछ जमा करें।</p>',
+      },
+      {
+        slug: 'facilities',
+        pageType: 'FACILITIES',
+        titleEn: '[SAMPLE] Campus & Facilities',
+        titleHi: '[नमूना] परिसर और सुविधाएं',
+        summaryEn: 'Science and computer labs, library, sports grounds, and accessible classrooms.',
+        summaryHi: 'विज्ञान एवं कंप्यूटर प्रयोगशालाएं, पुस्तकालय, खेल मैदान और सुगम कक्षाएं।',
+        bodyEn: '<h2>Learning Spaces</h2><p>[SAMPLE] Accessible ramps, well-stocked library, and safe campus infrastructure.</p>',
+        bodyHi: '<h2>शिक्षण स्थान</h2><p>[नमूना] सुगम्य रैंप, समृद्ध पुस्तकालय और सुरक्षित परिसर।</p>',
+      },
+      {
+        slug: 'privacy',
+        pageType: 'PRIVACY',
+        titleEn: '[SAMPLE] Privacy Notice (DPDP Act)',
+        titleHi: '[नमूना] गोपनीयता सूचना (डीपीडीपी अधिनियम)',
+        summaryEn: 'How the school processes visitor, admissions, and student personal data.',
+        summaryHi: 'विद्यालय द्वारा व्यक्तिगत डेटा के प्रसंस्करण और संरक्षण की जानकारी।',
+        bodyEn: '<h2>Privacy &amp; Children\'s Data</h2><p>[LEGAL REVIEW PLACEHOLDER] This school processes minor data only with verifiable parental consent under the Digital Personal Data Protection Act, 2023. Contact our Grievance Officer for access or consent withdrawal.</p>',
+        bodyHi: '<h2>गोपनीयता एवं बाल डेटा</h2><p>[LEGAL REVIEW PLACEHOLDER] विद्यालय डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 के अंतर्गत सत्यापित अभिभावक सहमति से ही डेटा संसाधित करता है।</p>',
+      },
+      {
+        slug: 'terms',
+        pageType: 'TERMS',
+        titleEn: '[SAMPLE] Terms of Use',
+        titleHi: '[नमूना] उपयोग की शर्तें',
+        summaryEn: 'Terms governing use of the public school website.',
+        summaryHi: 'विद्यालय की सार्वजनिक वेबसाइट के उपयोग की शर्तें।',
+        bodyEn: '<h2>Website Terms</h2><p>[LEGAL REVIEW PLACEHOLDER] Content published on this website is for public informational use by parents, students, and prospective applicants.</p>',
+        bodyHi: '<h2>वेबसाइट की शर्तें</h2><p>[LEGAL REVIEW PLACEHOLDER] इस वेबसाइट पर प्रकाशित सामग्री अभिभावकों, छात्रों और आवेदकों की जानकारी के लिए है।</p>',
+      },
+      {
+        slug: 'accessibility',
+        pageType: 'ACCESSIBILITY',
+        titleEn: '[SAMPLE] Accessibility Statement',
+        titleHi: '[नमूना] सुगम्यता वक्तव्य',
+        summaryEn: 'Our commitment to WCAG 2.1 Level AA accessibility in English and Hindi.',
+        summaryHi: 'अंग्रेजी और हिंदी में WCAG 2.1 स्तर AA सुगम्यता के प्रति हमारी प्रतिबद्धता।',
+        bodyEn: '<h2>WCAG 2.1 AA Commitment</h2><p>[LEGAL REVIEW PLACEHOLDER] This website supports keyboard navigation, screen readers, bilingual language switching, and high-contrast typography.</p>',
+        bodyHi: '<h2>WCAG 2.1 AA प्रतिबद्धता</h2><p>[LEGAL REVIEW PLACEHOLDER] यह वेबसाइट कीबोर्ड नेविगेशन, स्क्रीन रीडर और द्विभाषी पठनीयता का समर्थन करती है।</p>',
+      },
+    ];
+
+    for (const p of samplePages) {
+      await tx.publicPage.upsert({
+        where: { slug: p.slug },
+        update: {},
+        create: {
+          ...p,
+          status: 'PUBLISHED',
+          publishAt: cmsNow,
+          authorId: editorUserId,
+          lastEditedById: editorUserId,
+          submittedById: editorUserId,
+          publishedById: cmsPrincipalId,
+          publishedAt: cmsNow,
+          version: 1,
+        },
+      });
+    }
+
+    await tx.publicNewsPost.upsert({
+      where: { slug: 'sample-science-exhibition-2026' },
+      update: {},
+      create: {
+        slug: 'sample-science-exhibition-2026',
+        category: 'ACADEMIC',
+        titleEn: '[SAMPLE] Annual Science & Innovation Showcase 2026',
+        titleHi: '[नमूना] वार्षिक विज्ञान एवं नवाचार प्रदर्शनी 2026',
+        excerptEn: '[SAMPLE] Campus teams demonstrated solar water purification and robotics models.',
+        excerptHi: '[नमूना] विद्यालय के समूहों ने सौर जल शोधन और रोबोटिक्स मॉडल प्रदर्शित किए।',
+        bodyEn: '<p>[SAMPLE] Students across middle and senior wings presented collaborative sustainability prototypes during the annual campus exhibition.</p>',
+        bodyHi: '<p>[नमूना] वार्षिक प्रदर्शनी में माध्यमिक और वरिष्ठ वर्ग के विद्यार्थियों ने सतत विकास पर आधारित मॉडल प्रस्तुत किए।</p>',
+        containsIdentifiableMinor: false,
+        status: 'PUBLISHED',
+        publishAt: cmsNow,
+        authorId: editorUserId,
+        lastEditedById: editorUserId,
+        submittedById: editorUserId,
+        publishedById: cmsPrincipalId,
+        publishedAt: cmsNow,
+        version: 1,
+      },
+    });
+
+    await tx.publicEvent.upsert({
+      where: { slug: 'sample-open-house-2026' },
+      update: {},
+      create: {
+        slug: 'sample-open-house-2026',
+        category: 'ADMISSIONS',
+        titleEn: '[SAMPLE] Admissions Open House & Campus Tour',
+        titleHi: '[नमूना] प्रवेश ओपन हाउस और परिसर भ्रमण',
+        descriptionEn: '<p>[SAMPLE] Prospective families may visit campus labs and meet faculty coordinators.</p>',
+        descriptionHi: '<p>[नमूना] इच्छुक अभिभावक परिसर प्रयोगशालाओं का भ्रमण कर सकते हैं।</p>',
+        locationEn: 'Main Auditorium, Campus Block A',
+        locationHi: 'मुख्य सभागार, परिसर ब्लॉक ए',
+        startsAt: new Date(cmsNow.getTime() + 7 * 86_400_000),
+        endsAt: new Date(cmsNow.getTime() + 7 * 86_400_000 + 3 * 3_600_000),
+        isAllDay: false,
+        status: 'PUBLISHED',
+        publishAt: cmsNow,
+        authorId: editorUserId,
+        lastEditedById: editorUserId,
+        submittedById: editorUserId,
+        publishedById: cmsPrincipalId,
+        publishedAt: cmsNow,
+        version: 1,
+      },
+    });
+
+    await tx.publicNotice.upsert({
+      where: { slug: 'sample-admissions-schedule-2026-27' },
+      update: {},
+      create: {
+        slug: 'sample-admissions-schedule-2026-27',
+        noticeNumber: 'CIR-2026-001',
+        category: 'ADMISSIONS',
+        titleEn: '[SAMPLE] Admissions Enquiry Window 2026-27 Open',
+        titleHi: '[नमूना] सत्र 2026-27 प्रवेश पूछताछ विंडो प्रारंभ',
+        bodyEn: '<p>[SAMPLE] Online admissions enquiries for Academic Year 2026-27 are open through the public admissions portal.</p>',
+        bodyHi: '<p>[नमूना] शैक्षणिक सत्र 2026-27 के लिए ऑनलाइन प्रवेश पूछताछ प्रारंभ हो गई है।</p>',
+        isEmergency: false,
+        status: 'PUBLISHED',
+        publishAt: cmsNow,
+        authorId: editorUserId,
+        lastEditedById: editorUserId,
+        submittedById: editorUserId,
+        publishedById: cmsPrincipalId,
+        publishedAt: cmsNow,
+        version: 1,
+      },
+    });
+
+    await tx.publicGalleryAlbum.upsert({
+      where: { slug: 'sample-campus-overview' },
+      update: {},
+      create: {
+        slug: 'sample-campus-overview',
+        titleEn: '[SAMPLE] Campus & Learning Spaces',
+        titleHi: '[नमूना] परिसर और शिक्षण कक्ष',
+        descriptionEn: '[SAMPLE] Anonymous architectural & facility views.',
+        descriptionHi: '[नमूना] परिसर और प्रयोगशालाओं के दृश्य।',
+        eventDate: cmsNow,
+        status: 'PUBLISHED',
+        publishAt: cmsNow,
+        authorId: editorUserId,
+        lastEditedById: editorUserId,
+        submittedById: editorUserId,
+        publishedById: cmsPrincipalId,
+        publishedAt: cmsNow,
+        version: 1,
+      },
+    });
+
+    await tx.publicStaffDirectory.upsert({
+      where: { slug: 'sample-principal-office' },
+      update: {},
+      create: {
+        slug: 'sample-principal-office',
+        displayNameEn: '[SAMPLE] Dr. Meera Principal',
+        displayNameHi: '[नमूना] डॉ. मीरा प्रधानाचार्या',
+        roleTitleEn: 'Principal',
+        roleTitleHi: 'प्रधानाचार्या',
+        departmentEn: 'School Leadership',
+        departmentHi: 'विद्यालय नेतृत्व',
+        bioEn: '[SAMPLE] Leads curriculum innovation and inclusive student well-being initiatives.',
+        bioHi: '[नमूना] पाठ्यक्रम नवाचार और समग्र छात्र कल्याण का नेतृत्व करती हैं।',
+        officialEmail: 'principal@sample-school.example',
+        staffConsentGranted: true,
+        consentRecordedAt: cmsNow,
+        sortOrder: 1,
+        status: 'PUBLISHED',
+        publishAt: cmsNow,
+        authorId: editorUserId,
+        lastEditedById: editorUserId,
+        submittedById: editorUserId,
+        publishedById: cmsPrincipalId,
+        publishedAt: cmsNow,
+        version: 1,
+      },
+    });
+
+    await tx.publicTestimonial.upsert({
+      where: { publicCode: 'sample-parent-testimonial-1' },
+      update: {},
+      create: {
+        publicCode: 'sample-parent-testimonial-1',
+        quoteEn: '[SAMPLE] Supportive teachers and clear communication keep families informed every term.',
+        quoteHi: '[नमूना] सहयोगी शिक्षक और स्पष्ट संवाद हर सत्र में परिवारों को सूचित रखते हैं।',
+        attributionName: '[SAMPLE] Parent Representative',
+        attributionRoleEn: 'Middle School Parent',
+        attributionRoleHi: 'माध्यमिक वर्ग अभिभावक',
+        consentRecorded: true,
+        sortOrder: 1,
+        status: 'PUBLISHED',
+        publishAt: cmsNow,
+        authorId: editorUserId,
+        lastEditedById: editorUserId,
+        submittedById: editorUserId,
+        publishedById: cmsPrincipalId,
+        publishedAt: cmsNow,
+        version: 1,
+      },
+    });
+
+    await tx.publicJobPosting.upsert({
+      where: { slug: 'sample-tgt-science-2026' },
+      update: {},
+      create: {
+        slug: 'sample-tgt-science-2026',
+        titleEn: '[SAMPLE] Trained Graduate Teacher — Science',
+        titleHi: '[नमूना] प्रशिक्षित स्नातक शिक्षक — विज्ञान',
+        departmentEn: 'Middle & Secondary Academics',
+        departmentHi: 'माध्यमिक शैक्षणिक विभाग',
+        employmentType: 'FULL_TIME',
+        summaryEn: '[SAMPLE] Full-time science educator for Grades 6-8 with laboratory mentorship.',
+        summaryHi: '[नमूना] कक्षा 6-8 के लिए पूर्णकालिक विज्ञान शिक्षक।',
+        descriptionEn: '<p>[SAMPLE] B.Sc., B.Ed. with experience in hands-on laboratory pedagogy.</p>',
+        descriptionHi: '<p>[नमूना] बी.एससी., बी.एड. तथा प्रयोगात्मक शिक्षण का अनुभव।</p>',
+        closingDate: new Date(cmsNow.getTime() + 45 * 86_400_000),
+        status: 'PUBLISHED',
+        publishAt: cmsNow,
+        authorId: editorUserId,
+        lastEditedById: editorUserId,
+        submittedById: editorUserId,
+        publishedById: cmsPrincipalId,
+        publishedAt: cmsNow,
+        version: 1,
+      },
+    });
+  });
+
   console.log('Seed complete! Demo password for all accounts: DemoPass!2026');
-  console.log(`Dev TOTP secret for MFA-required roles (SUPER_ADMIN, PRINCIPAL, ACCOUNTANT): ${DEMO_DEV_TOTP_SECRET}`);
+  console.log(`Dev TOTP secret for MFA-required roles (SUPER_ADMIN, PRINCIPAL, ACCOUNTANT, CONTENT_EDITOR): ${DEMO_DEV_TOTP_SECRET}`);
 }
 
 if (require.main === module) {

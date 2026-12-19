@@ -29,7 +29,13 @@ import type { AuthenticatedUser } from '../../common/decorators/auth.decorators'
 import { RedisService } from '../../common/redis/redis.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { AuditService } from '../audit/audit.service';
+import { PublicContentPurgeService } from '../public-content/public-content-purge.service';
 import { appendExternalErasureLedger } from './erasure-ledger';
+import {
+  createConsentWithdrawalError,
+  resolveConsentPurgePaths,
+  shouldTriggerConsentContentPurge,
+} from './privacy-consent-policy';
 import { PrivacyRepository } from './privacy.repository';
 
 export interface PrivacyRequestMeta {
@@ -53,6 +59,7 @@ export class PrivacyService {
     private readonly storage: StorageService,
     private readonly redis: RedisService,
     private readonly audit: AuditService,
+    private readonly purgeService: PublicContentPurgeService,
     config: ConfigService<AppEnv, true>,
   ) {
     this.erasureGraceDays = config.get('ERASURE_GRACE_PERIOD_DAYS', { infer: true });
@@ -480,6 +487,16 @@ export class PrivacyService {
         anonymisationManifest: updated.anonymisationManifest as Record<string, unknown>,
       },
     });
+    if (dsar.targetStudentId) {
+      await this.purgeService
+        .requestPurge({
+          paths: ['/en', '/hi', '/en/gallery', '/hi/gallery', '/en/news', '/hi/news'],
+          reason: 'dsar_student_erasure',
+          triggeredByUserId: actor.userId,
+          requestId: meta.requestId,
+        })
+        .catch(() => undefined);
+    }
     return { request: updated };
   }
 
@@ -572,28 +589,23 @@ export class PrivacyService {
     const rlsActor = { userId: actor.userId, roleCodes: actor.roleCodes };
     const res = await this.repo.withdrawConsentTx(rlsActor, input);
 
-    if ('forbidden' in res) {
-      await this.audit.log({
-        actorUserId: actor.userId,
-        actorEmail: actor.email,
-        actorRole: actor.roleCodes.join(','),
-        action: 'PRIVACY_CONSENT_WITHDRAW_DENIED',
-        resource: RESOURCES.PRIVACY_DSAR,
-        resourceId: input.studentId,
-        status: 'DENIED',
-        ...meta,
-      });
-      throw new ForbiddenException({
-        code: ERROR_CODES.FORBIDDEN,
-        message: 'You may only withdraw consent for linked children',
-      });
+    if ('forbidden' in res || 'notFound' in res) {
+      if ('forbidden' in res) {
+        await this.audit.log({
+          actorUserId: actor.userId,
+          actorEmail: actor.email,
+          actorRole: actor.roleCodes.join(','),
+          action: 'PRIVACY_CONSENT_WITHDRAW_DENIED',
+          resource: RESOURCES.PRIVACY_DSAR,
+          resourceId: input.studentId,
+          status: 'DENIED',
+          ...meta,
+        });
+      }
+      throw createConsentWithdrawalError(res);
     }
-    if ('notFound' in res) {
-      throw new NotFoundException({
-        code: ERROR_CODES.NOT_FOUND,
-        message: 'Student or linked guardian not found',
-      });
-    }
+
+    const summary = res.publicContentUnpublished;
 
     await this.audit.log({
       actorUserId: actor.userId,
@@ -608,8 +620,35 @@ export class PrivacyService {
         purpose: input.purpose,
         reason: input.reason,
         disabledNonEssentialCommsForGuardians: res.disabledNonEssentialCommsForGuardians,
+        unpublishedGalleryCount: summary.unpublishedGalleryCount,
+        unpublishedNewsCount: summary.unpublishedNewsCount,
+        disabledMediaCount: summary.disabledMediaCount,
       },
     });
+
+    if (shouldTriggerConsentContentPurge(summary)) {
+      await this.audit.log({
+        actorUserId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.roleCodes.join(','),
+        action: 'PUBLIC_CONTENT_CONSENT_AUTO_UNPUBLISH',
+        resource: RESOURCES.CONTENT,
+        resourceId: input.studentId,
+        status: 'SUCCESS',
+        ...meta,
+        metadata: summary,
+      });
+
+      // Async CDN/ISR purge only; DB unpublish is already committed above
+      await this.purgeService
+        .requestPurge({
+          paths: resolveConsentPurgePaths(summary),
+          reason: 'parental_consent_withdrawn',
+          triggeredByUserId: actor.userId,
+          requestId: meta.requestId,
+        })
+        .catch(() => undefined);
+    }
 
     return res;
   }
@@ -635,6 +674,11 @@ export class PrivacyService {
     }
 
     const summary = await this.repo.runRetentionCleanup(input);
+    if (!input.dryRun && summary.deletedResumeObjectKeys.length > 0) {
+      for (const objKey of summary.deletedResumeObjectKeys) {
+        await this.storage.deleteObject(objKey).catch(() => undefined);
+      }
+    }
     const result = {
       ...summary,
       approvedByUserId: actor?.userId ?? null,

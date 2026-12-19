@@ -35,6 +35,8 @@ export const runRetentionSchema = z.object({
   confirmExecution: z.boolean().default(false),
   rejectedApplicationDays: z.coerce.number().int().min(1).max(3650).default(90),
   messageRetentionDays: z.coerce.number().int().min(1).max(3650).default(180),
+  contactInboxDays: z.coerce.number().int().min(1).max(3650).default(180),
+  careerInboxDays: z.coerce.number().int().min(1).max(3650).default(365),
 });
 
 export type DsarTypeValue = z.infer<typeof dsarTypeEnum>;

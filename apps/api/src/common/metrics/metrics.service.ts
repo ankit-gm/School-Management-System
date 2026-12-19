@@ -9,6 +9,7 @@ const MONITORED_QUEUES = [
   'reports-export',
   'privacy-retention',
   'audit-export',
+  'public-content-purge',
 ] as const;
 
 export interface LiveGaugeSnapshot {
@@ -48,6 +49,7 @@ export class MetricsService {
   private failedLoginsTotal = 0;
   private webhookFailuresTotal = 0;
   private auditWriteFailuresTotal = 0;
+  private publicPurgeFailuresTotal = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -94,6 +96,10 @@ export class MetricsService {
     this.auditWriteFailuresTotal += 1;
   }
 
+  incPublicPurgeFailure(): void {
+    this.publicPurgeFailuresTotal += 1;
+  }
+
   getCountersSnapshot() {
     return {
       http5xxTotal: this.http5xxTotal,
@@ -101,6 +107,7 @@ export class MetricsService {
       failedLoginsTotal: this.failedLoginsTotal,
       webhookFailuresTotal: this.webhookFailuresTotal,
       auditWriteFailuresTotal: this.auditWriteFailuresTotal,
+      publicPurgeFailuresTotal: this.publicPurgeFailuresTotal,
     };
   }
 
@@ -204,6 +211,9 @@ export class MetricsService {
       '# HELP sms_audit_write_failures_total Total failed audit_logs persistence attempts (triggers fail-closed failure).',
       '# TYPE sms_audit_write_failures_total counter',
       `sms_audit_write_failures_total ${this.auditWriteFailuresTotal}`,
+      '# HELP sms_public_purge_failures_total Total failed CDN/ISR takedown or revalidation purge jobs.',
+      '# TYPE sms_public_purge_failures_total counter',
+      `sms_public_purge_failures_total ${this.publicPurgeFailuresTotal}`,
       '# HELP sms_reconciliation_exceptions_open Current count of OPEN payment reconciliation exceptions.',
       '# TYPE sms_reconciliation_exceptions_open gauge',
       `sms_reconciliation_exceptions_open ${gauges.openReconciliationExceptions}`,

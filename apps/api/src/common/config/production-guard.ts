@@ -25,6 +25,15 @@ export function assertProductionSecurityConfig(env: {
   COMM_WEBHOOK_SECRETS_JSON?: string;
   RAZORPAY_MODE: string;
   RAZORPAY_KEY_ID: string;
+  WEB_ORIGIN?: string;
+  SITE_ORIGIN?: string;
+  SITE_REVALIDATE_URL?: string;
+  SITE_REVALIDATION_SECRET?: string;
+  DATABASE_URL?: string;
+  PUBLIC_DATABASE_URL?: string;
+  API_SURFACE_MODE?: string;
+  JWT_ACCESS_SECRET?: string;
+  CSRF_SECRET?: string;
 }): void {
   if (env.NODE_ENV !== 'production') {
     return;
@@ -130,6 +139,52 @@ export function assertProductionSecurityConfig(env: {
     errors.push('Razorpay test mode / rzp_test_ keys are forbidden in production');
   }
 
+  if (env.WEB_ORIGIN && env.SITE_ORIGIN) {
+    try {
+      if (new URL(env.WEB_ORIGIN).origin === new URL(env.SITE_ORIGIN).origin) {
+        errors.push('SITE_ORIGIN and WEB_ORIGIN must be distinct origins in production to isolate cookies');
+      }
+    } catch {
+      errors.push('WEB_ORIGIN or SITE_ORIGIN is not a valid URL');
+    }
+  }
+
+  if (env.SITE_REVALIDATE_URL) {
+    try {
+      validateExternalHttpsUrl(env.SITE_REVALIDATE_URL, 'SITE_REVALIDATE_URL');
+    } catch (err) {
+      errors.push((err as Error).message);
+    }
+    const revalSecret = env.SITE_REVALIDATION_SECRET ?? '';
+    if (revalSecret.length < 32 || revalSecret.includes('change-me')) {
+      errors.push('SITE_REVALIDATION_SECRET must be a 32+ char non-placeholder secret in production');
+    }
+    if (
+      (env.JWT_ACCESS_SECRET && revalSecret === env.JWT_ACCESS_SECRET) ||
+      (env.CSRF_SECRET && revalSecret === env.CSRF_SECRET)
+    ) {
+      errors.push('SITE_REVALIDATION_SECRET must be distinct from JWT_ACCESS_SECRET and CSRF_SECRET');
+    }
+  }
+
+  if (env.API_SURFACE_MODE !== 'portal' && (env.DATABASE_URL || env.PUBLIC_DATABASE_URL)) {
+    if (!env.PUBLIC_DATABASE_URL?.trim()) {
+      errors.push('PUBLIC_DATABASE_URL must be configured with the dedicated sms_public role in production');
+    } else if (env.DATABASE_URL) {
+      try {
+        const portalUser = decodeURIComponent(new URL(env.DATABASE_URL).username);
+        const publicUser = decodeURIComponent(new URL(env.PUBLIC_DATABASE_URL).username);
+        if (!publicUser || publicUser === portalUser || publicUser === 'sms_migrator') {
+          errors.push(
+            'PUBLIC_DATABASE_URL must use a dedicated least-privilege DB role distinct from DATABASE_URL and sms_migrator',
+          );
+        }
+      } catch {
+        errors.push('DATABASE_URL or PUBLIC_DATABASE_URL is not a valid connection URL');
+      }
+    }
+  }
+
   if (errors.length > 0) {
     throw new Error(`Refusing production startup due to unsafe configuration:\n- ${errors.join('\n- ')}`);
   }
@@ -162,6 +217,15 @@ export class ProductionSecurityGuard implements OnModuleInit {
       COMM_WEBHOOK_SECRETS_JSON: this.config.get('COMM_WEBHOOK_SECRETS_JSON', { infer: true }),
       RAZORPAY_MODE: this.config.get('RAZORPAY_MODE', { infer: true }),
       RAZORPAY_KEY_ID: this.config.get('RAZORPAY_KEY_ID', { infer: true }),
+      WEB_ORIGIN: this.config.get('WEB_ORIGIN', { infer: true }),
+      SITE_ORIGIN: this.config.get('SITE_ORIGIN', { infer: true }),
+      SITE_REVALIDATE_URL: this.config.get('SITE_REVALIDATE_URL', { infer: true }),
+      SITE_REVALIDATION_SECRET: this.config.get('SITE_REVALIDATION_SECRET', { infer: true }),
+      DATABASE_URL: this.config.get('DATABASE_URL', { infer: true }),
+      PUBLIC_DATABASE_URL: this.config.get('PUBLIC_DATABASE_URL', { infer: true }),
+      API_SURFACE_MODE: this.config.get('API_SURFACE_MODE', { infer: true }),
+      JWT_ACCESS_SECRET: this.config.get('JWT_ACCESS_SECRET', { infer: true }),
+      CSRF_SECRET: this.config.get('CSRF_SECRET', { infer: true }),
     });
   }
 }
